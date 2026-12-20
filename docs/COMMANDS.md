@@ -7,7 +7,7 @@ wavego plan put|list|show|export|remove [<name>]         plans kept outside the 
 wavego resume [<plan>|<run-id>] [--unhold <pkg>...]      continue a stopped run (--unhold: release a hold)
 wavego stop [<run-id>] [--now]                           what one or two Ctrl-C do, for a run in the background
 wavego rollback [<run-id>] [--batch N] [--yes]           feature branch back to before that integration
-wavego land [--pr N]... [--all] [--reviewed] [--dry-run] [--no-merge]  do what reviews asked, wait for CI, merge
+wavego land [--pr N]... [--all] [--reviewed] [--note T] [--dry-run] [--no-merge]  do what reviews asked, wait for CI, merge
 wavego status [<plan>|<run-id>] [--watch] [--json] [--all]  runs going and waiting, or one run
 wavego watch [<plan>|<run-id>] [--once] [--every 2s]    live view in the terminal; q leaves
 wavego report [<run-id>] [--summary] [--mark-read]       the run report, also mid-run
@@ -62,7 +62,8 @@ package of the run is refused by name. The release is recorded as a `pkg.unheld`
 stop for it again, even with `--reload-plan`. RUN.tsv is not changed. `unhold` on a run that is not stopped by a
 hold resumes it as usual, and the released holds apply when their batch comes.
 
-Flags of `land`: `--pr N` (repeatable), `--all`, `--reviewed` (the owner's say-so, below), `--dry-run`, `--no-merge`, `--detach`, `--max N` and `--budget D`,
+Flags of `land`: `--pr N` (repeatable), `--all`, `--reviewed` (the owner's say-so, below), `--note <text>` (the owner's words for every fix session, under
+"A note from the owner" in its brief, at most 2000 characters; [Landing](LANDING.md)), `--dry-run`, `--no-merge`, `--detach`, `--max N` and `--budget D`,
 as for a run; see "Landing pull requests".
 
 `wavego check -- make test` is how sessions run checks: one line when the command passes, the last 40 lines and
@@ -263,7 +264,8 @@ buttons, `wave_stop`), not after a budget stop, not for a cancelled waiting run 
 this repository and starts its supervisor (unit `wavego-flow-<id>`); `--branch` runs the flow on `flow/<name>` and
 opens one closing pull request, `--dry-run` writes nothing and prints the lanes. `flow status <flow> [--json]`,
 `flow list [--all] [--json]`, `flow stop <flow>` (nothing new starts; what runs ends), `flow resume <flow>` and
-`flow answer <flow> <plan> <text>` (`skip`, or anything else to retry) follow and steer it. `run` also takes `--base
+`flow answer <flow> <plan> <text>` (`skip`; `retry` to land again; any other text lands again with it as the
+fix sessions' note, `land --note`) follow and steer it. `run` also takes `--base
 <branch>` and `--from <ref>` (a run on a given base, refused with `--after`).
 
 `wavego sync [--branch <b>]` switches the main folder to the branch (default the remote's default branch), fetches
