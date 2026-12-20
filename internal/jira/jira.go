@@ -3,7 +3,6 @@
 package jira
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,8 +10,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"github.com/Shmeeshmee/wavego/internal/core"
 )
 
 // TokenEnv is the environment variable that holds the API token; it wins over the token file.
@@ -30,19 +27,6 @@ type Config struct {
 
 // CheckResult is what Check found: the token's account and the project's name.
 type CheckResult struct{ AccountID, Name, ProjectName string }
-
-// errNotBuilt is what the stubs return until the client is built.
-var errNotBuilt = errors.New("jira: not built yet")
-
-// New returns the forge of one Jira project (SPEC J3); gh, the repository's GitHub forge, serves DiffStat.
-func New(c Config, gh core.IssueForge) (core.IssueForge, error) {
-	return nil, errNotBuilt
-}
-
-// Check asks Jira for the token's account and, when c.Project is set, that project (SPEC J6).
-func Check(ctx context.Context, c Config) (CheckResult, error) {
-	return CheckResult{}, errNotBuilt
-}
 
 // Token returns the API token: the variable WAVEGO_JIRA_TOKEN when set (env nil reads the process's
 // environment), else the content of file. A file that group or others may read is refused with the chmod
