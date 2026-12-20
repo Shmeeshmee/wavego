@@ -95,7 +95,7 @@ bot_comments = true           # give review bots' comments to a fix session as s
 [deploy]
 targets = []                  # "<repository path>=<workflow file>[@<environment>]" per repository that deploys to staging after a merge; empty: none
 timeout = "30m"               # how long a deploy's workflow run is followed
-rounds = 2                    # fix sessions per failed deploy of one commit, 0 to 5
+rounds = 2                    # fix sessions per failed deploy of one commit, 0 to 10
 
 [triage]
 mode = "on"                   # on or off: one read-only session when a run ends stopped or interrupted

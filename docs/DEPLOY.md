@@ -14,7 +14,7 @@ A repository deploys only when it is listed in `deploy.targets` in the config fi
 [deploy]
 targets = ["/home/user/src/app=deploy-staging.yml"]
 timeout = "30m"               # how long a deploy's workflow run is followed
-rounds = 2                    # fix sessions per failed deploy of one commit, 0 to 5
+rounds = 2                    # fix sessions per failed deploy of one commit, 0 to 10
 ```
 
 The repository must also be in `mcp.allow_repos` (`wavego allow <path>`); a list that is not is refused when the
@@ -41,7 +41,8 @@ By hand: `wavego deploy [--commit <sha>] [--detach]`, by default the head of the
    `skipped` ends the deploy `waiting`, with the reason.
 
 One deploy of a repository runs at a time. A newer merge while one runs waits for it, and of several waiting
-only the newest commit is deployed. `wave_status` and `wave_report` show deploys as they show lands.
+only the newest commit is deployed. `wave_status` and `wave_report` show a deploy as a run with its one
+package; they do not give it a land's view of pull requests.
 
 ## A failed deploy
 
