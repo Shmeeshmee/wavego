@@ -24,7 +24,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
-// `wavego flow` (v2.14 SPEC F1-F4): create, status, list, stop, resume and answer, and the hidden root flag
+// `wavego flow` (v2.14 SPEC F1-F4, v2.17 G2): create, status, list, stop, resume, answer and add, and the hidden root flag
 // --_flow <id> that runs a flow's supervisor. Each calls the flow package. The command stays hidden from
 // --help until docs/COMMANDS.md lists it.
 
@@ -170,7 +170,7 @@ var superviseFlow = func(cmd *cobra.Command, id string) error {
 func newFlowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "flow",
-		Short: "Run stored plans one after another on their own: create, status, list, stop, resume, answer",
+		Short: "Run stored plans one after another on their own: create, status, list, stop, resume, answer, add",
 		Long: "A flow is an ordered list of stored plans of one repository. wavego starts each plan's run as soon\n" +
 			"as the earlier plans it overlaps have merged, and lands each pull request with --reviewed: making the\n" +
 			"flow is your blessing. A plan stuck after its land asks a question (wavego questions).",
@@ -178,7 +178,7 @@ func newFlowCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	cmd.AddCommand(newFlowCreateCmd(), newFlowStatusCmd(), newFlowListCmd(), newFlowStopCmd(), newFlowResumeCmd(),
-		newFlowAnswerCmd())
+		newFlowAnswerCmd(), newFlowAddCmd())
 	return cmd
 }
 
@@ -485,5 +485,80 @@ func newFlowAnswerCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "flow %s, plan %s answered: %s\n", id, name, what)
 			return nil
 		},
+	}
+}
+
+func newFlowAddCmd() *cobra.Command {
+	var dryRun, asJSON bool
+	cmd := &cobra.Command{
+		Use:   "add <flow> <plan>... [--dry-run] [--json]",
+		Short: "Add stored plans to the end of a flow that has not ended",
+		Long: "The plans are stored plans (wavego plan put), in the order they should land. Each waits for the plans\n" +
+			"of the flow it overlaps that have not merged or been skipped; the flow's supervisor starts it on its\n" +
+			"next look. --dry-run checks the same, writes nothing and shows the flow's lanes after the add.",
+		Args: usageArgs(2, -1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := strings.TrimSpace(args[0])
+			var plans []string
+			for _, a := range args[1:] {
+				if a = strings.TrimPrefix(strings.TrimSpace(a), mcp.StorePrefix); a != "" {
+					plans = append(plans, a)
+				}
+			}
+			if len(plans) == 0 {
+				return core.UsageErr(errors.New("flow add: name the stored plans to add"))
+			}
+			return withFlow(cmd, id, func(d flow.Deps, project string, st flow.State) error {
+				out, err := flowFuncs.Add(cmd.Context(), d, project, id, flow.AddIn{Plans: plans, DryRun: dryRun})
+				if err != nil {
+					return err
+				}
+				if len(out.Problems) > 0 {
+					return fmt.Errorf("flow add refused; nothing was written:\n  - %s", strings.Join(out.Problems, "\n  - "))
+				}
+				res := mcp.AddResult(st.Repo, id, plans, out, dryRun)
+				if asJSON {
+					return printJSON(cmd.OutOrStdout(), res)
+				}
+				printFlowAdd(cmd.OutOrStdout(), res)
+				return nil
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.BoolVar(&dryRun, "dry-run", false, "check the plans and show the lanes; write nothing")
+	f.BoolVar(&asJSON, "json", false, "print the answer as JSON")
+	return cmd
+}
+
+// printFlowAdd writes what add did, or would do: the flow's lanes and what each added plan waits for.
+func printFlowAdd(w io.Writer, r mcp.FlowCreateOut) {
+	names := make([]string, 0, len(r.Plans))
+	for _, p := range r.Plans {
+		names = append(names, p.Plan)
+	}
+	if r.DryRun {
+		fmt.Fprintf(w, "dry run: nothing written; flow %s would get %s\n", r.Flow, strings.Join(names, ", "))
+	} else {
+		fmt.Fprintf(w, "flow %s: added %s; its supervisor starts each on its next look\n", r.Flow, strings.Join(names, ", "))
+	}
+	for i, l := range r.Lanes {
+		fmt.Fprintf(w, "  lane %d: %s\n", i+1, strings.Join(l, ", "))
+	}
+	for _, p := range r.Plans {
+		if len(p.WaitsFor) == 0 {
+			fmt.Fprintf(w, "  %s waits for nothing\n", p.Plan)
+			continue
+		}
+		fmt.Fprintf(w, "  %s waits for %s", p.Plan, strings.Join(p.WaitsFor, ", "))
+		if len(p.Why) > 0 {
+			fmt.Fprintf(w, " (%s)", strings.Join(p.Why, "; "))
+		}
+		fmt.Fprintln(w)
+	}
+	if r.DryRun {
+		fmt.Fprintln(w, "next: the same without --dry-run adds the plans")
+	} else {
+		fmt.Fprintf(w, "next: wavego flow status %s\n", r.Flow)
 	}
 }
