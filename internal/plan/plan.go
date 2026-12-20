@@ -250,6 +250,12 @@ func setHeader(p *core.Plan, key, val string) error {
 		p.IntegrateServices = parseServices(val, false)
 	case "type":
 		p.DefaultType = typeWord(val)
+	case "turns":
+		n, err := turnsValue(val)
+		if err != nil {
+			return fmt.Errorf("turns: %w", err)
+		}
+		p.DefaultTurns = n
 	case "issue":
 		if _, err := issueNumber(val); err != nil {
 			return err
@@ -296,6 +302,12 @@ func parseRow(line string, cols []string) (core.Package, error) {
 			pk.Services = parseServices(v, false)
 		case "type":
 			pk.Type = typeWord(v)
+		case "turns":
+			n, err := turnsValue(v)
+			if err != nil {
+				return pk, fmt.Errorf("turns column: %w", err)
+			}
+			pk.Turns = n
 		}
 	}
 	if pk.ID == "" {
@@ -343,6 +355,19 @@ func parseServices(val string, emptyIsNone bool) []string {
 // typeWord reads a type value (v1.7 SPEC §4): a free word, kept in lower case; empty or "-" is none.
 func typeWord(val string) string {
 	return strings.ToLower(unset(val))
+}
+
+// turnsValue reads a turn budget (v2.20 SPEC B1): a whole number of turns; empty, "-" or 0 is unset.
+func turnsValue(val string) (int, error) {
+	v := unset(val)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("%q is not a number of turns; write a whole number such as 40, or - for none", val)
+	}
+	return n, nil
 }
 
 // TypeOf is the type of package id: its own from the type column, else the plan's "# type:", else "" (none).

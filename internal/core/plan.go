@@ -46,6 +46,8 @@ type Package struct {
 	// Type is the package's kind of work from the type column, such as "contracts" or "ui" (v1.7); "":
 	// the plan's DefaultType.
 	Type string
+	// Turns is the package's turn budget from the turns column (v2.20 SPEC B1); 0: unset.
+	Turns int
 }
 
 // Plan is a parsed plan folder: the RUN.tsv header and rows.
@@ -70,6 +72,7 @@ type Plan struct {
 	// IntegrateServices is "# integrate-services:"; nil: Services.
 	IntegrateServices []string
 	DefaultType       string    // "# type:"; "" when the plan has none
+	DefaultTurns      int       // "# turns:", the turn budget of a package without its own (v2.20); 0: none
 	Packages          []Package // file order
 }
 

@@ -16,7 +16,7 @@ import (
 var specGroups = map[string][]string{
 	GroupSessions: {"memory.max_sessions", "run.max", "memory.reserve", "memory.default_estimate", "memory.bare_estimate", "memory.floor", "run.inline_file", "run.inline_total", "memory.require_cap"},
 	GroupTimeouts: {"run.timeout", "run.stall_timeout"},
-	GroupBudget:   {"run.budget"},
+	GroupBudget:   {"run.budget", "run.turn_budget_margin", "run.turn_too_big"},
 	GroupNotify:   {"notify.desktop", "notify.questions"},
 	GroupPage:     {"serve.refresh_live", "serve.refresh_idle"},
 	GroupLand:     {"land.merge", "land.rounds", "land.ci_timeout", "land.keep_going_billing", "land.copilot_wait", "land.local_timeout", "land.delete_branch"},
