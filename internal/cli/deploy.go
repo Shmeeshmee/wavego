@@ -163,8 +163,7 @@ func newDeployCmd() *cobra.Command {
 			"did not start by itself, and follows it to the end. One deploy of a repository at a time: a commit\n" +
 			"asked for while one runs waits for it, and of several waiting only the newest is deployed.\n" +
 			"Production is never deployed.",
-		Hidden: true,
-		Args:   usageArgs(0, 0),
+		Args: usageArgs(0, 0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.Commit = strings.TrimSpace(o.Commit)
 			return startDeploy(cmd, o)
