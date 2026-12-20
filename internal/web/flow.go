@@ -173,7 +173,7 @@ func (s *Server) flowRow(st flow.State) FlowRow {
 	}
 	for _, p := range st.Plans {
 		pr := FlowPlanRow{Name: p.Name, State: p.State, Badge: flowBadge(p.State), Run: p.Run, Land: p.Land, PR: p.PR,
-			PRURL: webLink(p.PRURL), Reason: p.Reason, Todo: p.Todo, Question: p.Question}
+			PRURL: webLink(p.PRURL), Reason: p.Reason, Todo: p.Todo, Question: p.Question, Note: p.Note}
 		if p.Run != "" {
 			pr.RunURL = "/runs/" + url.PathEscape(p.Run)
 		}
