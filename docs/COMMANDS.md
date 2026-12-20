@@ -18,7 +18,7 @@ wavego queue                                             what runs, what waits, 
 wavego questions [--all] [--json]                        the open questions: what waits on you, defaults to review
 wavego answer <id> [--confirm | --overrule] [<text> | -]  answer a question (- reads standard input)
 wavego check [--name N] [--tail N] [--no-slot] -- <command>...  quiet check wrapper
-wavego serve [--addr 127.0.0.1:7878] [--open] [--remote <host:port>]  the web page (--remote: for paired phones, TLS)
+wavego serve [--addr 127.0.0.1:7878] [--open] [--remote <host:port> [--public <host[:port]>]]  the web page (--remote: for paired phones, TLS)
 wavego pair [--list | --remove <name>]                   pair a phone with the page's remote listener
 wavego mcp                                               MCP server on stdio
 wavego setup [--allow <path>] [--parent] [--dry-run]     make this machine ready to drive wavego from a chat
@@ -356,6 +356,22 @@ looks that up at most once a day per open pull request, never for a repository w
 report has an "Outcome" block, and the page's Overview shows runs by outcome, filters on them (`outcome:resumed`),
 and estimate against measured memory per project and class.
 
+### Serve, remote and pair
+
+`wavego serve` answers the page on `serve.addr` (default `127.0.0.1:7878`), read-only for strangers and with no
+sign-in. `--remote <host:port>` (for example `0.0.0.0:7443`) adds a second listener with TLS for paired phones; the
+loopback one stays. It makes a self-signed certificate on first use in `<config folder>/wavego/remote/`, prints its
+SHA-256 fingerprint and a line `remote on <addr> for paired phones at https://<public>/`. `--public <host[:port]>`
+is the address a phone uses (a port forward or a dynamic DNS name; it goes into the QR code and the certificate);
+without it wavego takes the machine's first non-loopback address and the listener's port. `--public` needs
+`--remote`. While it runs, `serve` keeps `<WAVEGO_HOME>/remote.json` for `pair` and `doctor`.
+
+`wavego pair` needs a running `serve --remote`. It makes a pairing code (single use, 10 minutes) and prints a QR code
+of `https://<public>/pair#<code>`, the same address as text and the certificate's fingerprint to compare.
+`wavego pair --list` lists the paired devices (name, paired, last seen) and `wavego pair --remove <name>` ends one
+at once; an unknown name is an error. Devices are in `<WAVEGO_HOME>/devices.json`. The whole story, with the router
+and Tailscale steps, is in [REMOTE](REMOTE.md).
+
 ### Doctor
 
 
@@ -367,5 +383,5 @@ environment can cap its sessions in systemd scopes (and why not), whether a deta
 of its own (`detach`, and why not), for tickets the timer (with a warning when its service lacks `KillMode=process`:
 run `wavego tickets timer install` again), for a repository on Jira a `jira` line (the site, the token, each project, the token file's mode), memory against the configured reserve, floor
 and estimate with the estimates the queue has learned, which notifications a run sends, the page's address and
-refresh periods, the limits of `wavego check` (slots and how many are in use now, niceness, cores), the store folder, the purge settings, and for the current repository the preconditions of a run
+refresh periods, a `remote` line (on or off, the address, the certificate's fingerprint and expiry, the paired devices), the limits of `wavego check` (slots and how many are in use now, niceness, cores), the store folder, the purge settings, and for the current repository the preconditions of a run
 and each plan it finds. It exits 1 only when an item failed.
