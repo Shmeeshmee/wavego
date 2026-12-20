@@ -19,12 +19,16 @@
     return ok ? 'Answered.' : 'The server refused (status ' + status + ').';
   }
 
-  // request is the body a button posts, or null with the reason when it needs text it does not have.
-  function request(verdict, needsText, text) {
-    text = String(text || '').trim();
+  // request is the body a button posts, or null with the reason when it needs text it does not have. opts are
+  // the button's: textVerdict is the verdict it sends when there is text (a flow's Retry: confirm without a
+  // note, answer with one); noText sends no text whatever the box holds (a flow's Skip ignores the note).
+  function request(verdict, needsText, text, opts) {
+    opts = opts || {};
+    text = opts.noText ? '' : String(text || '').trim();
     if (needsText && text === '') {
       return { body: null, why: verdict === 'overrule' ? 'Write what to do instead, then overrule.' : 'Write the answer first.' };
     }
+    if (text !== '' && opts.textVerdict) { verdict = opts.textVerdict; }
     return { body: { text: text, verdict: verdict || 'answer' }, why: '' };
   }
 
@@ -101,7 +105,8 @@
     var item = btn.closest('.question'), box = btn.closest('.q-box');
     if (!item || !box || btn.disabled) { return; }
     var ta = box.querySelector('.q-input'), line = box.querySelector('.q-result');
-    var req = request(btn.getAttribute('data-verdict'), btn.getAttribute('data-needs-text') === '1', ta ? ta.value : '');
+    var req = request(btn.getAttribute('data-verdict'), btn.getAttribute('data-needs-text') === '1', ta ? ta.value : '',
+      { textVerdict: btn.getAttribute('data-text-verdict') || '', noText: btn.getAttribute('data-no-text') === '1' });
     if (!req.body) {
       if (line) { line.textContent = req.why; }
       if (ta) { ta.focus(); }

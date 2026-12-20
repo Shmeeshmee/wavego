@@ -20,10 +20,12 @@ address and both periods on its `page` line. Nothing is loaded from another host
   allowed repositories, newest first, with each plan's state, run, pull request and reason, and **Stop** or
   **Resume**. See [Flows](FLOWS.md). Without flows wired in, the page says they are not available.
 - **Questions** (`/questions`, the data at `/api/questions`): the open questions in two groups, "Waiting on you"
-  (package, ticket and stopped-run questions) and "To review" (defaults from reports), each with its project, its
+  (package, ticket, stopped-run and flow questions) and "To review" (defaults from reports), each with its project, its
   run or issue (linked), package, when it was asked, the text (shown as text, never as HTML), the default where
   there is one and, for a stopped run, triage's cause and next step. Each has an answer box: **Send** for a package
-  or a ticket, **Resume with this note** for a stopped run, **Confirm** and **Overrule** (with text) for a default.
+  or a ticket, **Resume with this note** for a stopped run,
+  **Retry the land** and **Skip the plan** for a flow question, with a field "Note for the fix session (optional)"
+  that Retry sends as the land's note and Skip ignores ([Flows](FLOWS.md)), **Confirm** and **Overrule** (with text) for a default.
   Ctrl+Enter sends (on a default it overrules). `?run=<id>` and `?kind=<kind>` narrow the list, `?all=1` adds older
   ones, `?part=list` answers only the two groups as a fragment. The run page shows its run's questions with the same
   boxes, and so does the Tickets page for ticket questions. An answer posts `{text, verdict}` to

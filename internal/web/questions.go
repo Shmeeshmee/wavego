@@ -240,6 +240,9 @@ func (s *Server) questionAnswer(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, badRequest{"refused: the verdict " + strconv.Quote(b.Verdict) + " is not answer, confirm or overrule"})
 		return
 	}
+	if _, _, ok := questions.FlowOf(id); ok {
+		b.Text, b.Verdict = flowAnswer(b.Text, b.Verdict)
+	}
 	res, err := in.AnswerQuestion(r.Context(), core.AnswerRequest{ID: id, Text: b.Text, Verdict: b.Verdict, By: core.AnsweredByPage})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -258,4 +261,18 @@ func (s *Server) questionAnswer(w http.ResponseWriter, r *http.Request) {
 		res.ID = id
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": res.ID, "status": did})
+}
+
+// flowAnswer is what the page's box sends for a flow question (v2.16 SPEC N3): Skip (overrule) ignores the
+// note field, so its text is dropped; Retry with an empty field is confirm, the land again with no note; any
+// other text is the note the land goes again with.
+func flowAnswer(text, verdict string) (string, string) {
+	text = strings.TrimSpace(text)
+	switch {
+	case verdict == core.OverruleVerdict:
+		return "", verdict
+	case text == "":
+		return "", core.ConfirmVerdict
+	}
+	return text, verdict
 }

@@ -60,6 +60,7 @@ type (
 		Kind     string `json:"kind,omitempty"`     // plan.stuck: run | land | start
 		Resumed  bool   `json:"resumed,omitempty"`  // plan.started: the stopped run was resumed
 		Started  bool   `json:"started,omitempty"`  // plan.landing: the land was started (its id may come later)
+		Note     string `json:"note,omitempty"`     // plan.landing: the owner's note for the land (SPEC N2)
 	}
 	answerData struct {
 		Text    string `json:"text,omitempty"`
@@ -87,6 +88,7 @@ const (
 // planRow is one plan as the supervisor sees it, replayed from the events.
 type planRow struct {
 	name, state, run, land, reason, todo, prURL, question, kind string
+	note                                                        string // the note of the land queued last
 	pr                                                          int
 	landStarted                                                 bool
 	startedAt, landAt                                           time.Time
@@ -195,11 +197,15 @@ func replay(m Meta, events []Event) *flowView {
 			if p.state != PlanRunning {
 				p.startedAt = e.Time
 			}
+			p.note = ""
 			p.state, p.reason, p.todo, p.question, p.kind, p.answer = PlanRunning, "", "", "", "", nil
 		case "plan.landing":
 			if p.state != PlanLanding || (d.Land == "" && !d.Started) {
 				p.queued = i
-				p.land, p.landStarted = "", false
+				p.land, p.landStarted, p.note = "", false, d.Note
+			}
+			if d.Note != "" {
+				p.note = d.Note
 			}
 			if d.Started || d.Land != "" {
 				if !p.landStarted {
@@ -624,7 +630,7 @@ func (s *supervisor) checkStuck(p *planRow) error {
 			if p.pr == 0 {
 				return nil
 			}
-			return s.emit("plan.landing", p.name, planData{PR: p.pr, PRURL: p.prURL})
+			return s.emit("plan.landing", p.name, planData{PR: p.pr, PRURL: p.prURL, Note: NoteOf(a.Text+a.Answer, a.Verdict)})
 		case stuckStart:
 			return s.start(p)
 		}
@@ -667,7 +673,11 @@ func (s *supervisor) nextLand() error {
 	}
 	sort.SliceStable(queue, func(i, j int) bool { return queue[i].queued < queue[j].queued })
 	p := queue[0]
-	out, err := s.d.Exec(s.ctx, s.root(), "land", "--pr", strconv.Itoa(p.pr), "--reviewed", "--detach")
+	args := []string{"land", "--pr", strconv.Itoa(p.pr), "--reviewed", "--detach"}
+	if p.note != "" {
+		args = append(args, "--note", p.note) // the owner's answer (SPEC N2)
+	}
+	out, err := s.d.Exec(s.ctx, s.root(), args...)
 	if err != nil {
 		reason := "the land did not start: " + firstLine(err.Error())
 		return s.stuck(p, planData{Kind: stuckLand, PR: p.pr, PRURL: p.prURL, Reason: reason,
@@ -678,7 +688,7 @@ func (s *supervisor) nextLand() error {
 		id = s.activeLand()
 	}
 	fmt.Fprintf(s.d.Out, "flow %s: landing %s (pull request #%d, land %s)\n", s.id, p.name, p.pr, orUnknown(id))
-	return s.emit("plan.landing", p.name, planData{PR: p.pr, PRURL: p.prURL, Land: id, Started: true})
+	return s.emit("plan.landing", p.name, planData{PR: p.pr, PRURL: p.prURL, Land: id, Started: true, Note: p.note})
 }
 
 // activeLand is the id of the repository's active land, "" when none.
@@ -755,7 +765,7 @@ func (s *supervisor) stuck(p *planRow, d planData) error {
 		body += " " + d.PRURL
 	}
 	if d.Question != "" {
-		body += ` (answer "skip" to go on without it, anything else to land it again)`
+		body += ` (answer "skip" to go on without it, "retry" to land it again, or a note for the fix session to land it again with it)`
 	}
 	s.notify(body)
 	return nil

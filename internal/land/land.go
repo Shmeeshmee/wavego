@@ -54,7 +54,8 @@ type Options struct {
 	All, DryRun, NoMerge bool
 	Max                  int
 	Budget               float64
-	Reviewed             bool // the owner's say-so: no answer on GitHub counts as "reviewed" (v1.6 SPEC §9)
+	Reviewed             bool   // the owner's say-so: no answer on GitHub counts as "reviewed" (v1.6 SPEC §9)
+	Note                 string // the owner's note, given to every fix session (v2.16 SPEC N1)
 }
 
 // The seams of the packages a land is made of; tests replace them.
@@ -147,6 +148,11 @@ func Run(ctx context.Context, d Deps, o Options) (runID string, err error) {
 		drainCh: make(chan struct{}), stopCh: make(chan struct{}), sessions: map[core.Session]bool{},
 		results: map[int]string{}, mergedInto: map[int]string{}, doneCh: map[int]chan struct{}{}, decisions: map[int]landrule.Decision{},
 		checks: map[int][]core.Check{}, baseMu: map[string]*sync.Mutex{}}
+	note, err := brief.LandNote(o.Note)
+	if err != nil {
+		return "", core.UsageErr(fmt.Errorf("land: --note: %w", err))
+	}
+	r.o.Note = note
 	if err := r.preflight(); err != nil {
 		return "", err
 	}
@@ -584,6 +590,9 @@ func (r *runner) create() error {
 		}
 		opts["prs"] = strings.Join(ns, ",")
 	}
+	if r.o.Note != "" {
+		opts["note"] = r.o.Note
+	}
 	run, err := r.d.Store.CreateRun(core.RunMeta{Repo: r.root, Prefix: core.LandPrefix, Options: opts})
 	if err != nil {
 		return err
@@ -621,6 +630,9 @@ func (r *runner) loop() error {
 	r.say("land %s: %d pull request(s), at most %d session(s) at once", r.id, len(r.prs), r.max)
 	if r.budget > 0 {
 		r.say("budget: $%.2f; the land drains when its cost reaches it", r.budget)
+	}
+	if r.o.Note != "" {
+		r.say("note from the owner, given to every fix session: %s", strings.Join(strings.Fields(r.o.Note), " "))
 	}
 	r.sem = make(chan struct{}, r.max)
 

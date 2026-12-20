@@ -38,7 +38,7 @@ func (x *pr) session(dec landrule.Decision, logs map[string]string, start string
 	}
 	briefPath := filepath.Join(dir, "brief.md")
 	out, err := landBrief(brief.LandInput{PR: x.p, Decision: dec, Logs: logs, Worktree: x.wt,
-		ReportPath: reportPath, BriefPath: briefPath, Round: x.rounds})
+		ReportPath: reportPath, BriefPath: briefPath, Round: x.rounds, Note: r.o.Note})
 	if err == nil {
 		err = os.WriteFile(briefPath, []byte(out.Brief), 0o644)
 	}

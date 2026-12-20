@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/landrule"
@@ -22,6 +23,30 @@ type LandInput struct {
 	Logs                            map[string]string // check name -> log tail
 	Worktree, ReportPath, BriefPath string
 	Round                           int
+	Note                            string // the owner's note for every fix session of the land (v2.16 SPEC N1); "" for none
+}
+
+// MaxLandNote is the most characters a land's note may have (v2.16 SPEC N1).
+const MaxLandNote = 2000
+
+// LandNote returns a land's note trimmed, "" for an empty one, or an error with its length when it is longer
+// than MaxLandNote characters.
+func LandNote(note string) (string, error) {
+	note = strings.TrimSpace(note)
+	if n := utf8.RuneCountInString(note); n > MaxLandNote {
+		return "", fmt.Errorf("the note has %d characters; a land's note has at most %d, so shorten it", n, MaxLandNote)
+	}
+	return note, nil
+}
+
+// landNote is the "A note from the owner" section of a land brief; "" when note is empty.
+func landNote(note string) string {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return ""
+	}
+	return "## A note from the owner\n\nThe owner gave this land a note; take it into account for every comment and " +
+		"check below. Where it and a comment disagree, the note wins.\n\n" + note
 }
 
 // Part names of a land brief, for Output.Biggest, besides PartRunner (the header and the land rules) and
@@ -135,8 +160,9 @@ func Land(in LandInput) (Output, error) {
 	}
 	part("# The pull request\n\nTitle: " + title + "\n\nDescription:\n\n" + quote(body))
 
-	// The comments to deal with, and the suggestions apart.
+	// The comments to deal with, and the suggestions apart, after the owner's note (v2.16 SPEC N1).
 	name = PartComments
+	part(landNote(in.Note))
 	var c strings.Builder
 	c.WriteString("# Comments to deal with\n\n")
 	if len(in.Decision.Fix) == 0 {
@@ -189,9 +215,13 @@ func Land(in LandInput) (Output, error) {
 
 // landPrompt is the short message that starts a land's fix session.
 func landPrompt(in LandInput, round int) string {
-	return fmt.Sprintf("Fix pull request #%d (land, round %d). Read the brief at %s and follow it. "+
+	p := fmt.Sprintf("Fix pull request #%d (land, round %d). Read the brief at %s and follow it. "+
 		"Work only in %s. Write the report to %s; your final message is the whole report.",
 		in.PR.Number, round, in.BriefPath, in.Worktree, in.ReportPath)
+	if strings.TrimSpace(in.Note) != "" {
+		p += " The owner left a note for this land: read \"A note from the owner\" in the brief first."
+	}
+	return p
 }
 
 // comment writes one comment of a land brief: id, author, place and text.

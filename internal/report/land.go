@@ -151,6 +151,9 @@ func (v *View) writeLandStatus(w io.Writer) error {
 // writeLandMarkdown writes the pull request table of a land run's report, in place of the package table.
 func (v *View) writeLandMarkdown(b *strings.Builder) {
 	b.WriteString("\n## Pull requests\n\n")
+	if v.Note != "" {
+		b.WriteString("Note from the owner: " + strings.Join(strings.Fields(v.Note), " ") + "\n\n")
+	}
 	b.WriteString("| Pull request | Answer | Action | Result | Reason | Sessions | Cost | Address |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|\n")
 	for _, r := range v.LandRows() {
