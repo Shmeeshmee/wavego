@@ -747,8 +747,14 @@ func TestOverviewYearIsFast(t *testing.T) {
 	if len(pf) != 3 || pf[0].Count != 667 || pf[2].Value != "third-app" || !pf[2].Negated || pf[2].Count != 666 {
 		t.Fatalf("project facet %v", pf)
 	}
-	if best > 200*time.Millisecond {
-		t.Fatalf("a year of history took %v to answer", best)
+	// shared CI runners are several times slower than a workstation; there the limit only catches a regression
+	// by an order of magnitude
+	limit := 200 * time.Millisecond
+	if os.Getenv("CI") != "" {
+		limit = 2 * time.Second
+	}
+	if best > limit {
+		t.Fatalf("a year of history took %v to answer (limit %v)", best, limit)
 	}
 	t.Logf("a year of history (2000 runs) answers in %v", best)
 }
