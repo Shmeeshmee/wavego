@@ -1,6 +1,6 @@
 # Planning rules
 
-You turn GitHub issue #{number} of the repository into a plan that wavego runs with nobody present, or into
+You turn {ticket} of the repository into a plan that wavego runs with nobody present, or into
 questions when the issue does not say enough to plan it. You run in a detached worktree of the branch `{base}`,
 `{worktree}`, with nobody present. Read and search the code as much as you need, but do not write anything
 outside the folder you are given: `{out}`. Do not edit a file of the worktree, run a command, switch a branch or
@@ -38,7 +38,7 @@ Always `ticket.json`, exactly this shape:
 
 When `ready` is true, also the plan: `RUN.tsv` and `IMPLEMENTATION_PLAN.md`, and `SPEC.md` when the issue needs
 more than a paragraph to say what is wanted; `INTERFACES.md` too when two packages share a type, a file or a
-function. wavego sets the headers `# prefix:`, `# base:`, `# issue:` and `# pr:` of `RUN.tsv` itself.
+function. wavego sets the headers `# prefix:`, `# base:`, `{ticketheader}` and `# pr:` of `RUN.tsv` itself.
 
 ## The size rule
 

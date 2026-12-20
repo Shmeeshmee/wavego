@@ -1,6 +1,6 @@
 // Package ticketplan runs the planning session of a ticket (v2.8 SPEC §3): one headless session, read-only in a
-// detached worktree of the base branch, that turns a GitHub issue into a small plan or into questions. The plan
-// is checked and stored as issue-<n> in the repository's plan store.
+// detached worktree of the base branch, that turns a GitHub or Jira issue into a small plan or into questions.
+// The plan is checked and stored as issue-<n> in the repository's plan store.
 package ticketplan
 
 import (
@@ -138,7 +138,8 @@ func Args(model, effort, sessionID, name, workDir, prompt string) []string {
 }
 
 // Plan runs the planning session of o.Issue and reads what it wrote. A ready plan that passes the checks is
-// stored as issue-<n>, prefix i<n>, base the default branch, with the headers "# issue: <n>" and "# pr: plan".
+// stored as issue-<n>, prefix i<n>, base the default branch, with the headers "# issue: <n>" ("# jira: <key>
+// <url>" for a Jira issue) and "# pr: plan".
 // The session first takes a place in the machine's queue, kind ticketplan, without waiting: when the queue
 // cannot admit it at once the error wraps ErrNoPlace. The place is given back with the session's measured peak.
 // An error means no session ran (a bad option, no place in the queue, the worktree could not be made); a
@@ -230,7 +231,7 @@ func Plan(ctx context.Context, o Options) (Result, error) {
 	if why != "" {
 		return Result{Problems: []string{"the planning session did not finish: " + why}, CostUSD: cost, PeakBytes: peak}, nil
 	}
-	r := Collect(o.Home, o.Project, out, n, o.Base, o.Issue.Title)
+	r := CollectIssue(o.Home, o.Project, out, o.Issue, o.Base)
 	r.CostUSD, r.PeakBytes = cost, peak
 	return r, nil
 }
