@@ -238,6 +238,22 @@ var defs = []settingDef{
 		get: listOf(func(c Config) []string { return c.Tickets.JiraTrusted })},
 	{key: "tickets.jira_done", kind: "text", meaning: "The Jira transition used when a ticket's pull request merges; when not set, the first to a Done status; off moves nothing.",
 		get: strOf(func(c Config) string { return c.Tickets.JiraDone })},
+	{key: "deploy.targets", kind: "list", meaning: "Repositories wavego deploys to staging after a merge into the default branch, as <path>=<workflow file>@<environment>; each must also be in mcp.allow_repos. Empty: nothing deploys.",
+		get: listOf(func(c Config) []string { return DeployTargetList(c.Deploy.Targets) })},
+	{key: "deploy.timeout", kind: "duration", meaning: "How long a deploy's workflow run is followed.",
+		get: durOf(func(c Config) time.Duration { return c.Deploy.Timeout })},
+	{key: "deploy.rounds", kind: "int", min: "0", max: strconv.Itoa(MaxDeployRounds), meaning: "Fix sessions per failed deploy of one commit.",
+		get: intOf(func(c Config) int { return c.Deploy.Rounds })},
+}
+
+// DeployTargetList writes deploy.targets back as its sorted <path>=<workflow file>@<environment> entries.
+func DeployTargetList(m map[string]Target) []string {
+	out := make([]string, 0, len(m))
+	for repo, t := range m {
+		out = append(out, repo+"="+t.Workflow+"@"+t.Environment)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // jiraProjectList writes tickets.jira_projects back as its sorted <path>=<key> entries.

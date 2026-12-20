@@ -105,6 +105,10 @@ const (
 	EvLandCopilot         = "land.copilot"    // v2.14: a land waited for Copilot's review (LandCopilotData)
 	EvBillingBlocked      = "billing.blocked" // v2.14: a land marked the repository's billing down (BillingBlockedData)
 	EvBillingCleared      = "billing.cleared" // v2.14: a land cleared the mark (BillingClearedData)
+	EvDeployStarted       = "deploy.started"  // v2.18: a deploy run took its commit (DeployStartedData)
+	EvDeployRun           = "deploy.run"      // v2.18: the workflow run of a deploy, found or changed (DeployRunData)
+	EvDeployFinished      = "deploy.finished" // v2.18: a deploy ended (DeployFinishedData)
+	EvDeployFix           = "deploy.fix"      // v2.18: a fix session opened a pull request (DeployFixData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -118,6 +122,7 @@ var EventTypes = []string{
 	EvSettingsChanged, EvLandRetargeted, EvLandLocalChecks, EvLandCommented, EvTriageStarted, EvTriageFinished,
 	EvPkgUnheld, EvPkgCheckpoint, EvRunCheckout, EvPkgQuestion, EvPkgAnswered,
 	EvLandCopilot, EvBillingBlocked, EvBillingCleared,
+	EvDeployStarted, EvDeployRun, EvDeployFinished, EvDeployFix,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -541,6 +546,49 @@ type BillingBlockedData struct {
 type BillingClearedData struct {
 	PR          int   `json:"pr"`
 	MergedLocal []int `json:"merged_local,omitempty"`
+}
+
+// DeployStartedData is the data of deploy.started (v2.18 D2): the commit a deploy run deploys and the
+// workflow file it goes through.
+type DeployStartedData struct {
+	Commit   string `json:"commit"`
+	Workflow string `json:"workflow"`
+}
+
+// DeployRunData is the data of deploy.run (v2.18 D2): the GitHub Actions run of a deploy, written when it is
+// found and when its status changes.
+type DeployRunData struct {
+	ID     int64  `json:"id"`
+	URL    string `json:"url"`
+	Status string `json:"status"` // queued | in_progress | completed
+}
+
+// DeployFinishedData is the data of deploy.finished (v2.18 D2, D4).
+type DeployFinishedData struct {
+	Verdict string `json:"verdict"` // done | waiting | failed
+	Stage   string `json:"stage"`
+	Reason  string `json:"reason"`
+}
+
+// DeployFixData is the data of deploy.fix (v2.18 D4): the pull request a fix session opened.
+type DeployFixData struct {
+	PR string `json:"pr"` // the pull request's URL
+}
+
+// The run kind, prefix and session kind of a deploy (v2.18 D2). A deploy run has one batch, whose one package
+// is DeployPkg of its commit, and never integrates.
+const (
+	RunKindDeploy = "deploy"
+	DeployPrefix  = "deploy"
+	KindDeploy    = "deploy"
+)
+
+// DeployPkg returns the package name of a deploy of commit sha: "deploy-<short sha>", the first 7 characters.
+func DeployPkg(sha string) PackageID {
+	if len(sha) > 7 {
+		sha = sha[:7]
+	}
+	return PackageID("deploy-" + sha)
 }
 
 // LandMergedData is the data of land.merged.
