@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/check"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
@@ -122,6 +123,8 @@ type sessionRun struct {
 	dockerDir  string // the worktree whose containers count; "" for an integration
 	dir        string // the package or batch folder
 	briefBytes int
+	// watch, when set, runs beside the session until done is closed: the wrap-up watch (v2.20 SPEC B2).
+	watch func(s core.Session, done <-chan struct{})
 }
 
 // sessionEnd is how a session ended.
@@ -228,6 +231,9 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 			wait = samplePeriod
 		}
 	}()
+	if sr.watch != nil {
+		go sr.watch(s, done)
+	}
 	return func() sessionEnd {
 		res := s.Wait()
 		close(done)
@@ -483,10 +489,13 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	if svc.class == core.ClassBare {
 		dockerDir = ""
 	}
+	wrap := r.newWrapUp(pk, out)
+	watch := wrap.watcher(r, ev, id)
 	wait := r.startSession(sessionRun{n: n, pkg: id, span: span, spec: spec, lease: lease, est: est, dockerDir: dockerDir,
-		dir: dir, briefBytes: len(out.Brief)})
+		dir: dir, briefBytes: len(out.Brief), watch: watch})
 	return func() {
 		end := wait()
+		wrapped := wrap.ended()
 		r.copyChecks(dir, n, id, span)
 		// A session that stopped at a rate limit, or that the pressure guard stopped, is not finalized: it is
 		// resumed, once after a rate limit, twice after a pressure stop.
@@ -511,9 +520,15 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 					return
 				}
 				note, after = PressureNote, "a pressure stop"
+			case wrapEnd(end, wrapped):
+				// Past its turn budget: the same session goes on with the wrap-up prompt (v2.20 SPEC B2).
+				note, after = budget.WrapUpPrompt, "passing its turn budget, to wrap up"
 			}
 			if note == "" {
 				break
+			}
+			if wrap.active() {
+				note = budget.WrapUpPrompt // a resume during the wrap-up keeps its prompt
 			}
 			lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out)
 			if !ok {
@@ -528,7 +543,8 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 			}
 			r.say("%s: resumed after %s (session %s)", id, after, spec.ResumeID)
 			end = r.startSession(sessionRun{n: n, pkg: id, span: span, spec: spec, lease: lease, est: est,
-				dockerDir: dockerDir, dir: dir, briefBytes: len(out.Brief)})()
+				dockerDir: dockerDir, dir: dir, briefBytes: len(out.Brief), watch: watch})()
+			wrapped = wrap.ended()
 			r.copyChecks(dir, n, id, span)
 		}
 		r.checkServices(ev, id, wt, svc)

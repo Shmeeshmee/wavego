@@ -163,6 +163,10 @@ const (
 type Progress struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"` // ProgressOutput | ProgressCPU | ProgressFiles | ProgressCommit
+	// Turns is the session's main-thread turns so far, and Boundary is true when the last main-thread
+	// assistant message's tool calls have all returned, so the session is between turns (v2.20 SPEC B2).
+	Turns    int  `json:"turns,omitempty"`
+	Boundary bool `json:"boundary,omitempty"`
 }
 
 // PkgCheckpointData is the data of pkg.checkpoint: the commit wavego made of a stopped session's work in its

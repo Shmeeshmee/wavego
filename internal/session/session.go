@@ -179,6 +179,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 	}
 	s.parser = newParser(toolEvents(s.watch, s.emit), l.clock.Now, s.started)
 	s.parser.rateLimited = s.rateLimited
+	s.parser.turn = s.watch.Turn
 	go s.read()
 	go func() {
 		s.waitErr = cmd.Wait()
