@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -67,6 +68,10 @@ func TestServeFlows(t *testing.T) {
 			calls = append(calls, "resume "+project+"/"+id)
 			return nil
 		},
+		Add: func(_ context.Context, d flow.Deps, project, id string, in flow.AddIn) (flow.CreateOut, error) {
+			calls = append(calls, "add "+project+"/"+id+" "+strings.Join(in.Plans, ",")+" "+strconv.FormatBool(in.DryRun))
+			return flow.CreateOut{ID: id}, nil
+		},
 	}
 	if s, err := c.StopFlow("f1"); err != nil || !strings.Contains(s, "f1 stopping") {
 		t.Errorf("stop %q %v", s, err)
@@ -74,7 +79,10 @@ func TestServeFlows(t *testing.T) {
 	if s, err := c.ResumeFlow(context.Background(), "f1"); err != nil || !strings.Contains(s, "resumed") {
 		t.Errorf("resume %q %v", s, err)
 	}
-	if want := []string{"stop proj/f1 " + home, "resume proj/f1"}; !slices.Equal(calls, want) {
+	if out, err := c.AddFlow(context.Background(), "other", "f1", []string{"x", "y"}, true); err != nil || out.ID != "f1" {
+		t.Errorf("add %+v %v", out, err)
+	}
+	if want := []string{"stop proj/f1 " + home, "resume proj/f1", "add proj/f1 x,y true"}; !slices.Equal(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
 }

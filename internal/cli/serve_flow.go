@@ -117,3 +117,33 @@ func (c runControl) ResumeFlow(ctx context.Context, id string) (string, error) {
 	}
 	return fmt.Sprintf("flow %s resumed: its supervisor started again", id), nil
 }
+
+// The graph and Add plans of the page's Flows (v2.17 SPEC G2).
+var (
+	_ web.FlowLanes = runControl{}
+	_ web.FlowAdder = runControl{}
+)
+
+// FlowLanes are the lanes of the flow id, from its flow.created and plan.added events.
+func (c runControl) FlowLanes(id string) (flow.Lanes, error) {
+	cfg, err := serveConfig()
+	if err != nil {
+		return flow.Lanes{}, err
+	}
+	fs := flow.Store{Home: cfg.Home}
+	project, err := flowFuncs.Find(fs, id)
+	if err != nil {
+		return flow.Lanes{}, err
+	}
+	return fs.Lanes(project, id)
+}
+
+// AddFlow is flow.Add of plans to the flow id, in the deps of its repository; the page's project is only a
+// hint, the flow's own is used.
+func (c runControl) AddFlow(ctx context.Context, _, id string, plans []string, dryRun bool) (flow.CreateOut, error) {
+	d, project, err := c.serveFlow(id)
+	if err != nil {
+		return flow.CreateOut{}, err
+	}
+	return flowFuncs.Add(ctx, d, project, id, flow.AddIn{Plans: plans, DryRun: dryRun})
+}
