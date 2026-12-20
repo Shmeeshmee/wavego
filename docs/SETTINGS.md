@@ -92,6 +92,11 @@ local_timeout = "30m"         # how long one local check command may take, 1m to
 rounds = 2                    # fix sessions per pull request per land
 bot_comments = true           # give review bots' comments to a fix session as suggestions
 
+[deploy]
+targets = []                  # "<repository path>=<workflow file>[@<environment>]" per repository that deploys to staging after a merge; empty: none
+timeout = "30m"               # how long a deploy's workflow run is followed
+rounds = 2                    # fix sessions per failed deploy of one commit, 0 to 10
+
 [triage]
 mode = "on"                   # on or off: one read-only session when a run ends stopped or interrupted
 timeout = "10m"               # how long that session may take
@@ -124,6 +129,9 @@ questions = true              # also notify through both when a package or a tic
 `land.keep_going_billing` (page: "Keep going when GitHub billing is down", group Land) replaces `land.ci_blocked` on
 the page. `land.ci_blocked` stays readable: `wait` with no `keep_going_billing` set means off, and the new key wins
 when both are set. See [Landing](LANDING.md#copilot-and-billing).
+
+`deploy.targets` is shown read only on the Settings page; a repository in it must also be in `mcp.allow_repos`.
+See [Deploying to staging](DEPLOY.md).
 
 wavego has no built-in model or effort: without a setting in the package row, the plan header or the config it
 passes neither, and the `claude` command uses its own default. The config file is read by wavego's own parser:

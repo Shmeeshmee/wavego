@@ -29,6 +29,7 @@ type Config struct {
 	Check     Check
 	Triage    Triage
 	Tickets   Tickets
+	Deploy    Deploy
 	// Warnings are what Parse noticed without refusing the file: keys read as aliases of newer ones (v2.5).
 	// Whoever loads the config shows them.
 	Warnings []string
@@ -184,6 +185,32 @@ func (t Tickets) JiraProject(repo string) string {
 	return t.JiraProjects[filepath.Clean(repo)]
 }
 
+// Deploy is the [deploy] table: which repositories wavego deploys to staging after a merge, through their own
+// GitHub Actions workflow, and how long and how often it tries (v2.18 D1).
+type Deploy struct {
+	Targets map[string]Target // repository path -> target, from deploy.targets; empty: nothing deploys
+	Timeout time.Duration     // how long a deploy's workflow run is followed; default 30m
+	Rounds  int               // fix sessions per failed deploy of one commit; default 2
+}
+
+// Target is where one repository deploys: the workflow file under .github/workflows and its environment.
+type Target struct{ Workflow, Environment string }
+
+// DefaultEnvironment is a target's environment when its entry names none.
+const DefaultEnvironment = "staging"
+
+// MaxDeployRounds is the most deploy.rounds takes.
+const MaxDeployRounds = 10
+
+// TargetOf returns the target of a repository of deploy.targets; false when the repository does not deploy.
+func (d Deploy) TargetOf(repo string) (Target, bool) {
+	if repo = strings.TrimSpace(repo); repo == "" {
+		return Target{}, false
+	}
+	t, ok := d.Targets[filepath.Clean(repo)]
+	return t, ok
+}
+
 // JiraDoneOff is the tickets.jira_done value that moves no ticket when its pull request merges.
 const JiraDoneOff = "off"
 
@@ -283,6 +310,7 @@ func Default() Config {
 		Tickets: Tickets{Repos: []string{}, Trusted: []string{}, Sensitive: append([]string{}, DefaultSensitive...),
 			Label: "wavego", MergeLabel: "wavego:merge", MaxLines: 400, MaxRuns: 3, StartRetries: 3,
 			JiraProjects: map[string]string{}, JiraTokenFile: DefaultJiraTokenFile(), JiraTrusted: []string{}},
+		Deploy: Deploy{Targets: map[string]Target{}, Timeout: 30 * time.Minute, Rounds: 2},
 	}
 	c.Home, _ = Home()
 	c.Claude = Claude()
@@ -422,6 +450,11 @@ type file struct {
 		JiraTrusted   *[]string
 		JiraDone      *string
 	}
+	Deploy struct {
+		Targets *[]string
+		Timeout *string
+		Rounds  *int
+	}
 }
 
 // fields maps each "section.key" of config.toml to the type it takes and where it goes in f.
@@ -510,6 +543,9 @@ func (f *file) fields() map[string]struct {
 		"tickets.jira_token_file":  str(&f.Tickets.JiraTokenFile),
 		"tickets.jira_trusted":     list(&f.Tickets.JiraTrusted),
 		"tickets.jira_done":        str(&f.Tickets.JiraDone),
+		"deploy.targets":           list(&f.Deploy.Targets),
+		"deploy.timeout":           str(&f.Deploy.Timeout),
+		"deploy.rounds":            num(&f.Deploy.Rounds),
 	}
 }
 
@@ -833,7 +869,101 @@ func Parse(c *Config, text string) error {
 	dur("triage.timeout", f.Triage.Timeout, &c.Triage.Timeout)
 	between("triage.max_turns", f.Triage.MaxTurns, MinTriageTurns, MaxTriageTurns, &c.Triage.MaxTurns)
 	errs = append(errs, parseTickets(c, &f)...)
+	errs = append(errs, parseDeploy(c, &f)...)
 	return errors.Join(errs...)
+}
+
+// parseDeploy applies the [deploy] table over c.Deploy and checks it (v2.18 D1); c.MCP is already read. A
+// repository of deploy.targets must also be in mcp.allow_repos.
+func parseDeploy(c *Config, f *file) []error {
+	var errs []error
+	d := f.Deploy
+	if d.Targets != nil {
+		c.Deploy.Targets = map[string]Target{}
+		allowed := map[string]bool{}
+		for _, r := range c.MCP.AllowRepos {
+			allowed[filepath.Clean(strings.TrimSpace(r))] = true
+		}
+		for _, e := range *d.Targets {
+			if strings.TrimSpace(e) == "" {
+				continue
+			}
+			repo, t, err := ParseDeployTarget(e)
+			_, twice := c.Deploy.Targets[repo]
+			switch {
+			case err != nil:
+				errs = append(errs, fmt.Errorf("deploy.targets: %w", err))
+			case twice:
+				errs = append(errs, fmt.Errorf("deploy.targets: %q lists %s a second time; give each repository one workflow", e, repo))
+			case !allowed[repo]:
+				errs = append(errs, fmt.Errorf("deploy.targets: %s is not in mcp.allow_repos; run wavego allow %s, or take it out of deploy.targets", repo, repo))
+			default:
+				c.Deploy.Targets[repo] = t
+			}
+		}
+	}
+	if s := d.Timeout; s != nil {
+		v, err := ParseDuration(*s)
+		if err == nil && v <= 0 {
+			err = fmt.Errorf("must be more than 0")
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("deploy.timeout = %q: %w", *s, err))
+		} else {
+			c.Deploy.Timeout = v
+		}
+	}
+	if v := d.Rounds; v != nil {
+		if *v < 0 || *v > MaxDeployRounds {
+			errs = append(errs, fmt.Errorf("deploy.rounds = %d: must be from 0 to %d", *v, MaxDeployRounds))
+		} else {
+			c.Deploy.Rounds = *v
+		}
+	}
+	return errs
+}
+
+// ParseDeployTarget reads one entry of deploy.targets, `<absolute repository path>=<workflow file>` with an
+// optional `@<environment>` (default staging); the workflow file is a file name under .github/workflows
+// ending .yml or .yaml. The error names the entry.
+func ParseDeployTarget(entry string) (repo string, t Target, err error) {
+	const like = "write it like /home/user/src/app=deploy-staging.yml"
+	e := strings.TrimSpace(entry)
+	i := strings.LastIndex(e, "=")
+	if i < 0 {
+		return "", Target{}, fmt.Errorf("%q: no =; %s", entry, like)
+	}
+	repo, wf := strings.TrimSpace(e[:i]), strings.TrimSpace(e[i+1:])
+	if !filepath.IsAbs(repo) {
+		return "", Target{}, fmt.Errorf("%q: the repository is not an absolute path; %s", entry, like)
+	}
+	t.Environment = DefaultEnvironment
+	if j := strings.LastIndex(wf, "@"); j >= 0 {
+		env := strings.TrimSpace(wf[j+1:])
+		if !isEnvironment(env) {
+			return "", Target{}, fmt.Errorf("%q: %q is not an environment name; write it like deploy-staging.yml@staging, or leave out the @", entry, env)
+		}
+		wf, t.Environment = strings.TrimSpace(wf[:j]), env
+	}
+	base := strings.TrimSuffix(strings.TrimSuffix(wf, ".yml"), ".yaml")
+	if base == wf || base == "" || strings.ContainsAny(wf, "/\\ ") {
+		return "", Target{}, fmt.Errorf("%q: %q is not a workflow file name ending .yml or .yaml; %s", entry, wf, like)
+	}
+	t.Workflow = wf
+	return filepath.Clean(repo), t, nil
+}
+
+// isEnvironment tells a GitHub environment name as deploy.targets takes it: letters, digits, '-', '_' and '.'.
+func isEnvironment(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // parseTickets applies the [tickets] table over c.Tickets and checks it; c.MCP is already read. A repository

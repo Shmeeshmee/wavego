@@ -195,6 +195,7 @@ why: [docs/DESIGN.md](docs/DESIGN.md).
 - [docs/COMMANDS.md](docs/COMMANDS.md): every command and its flags.
 - [docs/PLAN_FORMAT.md](docs/PLAN_FORMAT.md): the plan's files and RUN.tsv.
 - [docs/LANDING.md](docs/LANDING.md): landing pull requests.
+- [docs/DEPLOY.md](docs/DEPLOY.md): deploying merged commits to staging.
 - [docs/FLOWS.md](docs/FLOWS.md): flows of plans that land on their own.
 - [docs/tickets.md](docs/tickets.md): GitHub issues as tickets.
 - [docs/PAGE.md](docs/PAGE.md): the web page.

@@ -672,6 +672,7 @@ func (r *runner) finish() error {
 		r.log.Warn("clear the active run failed", "err", e)
 	}
 	r.notify(status, reason)
+	r.deploy()
 	return err
 }
 
