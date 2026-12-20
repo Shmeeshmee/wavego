@@ -126,6 +126,10 @@ func (r *runner) dryRun() error {
 	for _, msg := range tooBig {
 		fmt.Fprintf(w, "warning: %s\n", msg)
 	}
+	runs, _ := budget.ReadRuns(r.d.Cfg.Home)
+	for _, msg := range budget.UnusedWarnings(r.src, r.plan, histProject, runs) {
+		fmt.Fprintf(w, "warning: %s\n", msg)
+	}
 	return nil
 }
 
