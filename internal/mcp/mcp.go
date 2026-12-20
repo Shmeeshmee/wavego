@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/buildinfo"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
@@ -220,6 +221,9 @@ type LandIn struct {
 	// reviewed. A chat sets it only when the owner said in the conversation that they reviewed those pull
 	// requests.
 	Reviewed bool `json:"reviewed,omitempty" jsonschema:"the owner said in this conversation that they reviewed these pull requests"`
+	// Note is the owner's own words for every fix session of the land (v2.16 SPEC N1): passed to wavego land
+	// as --note. A chat never writes one for the owner.
+	Note string `json:"note,omitempty" jsonschema:"the owner's own words from this conversation, given to every fix session of the land"`
 }
 
 // StatusIn is the input of wave_status.
@@ -748,6 +752,14 @@ func (s *server) land(ctx context.Context, in LandIn) (string, error) {
 	if in.Reviewed {
 		args = append(args, "--reviewed")
 	}
+	// The owner's note (v2.16 SPEC N1), refused here with its length when too long; an empty one is no note.
+	note, err := brief.LandNote(in.Note)
+	if err != nil {
+		return "", err
+	}
+	if note != "" {
+		args = append(args, "--note", note)
+	}
 	if in.DryRun {
 		res := s.execWait(ctx, repo, args, s.d.LandWait)
 		if !res.done {
@@ -788,8 +800,12 @@ func (s *server) land(ctx context.Context, in LandIn) (string, error) {
 		return fmt.Sprintf("started a land in %s, but wavego printed no run id: %s; call wave_status",
 			repo, res.message()), nil
 	}
-	return jsonResult(map[string]string{"run": id, "repo": repo, "kind": "land",
-		"next": "wave_status with this run id; wave_report when it ends"})
+	out := map[string]string{"run": id, "repo": repo, "kind": "land",
+		"next": "wave_status with this run id; wave_report when it ends"}
+	if note != "" {
+		out["note"] = "given to every fix session of this land"
+	}
+	return jsonResult(out)
 }
 
 // ---- running commands ----

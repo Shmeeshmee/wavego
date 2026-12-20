@@ -76,3 +76,40 @@ func TestLandCheckRunsInTheWorktree(t *testing.T) {
 		t.Fatalf("the timeout: %v %q", ok, out)
 	}
 }
+
+// TestLandNoteFlag (v2.16 SPEC N1): --note reaches the land's options trimmed and is passed on to the
+// background process; an empty one is no note; more than 2000 characters is refused with the length.
+func TestLandNoteFlag(t *testing.T) {
+	var got landRequest
+	calls := 0
+	old := startLand
+	startLand = func(_ *cobra.Command, r landRequest) error { got, calls = r, calls+1; return nil }
+	t.Cleanup(func() { startLand = old })
+
+	if _, errOut, code := run(t, "land", "--pr", "3", "--note", " keep the old function name \n"); code != 0 ||
+		got.Options.Note != "keep the old function name" {
+		t.Fatalf("exit %d %+v: %s", code, got, errOut)
+	}
+	if a := landArgs(got.Options); !reflect.DeepEqual(a, []string{"land", "--pr", "3", "--note", "keep the old function name"}) {
+		t.Fatalf("background args %q", a)
+	}
+	for _, args := range [][]string{{"land", "--pr", "3"}, {"land", "--pr", "3", "--note", "  "}} {
+		if _, errOut, code := run(t, args...); code != 0 || got.Options.Note != "" {
+			t.Fatalf("%q: exit %d %+v: %s", args, code, got, errOut)
+		}
+		if a := landArgs(got.Options); strings.Contains(strings.Join(a, " "), "--note") {
+			t.Fatalf("%q: background args %q", args, a)
+		}
+	}
+	before := calls
+	_, errOut, code := run(t, "land", "--pr", "3", "--note", strings.Repeat("a", 2001))
+	if code == 0 || calls != before || !strings.Contains(errOut, "2001 characters") || !strings.Contains(errOut, "2000") {
+		t.Fatalf("too long: exit %d calls %d: %s", code, calls-before, errOut)
+	}
+	if _, _, code := run(t, "land", "--pr", "3", "--note", strings.Repeat("a", 2000)); code != 0 || len(got.Options.Note) != 2000 {
+		t.Fatalf("2000 characters: exit %d", code)
+	}
+	if out, _, _ := run(t, "land", "--help"); !strings.Contains(out, "--note") || !strings.Contains(out, "A note from the owner") {
+		t.Fatalf("help:\n%s", out)
+	}
+}

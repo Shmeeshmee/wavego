@@ -75,6 +75,7 @@
 {{if eq .Run.Kind "land"}}
 <section id="pull-requests">
 <h2>Pull requests</h2>
+{{if .Note}}<p class="meta land-note">Note from the owner: {{.Note}}</p>{{end}}
 <p class="meta count">{{count (len .PullRequests) "pull request" "pull requests"}} in this land.</p>
 <table class="table data-table land">
 <thead><tr><th>Pull request</th><th>Answer</th><th>Action</th><th>Result</th><th>Reason</th><th class="num">Sessions</th><th class="num">Cost</th><th>Address</th></tr></thead>

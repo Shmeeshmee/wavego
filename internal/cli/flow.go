@@ -325,6 +325,9 @@ func printFlowStatus(w io.Writer, r mcp.FlowStatusOut) {
 			line += fmt.Sprintf(" #%d", p.PR)
 		}
 		fmt.Fprintln(w, strings.TrimRight(line, " "))
+		if p.Note != "" {
+			fmt.Fprintln(w, "      note for the land: "+p.Note)
+		}
 		if p.Reason != "" {
 			fmt.Fprintln(w, "      "+p.Reason)
 		}
@@ -332,7 +335,7 @@ func printFlowStatus(w io.Writer, r mcp.FlowStatusOut) {
 			fmt.Fprintln(w, "      to do: "+p.Todo)
 		}
 		if p.Question != "" {
-			fmt.Fprintf(w, "      question %s: wavego flow answer %s %s <retry|skip>\n", p.Question, r.Flow, p.Plan)
+			fmt.Fprintf(w, "      question %s: wavego flow answer %s %s <retry|skip|note>\n", p.Question, r.Flow, p.Plan)
 		}
 	}
 	if r.PRURL != "" {
@@ -437,9 +440,10 @@ func newFlowResumeCmd() *cobra.Command {
 func newFlowAnswerCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "answer <flow> <plan> <text>",
-		Short: "Answer a flow's question about a stuck plan: skip, or anything else to land it again",
-		Long: "skip leaves the plan's pull request open and lets the plans that wait for it start; any other\n" +
-			"answer queues the plan's land again.",
+		Short: "Answer a flow's question about a stuck plan: skip, retry, or a note to land it again with",
+		Long: "skip leaves the plan's pull request open and lets the plans that wait for it start; retry queues\n" +
+			"the plan's land again; any other answer queues it again with your words as a note for its fix\n" +
+			"sessions (wavego land --note).",
 		Args: usageArgs(3, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, name := strings.TrimSpace(args[0]), strings.TrimPrefix(strings.TrimSpace(args[1]), mcp.StorePrefix)
@@ -472,6 +476,9 @@ func newFlowAnswerCmd() *cobra.Command {
 				return err
 			}
 			what := "its land is queued again"
+			if note := flow.NoteOf(text, verdict); note != "" {
+				what += " with the note: " + note
+			}
 			if verdict == core.OverruleVerdict {
 				what = "it is skipped; its pull request stays open and the plans that wait for it may start"
 			}

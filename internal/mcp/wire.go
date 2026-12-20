@@ -102,14 +102,17 @@ var toolDefs = []toolDef{
 		"reviewed only when the owner said in this conversation that they reviewed those pull requests: then one " +
 		"with no answer on GitHub counts as reviewed, and an answer on GitHub still wins. With " +
 		"dry_run it returns what would happen to each pull request; otherwise it starts a detached land run and " +
-		"returns its run id at once; follow it with wave_status and wave_report.",
+		"returns its run id at once; follow it with wave_status and wave_report. note carries the owner's own words " +
+		"from this conversation to every fix session, such as \"keep the old function name\"; never write one for " +
+		"the owner.",
 		json.RawMessage(`{"type":"object","properties":{` +
 			`"repo":{"type":"string","description":"the repository, an absolute path listed in mcp.allow_repos"},` +
 			`"prs":{"type":"array","items":{"type":"integer","minimum":1},"description":"pull request numbers; default the open ones wavego recorded for this repository"},` +
 			`"all":{"type":"boolean","description":"every open pull request of the signed-in user instead"},` +
 			`"dry_run":{"type":"boolean","description":"only say what would happen to each pull request; changes nothing"},` +
 			`"no_merge":{"type":"boolean","description":"do everything except the merge"},` +
-			`"reviewed":{"type":"boolean","description":"the owner's say-so: set it only when the owner said in this conversation that they reviewed these pull requests; a pull request with no answer on GitHub then counts as reviewed"}` +
+			`"reviewed":{"type":"boolean","description":"the owner's say-so: set it only when the owner said in this conversation that they reviewed these pull requests; a pull request with no answer on GitHub then counts as reviewed"},` +
+			`"note":{"type":"string","description":"the owner's own words from this conversation, given to every fix session of the land under \"A note from the owner\"; never write one for the owner; at most 2000 characters"}` +
 			`},"required":["repo"],"additionalProperties":false}`)},
 	answerDef,
 	{ToolFlow, "Flows: an ordered list of stored plans of one repository that wavego runs and lands on its own, " +

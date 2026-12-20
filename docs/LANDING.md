@@ -39,6 +39,12 @@ answered with a reason and its thread resolved before the merge. An answer on Gi
 change request means fix, push and wait; an approval or `/land` is what it was. Nothing else is loosened. The dry
 run and the report say `answer: reviewed (say-so)`, so it is plain where the approval came from.
 
+**A note.** `wavego land --note <text>` (and `wave_land`'s `note`) gives the owner's own words to every fix
+session of the land, in its brief under the heading "A note from the owner", above the comments to fix, as
+`wavego resume --note` does for a run: "ignore the Copilot comment on naming", "keep the old function name". The
+note is recorded in the land run's options and shown in its report and on its run page. At most 2000 characters;
+longer is refused with its length. An empty note is no note.
+
 `--dry-run` shows per pull request what was read and what would be done, and changes nothing. A land is a run
 like any other: its packages are `pr-<number>`, with the results `merged`, `waiting`, `skipped`, `left` or
 `failed` and a reason; `status`, `report`, the page, the budget and notifications work as for a run.

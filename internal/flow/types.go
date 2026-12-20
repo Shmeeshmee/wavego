@@ -68,6 +68,7 @@ type PlanState struct {
 	PR                                   int
 	PRURL                                string
 	Question                             string // the open flow question's id, "" when none
+	Note                                 string // the owner's note given to the land queued last (SPEC N2)
 }
 
 // State is a flow: its Meta with the fold of its events.

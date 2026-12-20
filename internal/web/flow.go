@@ -126,6 +126,8 @@ type FlowPlanRow struct {
 	Todo        string `json:"todo,omitempty"`
 	Question    string `json:"question,omitempty"`
 	QuestionURL string `json:"question_url,omitempty"`
+	// Note is the owner's note of the land queued last (v2.16 SPEC N2), shown next to the land.
+	Note string `json:"note,omitempty"`
 }
 
 // flowsOf is the page's Flows, or nil.
@@ -171,7 +173,7 @@ func (s *Server) flowRow(st flow.State) FlowRow {
 	}
 	for _, p := range st.Plans {
 		pr := FlowPlanRow{Name: p.Name, State: p.State, Badge: flowBadge(p.State), Run: p.Run, Land: p.Land, PR: p.PR,
-			PRURL: webLink(p.PRURL), Reason: p.Reason, Todo: p.Todo, Question: p.Question}
+			PRURL: webLink(p.PRURL), Reason: p.Reason, Todo: p.Todo, Question: p.Question, Note: p.Note}
 		if p.Run != "" {
 			pr.RunURL = "/runs/" + url.PathEscape(p.Run)
 		}

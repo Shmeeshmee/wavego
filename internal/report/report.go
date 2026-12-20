@@ -47,6 +47,8 @@ type View struct {
 	// PlanKind is where the plan came from, "repo" or "store", and PlanName the stored plan's name, from
 	// run.json (v1.9); an older run is "repo" with no name.
 	PlanKind, PlanName string
+	// Note is the owner's note of a land run, from run.json's options (v2.16 SPEC N1); "" for none.
+	Note string
 }
 
 // Load reads a run's events and folds them into a View.
@@ -70,6 +72,7 @@ func FromEvents(id, dir string, evs []core.Event) *View {
 	}
 	v.Plan = frozenPlan(dir)
 	v.PlanKind, v.PlanName = planSource(dir)
+	v.Note = RunNote(dir)
 	var finished time.Time
 	for _, e := range evs {
 		if v.Started.IsZero() {
@@ -173,6 +176,19 @@ func planSource(dir string) (kind, name string) {
 		}
 	}
 	return core.RunMeta{PlanKind: rf.PlanKind}.SourceKind(), rf.PlanName
+}
+
+// RunNote is the owner's note in a run folder's run.json options (v2.16 SPEC N1), "" when it has none.
+func RunNote(dir string) string {
+	var rf struct {
+		Options map[string]string `json:"options"`
+	}
+	if dir != "" {
+		if b, err := os.ReadFile(filepath.Join(dir, "run.json")); err == nil {
+			_ = json.Unmarshal(b, &rf)
+		}
+	}
+	return rf.Options["note"]
 }
 
 // TypeOf is a package's type from the run's plan (v1.7), "" for none.

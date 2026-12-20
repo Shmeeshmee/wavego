@@ -196,6 +196,8 @@ type RunPage struct {
 	Batches []BatchRow `json:"batches"`
 	// PullRequests is a land run's table, one row per pull request; empty for a plan run.
 	PullRequests []LandPRRow `json:"pull_requests"`
+	// Note is a land run's note from the owner (v2.16 SPEC N1), "" for none.
+	Note string `json:"note,omitempty"`
 	// PullRequestsTotal ends the land's table; RunTotal sums the packages of every batch, for a run of more
 	// than one batch (v2.4 SPEC §2).
 	PullRequestsTotal *TotalRow `json:"pull_requests_total,omitempty"`
@@ -919,6 +921,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	if st.Kind == core.RunKindLand {
 		p.Run.Kind = core.RunKindLand
 		p.PullRequests = s.landRows(run, st, evs)
+		p.Note = report.RunNote(run.Dir())
 		if len(p.PullRequests) > 0 {
 			p.PullRequestsTotal = landTotal(p.PullRequests)
 		}
