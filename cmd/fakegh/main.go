@@ -10,6 +10,7 @@
 //	pr-<n>.json  one pull request: the fields of a gh pull request, its reviews, comments, checks and the
 //	             failed logs of its runs, the reviewers still requested and a Copilot review still to come
 //	             (see PR)
+//	runs.json    optional: GitHub Actions workflow runs, their jobs and job logs (see actions.go)
 //	new-pr.json  optional: what `pr create` gives a new pull request besides its number, title, body, author,
 //	             head and base: {"default": PR, "by_head": {"<head>": PR}} (see create.go)
 //
@@ -131,16 +132,16 @@ func (c Check) job() string {
 
 // Change is one line of changes.jsonl.
 type Change struct {
-	Op     string `json:"op"` // reply, resolve, request_review, update_branch, set_base, merge, comment, create
+	Op     string `json:"op"` // reply, resolve, request_review, update_branch, set_base, merge, comment, create, dispatch
 	Number int    `json:"number,omitempty"`
 	Thread string `json:"thread,omitempty"`
 	Body   string `json:"body,omitempty"`
 	Login  string `json:"login,omitempty"`
 	Method string `json:"method,omitempty"`
 	Delete bool   `json:"delete_branch,omitempty"`
-	Base   string `json:"base,omitempty"` // set_base: the new base branch; create: the base
-	Head   string `json:"head,omitempty"` // create: the head branch
-	Title  string `json:"title,omitempty"`
+	Base   string `json:"base,omitempty"`  // set_base: the new base branch; create: the base; dispatch: the ref
+	Head   string `json:"head,omitempty"`  // create: the head branch
+	Title  string `json:"title,omitempty"` // create: the title; dispatch: the workflow file
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Getenv(DirEnv), os.Stdout, os.Stderr)) }
@@ -266,6 +267,8 @@ func (f *fake) do(args []string) (int, error) {
 		return f.comment(args[2:])
 	case "run view":
 		return f.runView(args[2:])
+	case "workflow run":
+		return f.workflowRun(args[2:])
 	}
 	if args[0] == "api" {
 		return f.api(args[1:], u)
@@ -844,7 +847,13 @@ func (f *fake) api(args []string, u User) (int, error) {
 		}
 		return 0, f.print(map[string]any{"full_name": r.NameWithOwner, "owner": restUser{owner, typ}})
 	}
+	if code, ok, err := f.actions(c); ok {
+		return code, err
+	}
 	if m := annotPath.FindStringSubmatch(c.endpoint); m != nil && c.method == "GET" {
+		if code, ok, err := f.jobAnnotations(m[1]); ok || err != nil {
+			return code, err
+		}
 		return f.annotations(m[1])
 	}
 	if m := jobPath.FindStringSubmatch(c.endpoint); m != nil && c.method == "GET" {
