@@ -61,6 +61,9 @@ type Output struct {
 	// outline, and those that were not found; Bytes is also the size without them, BytesWithInlined with.
 	Inlined, Outlined, Missing []string
 	BytesWithInlined           int
+	// SharedBytes is the length of the brief's shared prefix (v2.20 SPEC C1): its first SharedBytes bytes are
+	// the same for every package of the run.
+	SharedBytes int
 }
 
 // Part names of a brief, for Output.Biggest. The header, the resume note and both sets of runner rules
@@ -146,7 +149,40 @@ func Package(in PackageInput) (Output, error) {
 		sizes[name] += len(s)
 	}
 
-	// The header: who, where, what.
+	// 1. The shared prefix (v2.20 SPEC C1): the parts that are the same, byte for byte, for every package of the
+	// run, so a session's prompt cache can reuse them. The built-in runner rules carry only the run's values.
+	part(strings.NewReplacer(
+		"{plan}", in.Plan.Dir,
+		"{prefix}", in.Plan.Prefix,
+	).Replace(runnerRules))
+
+	// 2. The repository's own runner rules.
+	if s, ok := readOptional(filepath.Join(in.RepoRoot, ".wavego", "RUNNER.md")); ok {
+		part("# Rules of this repository\n\n" + s)
+	}
+
+	// 3. The plan's shared rules.
+	// A shared section stops at the first package heading inside it (SPEC §5), so the package's own section
+	// is never included twice.
+	name = PartRules
+	ids := make([]core.PackageID, 0, len(in.Plan.Packages)+1)
+	for _, p := range in.Plan.Packages {
+		ids = append(ids, p.ID)
+	}
+	ids = append(ids, in.Pkg.ID)
+	for _, h := range planRuleHeadings {
+		if s, ok := md.Named(impl, h, ids); ok {
+			part(s)
+		}
+	}
+	// The separator before the next part belongs to the prefix too: it is the same for every package.
+	shared := b.Len()
+	if shared > 0 {
+		shared += len("\n\n")
+	}
+
+	// The per-package header: who, where, what.
+	name = PartRunner
 	title := in.Pkg.Title
 	if title == "" {
 		title = "(no title)"
@@ -167,16 +203,6 @@ func Package(in PackageInput) (Output, error) {
 		part(note)
 	}
 
-	// 1. The built-in runner rules.
-	part(strings.NewReplacer(
-		"{pkg}", string(in.Pkg.ID),
-		"{plan}", in.Plan.Dir,
-		"{prefix}", in.Plan.Prefix,
-		"{worktree}", in.Worktree,
-		"{branch}", in.Branch,
-		"{report}", in.ReportPath,
-	).Replace(runnerRules))
-
 	// The services rule, only for a plan that uses the setting (v1.4 SPEC §6).
 	if svc, set := in.Plan.ServicesFor(in.Pkg.ID); set {
 		part(ServicesRule(svc))
@@ -184,26 +210,6 @@ func Package(in PackageInput) (Output, error) {
 
 	if in.NoProgress {
 		part(noProgress)
-	}
-
-	// 2. The repository's own runner rules.
-	if s, ok := readOptional(filepath.Join(in.RepoRoot, ".wavego", "RUNNER.md")); ok {
-		part("# Rules of this repository\n\n" + s)
-	}
-
-	// 3. The plan's shared rules.
-	// A shared section stops at the first package heading inside it (SPEC §5), so the package's own section
-	// is never included twice.
-	name = PartRules
-	ids := make([]core.PackageID, 0, len(in.Plan.Packages)+1)
-	for _, p := range in.Plan.Packages {
-		ids = append(ids, p.ID)
-	}
-	ids = append(ids, in.Pkg.ID)
-	for _, h := range planRuleHeadings {
-		if s, ok := md.Named(impl, h, ids); ok {
-			part(s)
-		}
 	}
 
 	// 4. The package's own section.
@@ -255,7 +261,8 @@ func Package(in PackageInput) (Output, error) {
 
 	text := b.String() + "\n"
 	return Output{Brief: text, Prompt: prompt(in), Bytes: len(text) - len(reads.text), Biggest: biggest(sizes),
-		Inlined: reads.inlined, Outlined: reads.outlined, Missing: reads.missing, BytesWithInlined: len(text)}, nil
+		Inlined: reads.inlined, Outlined: reads.outlined, Missing: reads.missing, BytesWithInlined: len(text),
+		SharedBytes: shared}, nil
 }
 
 // ServicesRule is the brief's one rule on what a session may start with Docker: nothing for "none", the
