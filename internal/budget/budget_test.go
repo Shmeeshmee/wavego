@@ -39,9 +39,6 @@ func TestWrapUpPrompt(t *testing.T) {
 
 // TestStubs: the functions later packages write compile with their contract signatures and return zero values.
 func TestStubs(t *testing.T) {
-	if b := Estimate(core.Package{ID: "1.1"}, &core.Plan{}, "p", 1000, []Sample{{Project: "p", Turns: 30}}); b != (Budget{}) {
-		t.Errorf("Estimate = %+v", b)
-	}
 	if u := Used([]string{"a.go"}, "/w", "/r", []ToolInput{{Name: "Read"}}, ""); u.Used != nil || u.Unused != nil {
 		t.Errorf("Used = %+v", u)
 	}
