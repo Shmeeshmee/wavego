@@ -220,7 +220,7 @@ func Package(in PackageInput) (Output, error) {
 	// left out of the part sizes and of Bytes.
 	var reads inlined
 	if in.InlineFile > 0 {
-		line := readsLine(own)
+		line := ReadsLine(own)
 		look := lookup{dirs: []string{in.Worktree, in.RepoRoot}, src: src, shown: shown}
 		reads = inlineReads(look.sections(line), ParseReads(line), look, in.InlineFile, in.InlineTotal)
 		if t := strings.TrimSpace(reads.text); t != "" {

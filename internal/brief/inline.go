@@ -116,9 +116,9 @@ func closeParen(s string, i int) int {
 	return len(s)
 }
 
-// readsLine returns a package section's Reads item with its continuation lines, joined by spaces; empty
+// ReadsLine returns a package section's Reads item with its continuation lines, joined by spaces; empty
 // when the section has none.
-func readsLine(section string) string {
+func ReadsLine(section string) string {
 	lines := strings.Split(section, "\n")
 	for i, l := range lines {
 		if !strings.Contains(l, "**Reads:**") && !strings.HasPrefix(strings.TrimLeft(l, "-* "), "Reads:") {

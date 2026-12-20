@@ -1,15 +1,8 @@
 package budget
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -197,38 +190,6 @@ func Samples(lines []store.HistoryLine) []Sample {
 // line it cannot read is skipped, and a later line of the same run replaces an earlier one, as the store reads
 // it.
 func ReadHistory(home string) ([]Sample, error) {
-	f, err := os.Open(filepath.Join(home, "history.jsonl"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var order []string
-	byID := map[string]store.HistoryLine{}
-	br := bufio.NewReader(f)
-	for {
-		line, rerr := br.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			var l store.HistoryLine
-			if json.Unmarshal(line, &l) == nil && l.ID != "" {
-				if _, ok := byID[l.ID]; !ok {
-					order = append(order, l.ID)
-				}
-				byID[l.ID] = l
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return nil, rerr
-		}
-	}
-	lines := make([]store.HistoryLine, len(order))
-	for i, id := range order {
-		lines[i] = byID[id]
-	}
-	return Samples(lines), nil
+	lines, err := ReadRuns(home)
+	return Samples(lines), err
 }

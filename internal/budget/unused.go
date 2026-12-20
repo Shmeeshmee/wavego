@@ -149,7 +149,7 @@ func PlanReads(src core.PlanSource, p *core.Plan) map[core.PackageID][]string {
 		if err != nil {
 			continue
 		}
-		for _, r := range brief.ParseReads(readsItem(sec)) {
+		for _, r := range brief.ParseReads(brief.ReadsLine(sec)) {
 			e := r.Path
 			if r.From > 0 {
 				e = fmt.Sprintf("%s:%d-%d", r.Path, r.From, r.To)
@@ -158,27 +158,6 @@ func PlanReads(src core.PlanSource, p *core.Plan) map[core.PackageID][]string {
 		}
 	}
 	return out
-}
-
-// readsItem is a package section's Reads item with its continuation lines, joined by spaces; empty when the
-// section has none. It finds the item as the brief does (brief's readsLine).
-func readsItem(section string) string {
-	lines := strings.Split(section, "\n")
-	for i, l := range lines {
-		if !strings.Contains(l, "**Reads:**") && !strings.HasPrefix(strings.TrimLeft(l, "-* "), "Reads:") {
-			continue
-		}
-		parts := []string{strings.TrimSpace(l)}
-		for _, c := range lines[i+1:] {
-			t := strings.TrimSpace(c)
-			if t == "" || c[0] != ' ' && c[0] != '\t' || strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") {
-				break
-			}
-			parts = append(parts, t)
-		}
-		return strings.Join(parts, " ")
-	}
-	return ""
 }
 
 // ReadRuns reads the history lines of the history file under home (history.jsonl; none when it is missing),
