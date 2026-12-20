@@ -320,7 +320,8 @@ func (h *Harness) NoScopes() {
 
 // WriteExecutable writes data to a temporary name next to path, closes it, and renames it to path with mode
 // 0755. Every program a test writes and then runs goes through it: a file still open for writing when a
-// parallel test forks cannot be run ("text file busy"), a renamed one always can.
+// parallel test forks cannot be run ("text file busy"); a renamed one can once that fork has exec'd, which
+// exec waits for.
 func (h *Harness) WriteExecutable(path string, data []byte) {
 	h.T.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -420,12 +421,22 @@ func (h *Harness) exec(dir, bin string, extraEnv []string, args ...string) (stri
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), runWait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = dir
-	cmd.Env = append(append([]string{}, h.Env...), extraEnv...)
 	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
+	var err error
+	// A child that a parallel test forked while bin was still open for writing holds that descriptor until
+	// it execs, even after the rename; until then running bin fails with "text file busy". Try again briefly.
+	for busyUntil := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir = dir
+		cmd.Env = append(append([]string{}, h.Env...), extraEnv...)
+		out.Reset()
+		errb.Reset()
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err = cmd.Run()
+		if !errors.Is(err, syscall.ETXTBSY) || time.Now().After(busyUntil) {
+			break
+		}
+	}
 	h.Stderr = errb.String()
 	var ee *exec.ExitError
 	switch {
