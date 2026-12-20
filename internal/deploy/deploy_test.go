@@ -26,7 +26,8 @@ var _ Actions = fakeActions{}
 func TestStubs(t *testing.T) {
 	ctx := context.Background()
 	d := Deps{Actions: fakeActions{}}
-	if id, err := Run(ctx, d, Options{Commit: "abc", Detach: true}); id != "" || !errors.Is(err, ErrNotBuilt) {
+	// Run is built (run.go): without a repository or store it refuses.
+	if id, err := Run(ctx, d, Options{Commit: "abc", Detach: true}); id != "" || err == nil || errors.Is(err, ErrNotBuilt) {
 		t.Errorf("Run: %q %v", id, err)
 	}
 	pr, res := Fix(ctx, d, forge.WorkflowRun{ID: 1, URL: "u"}, map[string]string{"build": "log"}, "abc")

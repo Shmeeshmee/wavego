@@ -22,6 +22,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/check"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/deploy"
 	bg "github.com/Shmeeshmee/wavego/internal/detach"
 	"github.com/Shmeeshmee/wavego/internal/dockerx"
 	"github.com/Shmeeshmee/wavego/internal/gitx"
@@ -92,6 +93,9 @@ type doctorEnv struct {
 	// when tickets.jira_projects is set; nil: jira.Check. Getenv reads WAVEGO_JIRA_TOKEN; nil: os.Getenv.
 	JiraCheck func(ctx context.Context, c jira.Config) (jira.CheckResult, error)
 	Getenv    func(string) string
+	// DeployActions returns the GitHub Actions calls for a repository of deploy.targets (v2.18 D1); nil, or a
+	// nil answer: they cannot be made, and each deploy line fails.
+	DeployActions func(repo string) deploy.Actions
 }
 
 // systemPath is the PATH a session is sure to have wherever its run was started from: the default PATH of
@@ -118,6 +122,9 @@ var newDoctorEnv = func() doctorEnv {
 		Timer:     readTimerState,
 		Detach:    func() string { return bg.Usable(bg.Options{}) },
 		JiraCheck: jira.Check,
+		DeployActions: func(repo string) deploy.Actions {
+			return deployActions(newForge(repo))
+		},
 		Estimates: func() ([]core.EstimateRow, error) {
 			q, err := queue.Open(cfg.Home, cfg.Memory, mem.NewProbe())
 			if err != nil {
@@ -210,6 +217,7 @@ func doctor(e doctorEnv) []doctorLine {
 	doctorPage(e, add)
 	doctorTickets(e, add)
 	doctorJira(e, add)
+	doctorDeploy(e, add)
 	doctorDetach(e, add)
 	doctorChecks(e, add)
 	doctorCheckMemory(e, add)
@@ -1270,6 +1278,67 @@ func doctorCIBlocked(e doctorEnv, repo core.Repo, add addFn) {
 	}
 	add(levelOK, "ci", "land.keep_going_billing = true: when CI cannot start for an account reason, a land runs %s in the pull request's "+
 		"worktree on this machine, each up to %s (land.local_timeout), and a pass counts as CI", what, config.FormatDuration(timeout))
+}
+
+// doctorDeploy has a deploy line per repository of deploy.targets (v2.18 D1): the workflow file is on the
+// default branch, it has a push trigger on that branch or workflow_dispatch, and gh can read its runs.
+func doctorDeploy(e doctorEnv, add addFn) {
+	repos := make([]string, 0, len(e.Cfg.Deploy.Targets))
+	for r := range e.Cfg.Deploy.Targets {
+		repos = append(repos, r)
+	}
+	sort.Strings(repos)
+	for _, repo := range repos {
+		t := e.Cfg.Deploy.Targets[repo]
+		if fi, err := os.Stat(repo); err != nil || !fi.IsDir() {
+			add(levelFailed, "deploy", "%s of deploy.targets is not a folder; fix the path or take it out of deploy.targets", repo)
+			continue
+		}
+		remote := "origin"
+		if out, _, exit, err := e.run(repo, "git", "remote"); err == nil && exit == 0 {
+			if names := strings.Fields(out); len(names) > 0 && !slices.Contains(names, "origin") {
+				remote = names[0]
+			}
+		}
+		out, _, exit, err := e.run(repo, "git", "symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD")
+		branch, ok := strings.CutPrefix(strings.TrimSpace(out), remote+"/")
+		if err != nil || exit != 0 || !ok || branch == "" {
+			add(levelWarning, "deploy", "%s: cannot tell its default branch; run `git remote set-head %s --auto` there and doctor again", repo, remote)
+			continue
+		}
+		var a deploy.Actions
+		if e.DeployActions != nil {
+			a = e.DeployActions(repo)
+		}
+		if a == nil {
+			add(levelFailed, "deploy", "%s: this wavego cannot read GitHub Actions, so it cannot deploy %s; this is a bug in wavego", repo, t.Workflow)
+			continue
+		}
+		push, dispatch, err := a.WorkflowInfo(t.Workflow, branch)
+		if err != nil {
+			add(levelFailed, "deploy", "%s: cannot read the workflow %s on %s (%v); add .github/workflows/%s to %s, or fix deploy.targets",
+				repo, t.Workflow, branch, err, t.Workflow, branch)
+			continue
+		}
+		if !push && !dispatch {
+			add(levelFailed, "deploy", "%s: the workflow %s has neither a push trigger on %s nor workflow_dispatch, so a deploy cannot start it; add one of them",
+				repo, t.Workflow, branch)
+			continue
+		}
+		if _, err := a.WorkflowRuns(t.Workflow, branch, ""); err != nil {
+			add(levelFailed, "deploy", "%s: gh cannot read the runs of %s (%v); check `gh auth status`", repo, t.Workflow, err)
+			continue
+		}
+		var how []string
+		if push {
+			how = append(how, "a push trigger on "+branch)
+		}
+		if dispatch {
+			how = append(how, "workflow_dispatch")
+		}
+		add(levelOK, "deploy", "%s: a merge into %s deploys to %s through %s (%s); gh reads its runs",
+			repo, branch, t.Environment, t.Workflow, strings.Join(how, " and "))
+	}
 }
 
 // quoteCommands writes commands as `a`; `b`.
