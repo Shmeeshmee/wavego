@@ -225,6 +225,29 @@ var defs = []settingDef{
 		get: intOf(func(c Config) int { return c.Tickets.MaxRuns })},
 	{key: "tickets.start_retries", kind: "int", min: "0", meaning: "Polls that try again to start a ticket's stored plan whose run did not start.",
 		get: intOf(func(c Config) int { return c.Tickets.StartRetries })},
+	{key: "tickets.jira_projects", kind: "list", meaning: "Repositories that take their tickets from a Jira project, as <path>=<project key>; each must also be in tickets.repos.",
+		get: listOf(func(c Config) []string { return jiraProjectList(c.Tickets.JiraProjects) })},
+	{key: "tickets.jira_site", kind: "text", meaning: "The Jira Cloud site, such as https://example.atlassian.net.",
+		get: strOf(func(c Config) string { return c.Tickets.JiraSite })},
+	{key: "tickets.jira_email", kind: "text", meaning: "The e-mail of the Jira account the token belongs to.",
+		get: strOf(func(c Config) string { return c.Tickets.JiraEmail })},
+	{key: "tickets.jira_token_file", kind: "text", meaning: "The file of the Jira API token, read when WAVEGO_JIRA_TOKEN is not set; only you may read it.",
+		how: "Set jira_token_file under [tickets] in the config file, config.toml; wavego tickets jira login writes the token there.",
+		get: strOf(func(c Config) string { return c.Tickets.JiraTokenFile })},
+	{key: "tickets.jira_trusted", kind: "list", meaning: "Jira account ids whose label counts; when empty, the account of the token.",
+		get: listOf(func(c Config) []string { return c.Tickets.JiraTrusted })},
+	{key: "tickets.jira_done", kind: "text", meaning: "The Jira transition used when a ticket's pull request merges; when not set, the first to a Done status; off moves nothing.",
+		get: strOf(func(c Config) string { return c.Tickets.JiraDone })},
+}
+
+// jiraProjectList writes tickets.jira_projects back as its sorted <path>=<key> entries.
+func jiraProjectList(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for repo, key := range m {
+		out = append(out, repo+"="+key)
+	}
+	slices.Sort(out)
+	return out
 }
 
 func defOf(key string) (settingDef, bool) {

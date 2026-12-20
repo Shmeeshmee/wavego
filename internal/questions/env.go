@@ -13,6 +13,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/detach"
 	"github.com/Shmeeshmee/wavego/internal/forge"
+	"github.com/Shmeeshmee/wavego/internal/jira"
 	"github.com/Shmeeshmee/wavego/internal/tickets"
 )
 
@@ -24,8 +25,11 @@ const LogFile = "questions.log"
 func NewEnv(cfg config.Config, st core.Store, bin string) Env {
 	return Env{
 		Store: st, Cfg: cfg, Bin: bin,
-		Exec:    DetachedExec(bin, filepath.Join(cfg.Home, LogFile)),
-		Forge:   IssueForge,
+		Exec:  DetachedExec(bin, filepath.Join(cfg.Home, LogFile)),
+		Forge: IssueForge,
+		JiraForge: func(repo string) (core.IssueForge, error) {
+			return JiraForge(cfg.Tickets, repo)
+		},
 		Tickets: StoreTickets(cfg.Home, st),
 		Flows:   FlowStore(cfg.Home),
 		Now:     time.Now,
@@ -39,6 +43,17 @@ func IssueForge(repo string) (core.Forge, error) {
 		return nil, errors.New("questions: the issue forge cannot comment")
 	}
 	return f, nil
+}
+
+// JiraForge is the Jira forge of repo, a repository of tickets.jira_projects, with the token read
+// (WAVEGO_JIRA_TOKEN, else tickets.jira_token_file); it only comments, so it gets no GitHub forge.
+func JiraForge(tk config.Tickets, repo string) (core.IssueForge, error) {
+	tok, err := jira.Token(nil, tk.JiraTokenFile)
+	if err != nil {
+		return nil, err
+	}
+	return jira.New(jira.Config{Site: tk.JiraSite, Email: tk.JiraEmail, Token: tok, Project: tk.JiraProject(repo),
+		Done: tk.JiraDone, Trusted: tk.JiraTrusted}, nil)
 }
 
 // StoreTickets reads a repository's tickets from the tickets store of home, under the project the run store

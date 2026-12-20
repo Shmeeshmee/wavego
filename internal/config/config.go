@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -165,6 +166,35 @@ type Tickets struct {
 	// StartRetries is how many later polls try again to start a ticket's stored plan whose run did not start
 	// (v2.11 R6); 0: none, the ticket stays blocked with its comment at once.
 	StartRetries int
+	// Jira (v2.15 J1): the repositories listed in JiraProjects take their tickets from a Jira Cloud project.
+	JiraProjects  map[string]string // repository path -> project key, from tickets.jira_projects; empty: none
+	JiraSite      string            // https://<name>.atlassian.net, without a trailing slash
+	JiraEmail     string            // the e-mail of the account the token belongs to
+	JiraTokenFile string            // the token's file when WAVEGO_JIRA_TOKEN is not set; default <config folder>/jira-token
+	JiraTrusted   []string          // Jira account ids whose label counts; empty: the token's account
+	JiraDone      string            // the transition used when the pull request merges; "": the first to Done; "off": none
+}
+
+// JiraProject returns the Jira project key of a repository of tickets.jira_projects, "" when the repository
+// takes its tickets from GitHub.
+func (t Tickets) JiraProject(repo string) string {
+	if repo = strings.TrimSpace(repo); repo == "" {
+		return ""
+	}
+	return t.JiraProjects[filepath.Clean(repo)]
+}
+
+// JiraDoneOff is the tickets.jira_done value that moves no ticket when its pull request merges.
+const JiraDoneOff = "off"
+
+// DefaultJiraTokenFile is tickets.jira_token_file when the config file does not set it: jira-token in the
+// folder of the config file; "" when there is no such folder.
+func DefaultJiraTokenFile() string {
+	p := Path()
+	if p == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(p), "jira-token")
 }
 
 // DefaultSensitive is tickets.sensitive when the config file does not set it.
@@ -251,7 +281,8 @@ func Default() Config {
 		Check:  Check{Max: 2, Nice: 10, Procs: 0, Memory: DefaultCheckMemory},
 		Triage: Triage{Mode: "on", Timeout: 10 * time.Minute, MaxTurns: 25},
 		Tickets: Tickets{Repos: []string{}, Trusted: []string{}, Sensitive: append([]string{}, DefaultSensitive...),
-			Label: "wavego", MergeLabel: "wavego:merge", MaxLines: 400, MaxRuns: 3, StartRetries: 3},
+			Label: "wavego", MergeLabel: "wavego:merge", MaxLines: 400, MaxRuns: 3, StartRetries: 3,
+			JiraProjects: map[string]string{}, JiraTokenFile: DefaultJiraTokenFile(), JiraTrusted: []string{}},
 	}
 	c.Home, _ = Home()
 	c.Claude = Claude()
@@ -374,16 +405,22 @@ type file struct {
 		MaxTurns *int
 	}
 	Tickets struct {
-		Repos        *[]string
-		Label        *string
-		MergeLabel   *string
-		Trusted      *[]string
-		MaxLines     *int
-		Sensitive    *[]string
-		PlanModel    *string
-		PlanEffort   *string
-		MaxRuns      *int
-		StartRetries *int
+		Repos         *[]string
+		Label         *string
+		MergeLabel    *string
+		Trusted       *[]string
+		MaxLines      *int
+		Sensitive     *[]string
+		PlanModel     *string
+		PlanEffort    *string
+		MaxRuns       *int
+		StartRetries  *int
+		JiraProjects  *[]string
+		JiraSite      *string
+		JiraEmail     *string
+		JiraTokenFile *string
+		JiraTrusted   *[]string
+		JiraDone      *string
 	}
 }
 
@@ -467,6 +504,12 @@ func (f *file) fields() map[string]struct {
 		"tickets.plan_effort":      str(&f.Tickets.PlanEffort),
 		"tickets.max_runs":         num(&f.Tickets.MaxRuns),
 		"tickets.start_retries":    num(&f.Tickets.StartRetries),
+		"tickets.jira_projects":    list(&f.Tickets.JiraProjects),
+		"tickets.jira_site":        str(&f.Tickets.JiraSite),
+		"tickets.jira_email":       str(&f.Tickets.JiraEmail),
+		"tickets.jira_token_file":  str(&f.Tickets.JiraTokenFile),
+		"tickets.jira_trusted":     list(&f.Tickets.JiraTrusted),
+		"tickets.jira_done":        str(&f.Tickets.JiraDone),
 	}
 }
 
@@ -883,7 +926,139 @@ func parseTickets(c *Config, f *file) []error {
 			c.Tickets.PlanEffort = *t.PlanEffort
 		}
 	}
+	return append(errs, parseJira(c, f)...)
+}
+
+// parseJira applies the Jira keys of [tickets] (v2.15 J1); c.Tickets.Repos is already read. A repository of
+// tickets.jira_projects must also be in tickets.repos, and listing one needs the site and the e-mail.
+func parseJira(c *Config, f *file) []error {
+	var errs []error
+	t := f.Tickets
+	if t.JiraProjects != nil {
+		c.Tickets.JiraProjects = map[string]string{}
+		inRepos := map[string]bool{}
+		for _, r := range c.Tickets.Repos {
+			inRepos[r] = true
+		}
+		for _, e := range *t.JiraProjects {
+			e = strings.TrimSpace(e)
+			if e == "" {
+				continue
+			}
+			repo, key, err := ParseJiraProject(e)
+			switch {
+			case err != nil:
+				errs = append(errs, fmt.Errorf("tickets.jira_projects: %w", err))
+			case c.Tickets.JiraProjects[repo] != "":
+				errs = append(errs, fmt.Errorf("tickets.jira_projects: %q lists %s a second time; give each repository one project", e, repo))
+			case !inRepos[repo]:
+				errs = append(errs, fmt.Errorf("tickets.jira_projects: %q names %s, which is not in tickets.repos; add it there, or take the entry out", e, repo))
+			default:
+				c.Tickets.JiraProjects[repo] = key
+			}
+		}
+	}
+	if t.JiraSite != nil {
+		if v, err := ParseJiraSite(*t.JiraSite); err != nil {
+			errs = append(errs, fmt.Errorf("tickets.jira_site: %w", err))
+		} else {
+			c.Tickets.JiraSite = v
+		}
+	}
+	if t.JiraEmail != nil {
+		if v := strings.TrimSpace(*t.JiraEmail); !strings.Contains(v, "@") {
+			errs = append(errs, fmt.Errorf("tickets.jira_email = %q: write the e-mail of the Jira account, like name@example.com", *t.JiraEmail))
+		} else {
+			c.Tickets.JiraEmail = v
+		}
+	}
+	if t.JiraTokenFile != nil {
+		v := strings.TrimSpace(*t.JiraTokenFile)
+		if rest, ok := strings.CutPrefix(v, "~/"); ok {
+			if home, err := os.UserHomeDir(); err == nil {
+				v = filepath.Join(home, rest)
+			}
+		}
+		if !filepath.IsAbs(v) {
+			errs = append(errs, fmt.Errorf("tickets.jira_token_file = %q: write an absolute path, or one from ~/", *t.JiraTokenFile))
+		} else {
+			c.Tickets.JiraTokenFile = filepath.Clean(v)
+		}
+	}
+	if t.JiraTrusted != nil {
+		c.Tickets.JiraTrusted = []string{}
+		for _, id := range *t.JiraTrusted {
+			if id = strings.TrimSpace(id); id != "" {
+				c.Tickets.JiraTrusted = append(c.Tickets.JiraTrusted, id)
+			}
+		}
+	}
+	if t.JiraDone != nil {
+		c.Tickets.JiraDone = strings.TrimSpace(*t.JiraDone)
+		if strings.EqualFold(c.Tickets.JiraDone, JiraDoneOff) {
+			c.Tickets.JiraDone = JiraDoneOff
+		}
+	}
+	if len(c.Tickets.JiraProjects) > 0 {
+		if c.Tickets.JiraSite == "" {
+			errs = append(errs, fmt.Errorf("tickets.jira_projects is set but tickets.jira_site is not: write it like https://example.atlassian.net"))
+		}
+		if c.Tickets.JiraEmail == "" {
+			errs = append(errs, fmt.Errorf("tickets.jira_projects is set but tickets.jira_email is not: write the e-mail of the Jira account"))
+		}
+	}
 	return errs
+}
+
+// ParseJiraProject reads one entry of tickets.jira_projects, `<absolute repository path>=<project key>`; the
+// key is upper case: a letter, then letters, digits or underscores. The error names the entry.
+func ParseJiraProject(entry string) (repo, key string, err error) {
+	e := strings.TrimSpace(entry)
+	i := strings.LastIndex(e, "=")
+	if i < 0 {
+		return "", "", fmt.Errorf("%q: write it like /home/user/src/app=APP", entry)
+	}
+	repo, key = strings.TrimSpace(e[:i]), strings.TrimSpace(e[i+1:])
+	if !filepath.IsAbs(repo) {
+		return "", "", fmt.Errorf("%q: the repository is not an absolute path; write it like /home/user/src/app=APP", entry)
+	}
+	if !isJiraKey(key) {
+		return "", "", fmt.Errorf("%q: %q is not a Jira project key; write it in upper case, like APP", entry, key)
+	}
+	return filepath.Clean(repo), key, nil
+}
+
+func isJiraKey(k string) bool {
+	if k == "" || k[0] < 'A' || k[0] > 'Z' {
+		return false
+	}
+	for i := 1; i < len(k); i++ {
+		if c := k[i]; !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// ParseJiraSite reads tickets.jira_site: an https URL of a Jira Cloud site (a host under .atlassian.net) with
+// no path, query or credentials, returned without a trailing slash; any https or http host only for 127.0.0.1
+// and localhost, as tests use. The API token goes to this host, so no other host is taken.
+func ParseJiraSite(s string) (string, error) {
+	v := strings.TrimRight(strings.TrimSpace(s), "/")
+	u, err := url.Parse(v)
+	bad := fmt.Errorf("%q: write it like https://example.atlassian.net", s)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", bad
+	}
+	h := strings.ToLower(u.Hostname())
+	loopback := h == "127.0.0.1" || h == "localhost"
+	switch {
+	case u.Scheme == "https" && (loopback || strings.HasSuffix(h, ".atlassian.net") && h != ".atlassian.net"):
+	case u.Scheme == "http" && loopback:
+	default:
+		return "", bad
+	}
+	return v, nil
 }
 
 // aliasWarning is the warning of a key of v2.1 read as run.stall_timeout; used says whether its value was

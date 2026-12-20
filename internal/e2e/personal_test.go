@@ -89,7 +89,7 @@ var allowedHomes = map[string]bool{"user": true}
 // reserved top-level domain.
 func allowedEmail(addr string) bool {
 	_, domain, _ := strings.Cut(strings.ToLower(addr), "@")
-	for _, d := range []string{"example.com", "example.org", "example.net"} {
+	for _, d := range []string{"example.com", "example.org", "example.net", "example.atlassian.net"} {
 		if domain == d || strings.HasSuffix(domain, "."+d) {
 			return true
 		}
@@ -113,6 +113,7 @@ var allowedKeyPrefixes = map[string]bool{
 	"X": true, "PEP": true, "ECMA": true, "IEEE": true, "CVE": true, "CWE": true, "GPL": true, "LGPL": true,
 	"AGPL": true, "MPL": true, "BSD": true, "CC": true, "UTC": true, "GMT": true, "MD": true, "HMAC": true,
 	"PBKDF": true, "ED": true, "P": true, "RSA": true, "ES": true, "HS": true, "RS": true,
+	"APP": true, // the invented Jira project key of examples and tests
 }
 
 // configExts are the extensions of configuration files, where long high-entropy strings count as secrets.
@@ -335,7 +336,7 @@ var (
 	exKeyBlock  = "-----" + "BEGIN OPENSSH " + "PRIVATE KEY-----"
 	exHome      = "/ho" + "me/" + "jdoe/" + "projects/example-app"
 	exEmail     = "jane.doe" + "@" + "mail-provider.net"
-	exTicket    = "Fixes " + "APP" + "-1234" + " in the parser"
+	exTicket    = "Fixes " + "ABC" + "-1234" + " in the parser"
 	exPassword  = "url = https://example.com/?pass" + "word=" + "hunter22"
 	exToken     = "TOK" + "EN=" + "abcd1234efgh"
 	exEntropy   = "secret_value = \"" + "Xk9vQ2mL7pR4tW8nZ3bY6cH1dF5gJ0sAeKuV" + "\""

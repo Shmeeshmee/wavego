@@ -4,16 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/jira"
 	"github.com/Shmeeshmee/wavego/internal/tickets"
 )
 
-// wave_tickets (v2.8 SPEC §8 M1): create a ticket as a labelled GitHub issue, list and show the tickets the
-// poll keeps, and start a poll now.
+// wave_tickets (v2.8 SPEC §8 M1): create a ticket as a labelled GitHub issue (or, for a repository of
+// tickets.jira_projects, a labelled Jira issue, v2.15 J6), list and show the tickets the poll keeps, and start
+// a poll now.
 
 // ToolTickets is the tool that creates, lists and shows tickets and starts a poll.
 const ToolTickets = "wave_tickets"
@@ -21,6 +24,50 @@ const ToolTickets = "wave_tickets"
 // IssueForge returns the issue forge of a repository, signed in as the owner (internal/forge with gh); the
 // command that starts the server sets it. Nil: create and show say GitHub is not available in this server.
 var IssueForge func(repo string) (core.IssueForge, error)
+
+// NewJira makes the forge of one Jira project (jira.New); tests replace it.
+var NewJira = jira.New
+
+// JiraConfig is the Jira client's config for repo, a repository of tickets.jira_projects, with the token read
+// (WAVEGO_JIRA_TOKEN, else tickets.jira_token_file). An error never holds the token.
+func JiraConfig(cfg config.Tickets, repo string) (jira.Config, error) {
+	key := cfg.JiraProject(repo)
+	if key == "" {
+		return jira.Config{}, fmt.Errorf("%s is not in tickets.jira_projects", repo)
+	}
+	tok, err := jira.Token(nil, cfg.JiraTokenFile)
+	if err != nil {
+		return jira.Config{}, err
+	}
+	return jira.Config{Site: cfg.JiraSite, Email: cfg.JiraEmail, Token: tok, Project: key, Done: cfg.JiraDone,
+		Trusted: cfg.JiraTrusted}, nil
+}
+
+// TicketForge is the forge a repository's tickets come from (v2.15 J1): for a repository of
+// tickets.jira_projects its Jira project, with the repository's GitHub forge serving DiffStat; for every other
+// repository its GitHub forge. github gives the GitHub forge; nil: a Jira forge gets none, and a GitHub
+// repository is an error.
+func TicketForge(cfg config.Tickets, repo string, github func(repo string) (core.IssueForge, error)) (core.IssueForge, error) {
+	if cfg.JiraProject(repo) == "" {
+		if github == nil {
+			return nil, errors.New("GitHub is not available in this server; restart it with a wavego that has tickets")
+		}
+		return github(repo)
+	}
+	var gh core.IssueForge
+	if github != nil {
+		f, err := github(repo)
+		if err != nil {
+			return nil, err
+		}
+		gh = f
+	}
+	c, err := JiraConfig(cfg, repo)
+	if err != nil {
+		return nil, err
+	}
+	return NewJira(c, gh)
+}
 
 // loadTickets reads the [tickets] table and the wavego home again, at every call of the tool; tests replace it.
 var loadTickets = func() (config.Tickets, string, error) {
@@ -40,6 +87,7 @@ type TicketsIn struct {
 	Merge  bool   `json:"merge,omitempty"`
 	State  string `json:"state,omitempty"`
 	Number int    `json:"number,omitempty"`
+	Key    string `json:"key,omitempty"`
 }
 
 // ticketStates are the states a ticket can be in, in the order of the flow.
@@ -49,7 +97,8 @@ var ticketStates = []core.TicketState{core.TicketPicked, core.TicketPlanning, co
 
 // ticketsDef is wave_tickets as tools/list gives it.
 var ticketsDef = toolDef{ToolTickets, "Tickets: GitHub issues wavego plans, runs and turns into pull requests on its own " +
-	"(the [tickets] repositories of the config). Use create when the owner asks for a change to be done as a " +
+	"(the [tickets] repositories of the config; a repository listed in tickets.jira_projects takes its tickets " +
+	"from that Jira project instead, and its tickets carry their Jira key, such as APP-12). Use create when the owner asks for a change to be done as a " +
 	"ticket: it opens the issue with the ticket label, signed in as the owner, and the next poll (within the " +
 	"hour, or now with poll) picks it up; set merge only when the owner said wavego may also merge the pull " +
 	"request (it then passes a size and sensitive-path guard first). Use list to see the tickets with their " +
@@ -65,13 +114,15 @@ var ticketsDef = toolDef{ToolTickets, "Tickets: GitHub issues wavego plans, runs
 		`"body":{"type":"string","description":"create: the issue's text, which is the ticket: what to change and how to tell it is done"},` +
 		`"merge":{"type":"boolean","description":"create: also put the merge label on, so wavego merges the pull request once it passes the guard; only when the owner said so"},` +
 		`"state":{"type":"string","enum":["picked","planning","question","running","review","merging","merged","blocked","dropped","ignored"],"description":"list: only tickets in this state"},` +
-		`"number":{"type":"integer","minimum":1,"description":"show: the issue number of the ticket"}` +
+		`"number":{"type":"integer","minimum":1,"description":"show: the issue number of the ticket (for Jira, its numeric id)"},` +
+		`"key":{"type":"string","description":"show: the Jira key of the ticket (APP-12), instead of number"}` +
 		`},"required":["action"],"additionalProperties":false}`)}
 
 // ticketOut is one ticket in the answers of list and show.
 type ticketOut struct {
 	Repo      string           `json:"repo"`
 	Number    int              `json:"number"`
+	Key       string           `json:"key,omitempty"`
 	Title     string           `json:"title"`
 	URL       string           `json:"url,omitempty"`
 	State     core.TicketState `json:"state"`
@@ -89,7 +140,7 @@ type ticketOut struct {
 }
 
 func toTicketOut(t core.Ticket, full bool) ticketOut {
-	o := ticketOut{Repo: t.Repo, Number: t.Number, Title: t.Title, URL: t.URL, State: t.State, Merge: t.Merge,
+	o := ticketOut{Repo: t.Repo, Number: t.Number, Key: t.Key, Title: t.Title, URL: t.URL, State: t.State, Merge: t.Merge,
 		Run: t.Run, PR: t.PR, CostUSD: t.CostUSD, Reason: t.Reason, Updated: t.Updated}
 	if full {
 		o.Summary, o.Questions, o.Files, o.Plan, o.After = t.Summary, t.Questions, t.Files, t.Plan, t.After
@@ -143,7 +194,7 @@ func (s *server) tickets(ctx context.Context, in TicketsIn) (string, error) {
 	case "list":
 		return s.ticketList(cfg, home, repo, in.State)
 	case "show":
-		return s.ticketShow(home, repo, in.Number)
+		return s.ticketShow(cfg, home, repo, in.Number, in.Key)
 	default:
 		return s.ticketPoll(ctx, cfg, repo)
 	}
@@ -159,11 +210,9 @@ func inTickets(cfg config.Tickets, repo string) bool {
 	return false
 }
 
-func (s *server) issueForge(repo string) (core.IssueForge, error) {
-	if IssueForge == nil {
-		return nil, errors.New("GitHub is not available in this server; restart it with a wavego that has tickets")
-	}
-	return IssueForge(repo)
+// issueForge is the forge of repo's tickets: its Jira project or its GitHub issues (TicketForge).
+func (s *server) issueForge(cfg config.Tickets, repo string) (core.IssueForge, error) {
+	return TicketForge(cfg, repo, IssueForge)
 }
 
 func (s *server) ticketCreate(cfg config.Tickets, repo string, in TicketsIn) (string, error) {
@@ -175,7 +224,7 @@ func (s *server) ticketCreate(cfg config.Tickets, repo string, in TicketsIn) (st
 	if in.Merge {
 		labels = append(labels, cfg.MergeLabel)
 	}
-	f, err := s.issueForge(repo)
+	f, err := s.issueForge(cfg, repo)
 	if err != nil {
 		return "", err
 	}
@@ -186,11 +235,19 @@ func (s *server) ticketCreate(cfg config.Tickets, repo string, in TicketsIn) (st
 	out := map[string]any{"repo": repo, "number": iss.Number, "url": iss.URL, "labels": labels,
 		"next": "the next poll (within the hour, or now with wave_tickets poll) picks it up; follow it with " +
 			"wave_tickets show"}
-	// L3: the poll counts the label only when a trusted login put it on.
-	if len(cfg.Trusted) > 0 {
-		if me, err := f.Me(); err == nil && !containsFold(cfg.Trusted, me) {
-			out["warning"] = fmt.Sprintf("the signed-in login %s is not in tickets.trusted, so the poll will "+
-				"ignore this issue until a trusted login puts the label on again", me)
+	if iss.Key != "" {
+		out["key"] = iss.Key
+	}
+	// L3: the poll counts the label only when a trusted login put it on; for Jira, a trusted account id
+	// (tickets.jira_trusted, empty: the token's own account, which is the one that created it).
+	trusted, list, who := cfg.Trusted, "tickets.trusted", "login"
+	if cfg.JiraProject(repo) != "" {
+		trusted, list, who = cfg.JiraTrusted, "tickets.jira_trusted", "Jira account"
+	}
+	if len(trusted) > 0 {
+		if me, err := f.Me(); err == nil && !containsFold(trusted, me) {
+			out["warning"] = fmt.Sprintf("the signed-in %s %s is not in %s, so the poll will "+
+				"ignore this issue until a trusted %s puts the label on again", who, me, list, who)
 		}
 	}
 	return jsonResult(out)
@@ -264,27 +321,46 @@ func joinStates() string {
 	return strings.Join(l, ", ")
 }
 
-func (s *server) ticketShow(home, repo string, number int) (string, error) {
-	if number <= 0 {
-		return "", errors.New("show needs number, the issue number of the ticket (wave_tickets list gives them)")
+func (s *server) ticketShow(cfg config.Tickets, home, repo string, number int, key string) (string, error) {
+	key = strings.TrimSpace(key)
+	if number <= 0 && key == "" {
+		return "", errors.New("show needs number, the issue number of the ticket, or key, its Jira key (wave_tickets list gives them)")
 	}
 	project, err := s.project(repo)
 	if err != nil {
 		return "", err
 	}
-	t, found, err := tickets.Load(home, project, number)
+	var t core.Ticket
+	found := false
+	if number > 0 {
+		t, found, err = tickets.Load(home, project, number)
+	} else {
+		var ts []core.Ticket
+		ts, err = tickets.List(home, project)
+		for _, x := range ts {
+			if strings.EqualFold(x.Key, key) && (x.Repo == "" || normRepo(x.Repo) == repo) {
+				t, found = x, true
+				break
+			}
+		}
+	}
 	if err != nil {
 		return "", err
 	}
 	if !found {
-		return "", fmt.Errorf("no ticket #%d in %s: the poll has not picked that issue up; wave_tickets list "+
-			"gives the tickets, wave_tickets poll runs a poll now", number, repo)
+		ref := "#" + strconv.Itoa(number)
+		if number <= 0 {
+			ref = key
+		}
+		return "", fmt.Errorf("no ticket %s in %s: the poll has not picked that issue up; wave_tickets list "+
+			"gives the tickets, wave_tickets poll runs a poll now", ref, repo)
 	}
+	number = t.Number
 	if t.Repo == "" {
 		t.Repo = repo
 	}
 	out := map[string]any{"ticket": toTicketOut(t, true)}
-	f, err := s.issueForge(repo)
+	f, err := s.issueForge(cfg, repo)
 	if err == nil {
 		var iss core.Issue
 		if iss, err = f.Issue(number); err == nil && len(iss.Comments) > 0 {

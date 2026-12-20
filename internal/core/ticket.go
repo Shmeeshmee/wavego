@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // TicketState is where a ticket, a GitHub issue wavego works on, stands (v2.8).
 type TicketState string
@@ -52,6 +55,7 @@ const (
 // Issue is one issue as the forge reports it.
 type Issue struct {
 	Number           int
+	Key              string // the Jira key ("APP-12"); "" for a GitHub issue (v2.15)
 	Title, Body, URL string
 	Author, State    string // State "open" | "closed"
 	Labels           []string
@@ -63,6 +67,8 @@ type Issue struct {
 type Ticket struct {
 	Repo      string      `json:"repo"`
 	Number    int         `json:"number"`
+	Key       string      `json:"key,omitempty"`    // the Jira key ("APP-12"); "" for a GitHub issue (v2.15)
+	Source    string      `json:"source,omitempty"` // TicketSourceGitHub (or "") | TicketSourceJira (v2.15)
 	Title     string      `json:"title"`
 	URL       string      `json:"url"`
 	LabeledBy string      `json:"labeled_by"`
@@ -85,6 +91,32 @@ type Ticket struct {
 	Stage      string    `json:"stage,omitempty"`
 	StartTries int       `json:"start_tries,omitempty"`
 	Updated    time.Time `json:"updated"`
+}
+
+// The values of Ticket.Source; "" reads as TicketSourceGitHub (v2.15).
+const (
+	TicketSourceGitHub = "github"
+	TicketSourceJira   = "jira"
+)
+
+// Ref is how a person reads the ticket: its Jira key ("APP-12") when it has one, else "#<Number>".
+func (t Ticket) Ref() string {
+	if t.Key != "" {
+		return t.Key
+	}
+	return "#" + strconv.Itoa(t.Number)
+}
+
+// PRLinker is an optional part of an IssueForge: one that can link a pull request on the issue (a Jira remote
+// link) does it when the ticket enters review (v2.15).
+type PRLinker interface {
+	LinkPR(number int, url, title string) error
+}
+
+// TicketCloser is an optional part of an IssueForge: one that moves the issue on when its pull request merges
+// (a Jira transition) does it when the ticket enters merged, and returns the status it moved to (v2.15).
+type TicketCloser interface {
+	CloseDone(number int) (status string, err error)
 }
 
 // IssueForge is what tickets ask of the repository's forge (GitHub, through gh). internal/forge implements it;

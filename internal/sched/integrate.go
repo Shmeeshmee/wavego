@@ -253,6 +253,14 @@ func (r *runner) openPR(n int, mode core.PRMode, head, base, title string) {
 		issue, summary = 0, ""
 	}
 	req := pr.ForIssue(core.PRRequest{Head: head, Base: base, Title: title, Body: r.prBody()}, issue, summary)
+	if issue == 0 && err == nil {
+		// A Jira ticket's plan (v2.15 SPEC J4); a plan never has both lines.
+		if key, url, summary, err := plan.Jira(r.src); err != nil {
+			r.warn(n, "", fmt.Sprintf("reading the plan's Jira issue failed, so the pull request names none: %v", err))
+		} else {
+			req = pr.ForJira(req, key, url, summary)
+		}
+	}
 	res, err := r.d.Publisher.Open(req)
 	if err != nil {
 		r.warn(n, "", fmt.Sprintf("opening the pull request %s -> %s failed: %v", head, base, err))

@@ -1,6 +1,7 @@
 package cli
 
-// The wiring of the ticket flow (v2.8 SPEC §4): the poll's forge is gh, and the flow plans with ticketplan,
+// The wiring of the ticket flow (v2.8 SPEC §4): the poll's forge is gh, or Jira for a repository of
+// tickets.jira_projects (v2.15), and the flow plans with ticketplan,
 // starts the stored plan as wave_start does (`wavego run store:<plan> --all --detach --prepare [--after]`),
 // reads a run from the store and its report, guards and lands with ticketmerge.
 
@@ -37,9 +38,18 @@ func init() {
 	}
 	ticketDeps = func(cfg config.Config) tickets.Deps {
 		d := ticketFlow(cfg)
-		d.Forge, d.Home, d.Config, d.Now = ticketForge, cfg.Home, cfg.Tickets, time.Now
+		d.Forge, d.Home, d.Config, d.Now = ticketSource(cfg.Tickets), cfg.Home, cfg.Tickets, time.Now
 		d.Notify = func(q core.Question) error { return notify.Question(cfg, q, questionsPage(cfg)) }
 		return d
+	}
+}
+
+// ticketSource is the forge factory of the poll and the flow (v2.15 J1): a repository of
+// tickets.jira_projects gets its Jira project's forge, with its GitHub forge (ticketForge) for DiffStat; every
+// other repository gets its GitHub forge, as before.
+func ticketSource(cfg config.Tickets) func(repo string) (core.IssueForge, error) {
+	return func(repo string) (core.IssueForge, error) {
+		return mcp.TicketForge(cfg, repo, func(r string) (core.IssueForge, error) { return ticketForge(r) })
 	}
 }
 
@@ -226,6 +236,7 @@ func runInfoOf(v *report.View) tickets.RunInfo {
 	info := tickets.RunInfo{Status: s.Status, CostUSD: s.Usage().CostUSD, Reason: s.Reason, StopBy: s.StopBy}
 	if v.PR != nil {
 		info.PR = prNumber(v.PR.URL)
+		info.PRURL = v.PR.URL
 	}
 	if s.Kind == core.RunKindLand || core.RunKind(s.Prefix) == core.RunKindLand {
 		info.Merged = s.LandCounts().Merged > 0

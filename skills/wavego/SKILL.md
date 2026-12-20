@@ -367,28 +367,28 @@ discards or resets). When it refuses, tell the user why.
 A ticket is a GitHub issue wavego works on by itself, in a repository of the config's `[tickets] repos`: a poll
 (hourly with the user's timer) picks up the issue, one planning session turns it into a small stored plan
 (`issue-<n>`, prefix `i<n>`) or into questions, the plan runs, and its pull request closes the issue (`Closes
-#<n>`). Use it when the user asks for a change to be done as a ticket, or for small, well-described changes the
-user wants handled without a plan of yours; for anything that needs a real plan, write one with `wave_plan`.
+#<n>`). Use it when the user asks for a change as a ticket, or for small, well-described changes wanted without a plan of yours; for anything that needs a real plan, write one with `wave_plan`.
 
 1. `wave_tickets` with `action: "create"`, `repo`, `title` and a `body` that says what to change and how to tell
-   it is done: the issue's text is all the planning session gets, with the repository's CLAUDE.md. Keep one
-   ticket to one concern; a ticket that needs more than 6 packages comes back with a question proposing a split,
-   so open several issues instead. The answer has the issue's number and address; relay a `warning` (the
-   signed-in login is not trusted, so the poll will ignore the issue).
-2. `action: "poll"` when the user does not want to wait for the hourly poll. One poll moves each ticket one step:
-   picked, then planning, then running; a run then takes as long as any run.
+   it is done: the planning session gets the issue's text and the repository's CLAUDE.md. Keep one
+   ticket to one concern; one needing more than 6 packages comes back with a question proposing a split. The answer has the issue's number and address; relay a `warning` (the
+   login is not trusted, so the poll ignores the issue).
+2. `action: "poll"` when the user will not wait for the hourly poll. One poll moves each ticket one step:
+   picked, planning, running.
 3. `action: "list"` (optional `state`) or `"show"` with the `number` to follow it: `question` means the planning
    asked something (`show` gives the questions; the user answers in a comment on the issue, and the next poll
-   plans again); `running` has the run id (resumed by the poll if a signal interrupts it); `review` has the
-   pull request and the cost; `blocked` has the reason (a failed planning, or the stopped run's triage):
+   plans again); `running` has the run id; `review` has the
+   pull request and the cost; `blocked` has the reason (failed planning, or the stopped run's triage):
    once the cause is dealt with, the owner comments `/retry` on a line of its own on the issue and the next
-   poll plans it again with the whole thread (a `/retry` by anyone not trusted is ignored); `merged` is done. `ignored` means someone who is not trusted labelled it; nothing was written on the issue.
+   poll plans it again with the whole thread (a `/retry` by anyone not trusted is ignored); `merged` is done. `ignored`: an untrusted login labelled it; nothing was written.
 
 `merge: true` also puts the merge label on, so wavego lands the pull request after the merge guard (at most
 `tickets.max_lines` changed lines, no sensitive file such as migrations, auth code or `go.mod`). Pass it only
 when the user said in this conversation that wavego may merge that change without them. A ticket without it
 stops at `review`: land it with `wave_land` once the user reviewed it, as any pull request. The states and the
 comments wavego writes on the issue are in `docs/tickets.md` of the wavego repository.
+
+On a repository in `tickets.jira_projects` the steps are the same: `create` makes a Jira Task; `list` and `show` give the key (`APP-12`) and link. No `Closes` line; the issue gets a link and moves on merge.
 
 ### Chained runs: `after`
 

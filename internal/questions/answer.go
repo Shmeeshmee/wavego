@@ -209,23 +209,37 @@ func (e Env) answerTicket(ctx context.Context, ref ref, rec Record) (core.Answer
 	if t.State != core.TicketQuestion {
 		return core.AnswerResult{}, closedErr(rec.ID, "ticket #"+strconv.Itoa(ref.n)+" is "+string(t.State)+" now, no longer question")
 	}
-	if e.Forge == nil {
-		return core.AnswerResult{}, errors.New("questions: GitHub is not available here")
+	var comment func(n int, body string) error
+	if e.Cfg.Tickets.JiraProject(repo) != "" {
+		// A Jira ticket's number is the Jira issue's id: the answer goes on the Jira issue, never on GitHub.
+		if e.JiraForge == nil {
+			return core.AnswerResult{}, errors.New("questions: Jira is not available here")
+		}
+		f, err := e.JiraForge(repo)
+		if err != nil {
+			return core.AnswerResult{}, err
+		}
+		comment = f.CommentIssue
+	} else {
+		if e.Forge == nil {
+			return core.AnswerResult{}, errors.New("questions: GitHub is not available here")
+		}
+		f, err := e.Forge(repo)
+		if err != nil {
+			return core.AnswerResult{}, err
+		}
+		comment = func(n int, body string) error { return commentIssue(f, n, body) }
 	}
-	f, err := e.Forge(repo)
-	if err != nil {
-		return core.AnswerResult{}, err
-	}
-	if err := commentIssue(f, ref.n, rec.Text); err != nil {
-		return core.AnswerResult{}, fmt.Errorf("comment on issue #%d of %s: %w; nothing was recorded", ref.n, repo, err)
+	if err := comment(ref.n, rec.Text); err != nil {
+		return core.AnswerResult{}, fmt.Errorf("comment on issue %s of %s: %w; nothing was recorded", t.Ref(), repo, err)
 	}
 	rec.Issue, rec.Question, rec.Asked = ref.n, strings.Join(t.Questions, "\n"), t.AskedAt
 	if err := appendRecord(ticketAnswersPath(e.Cfg.Home, ref.project, ref.n), rec); err != nil {
 		return core.AnswerResult{}, err
 	}
-	res := core.AnswerResult{ID: rec.ID, Did: "commented on issue #" + strconv.Itoa(ref.n) + "; a ticket poll of the repository started"}
+	res := core.AnswerResult{ID: rec.ID, Did: "commented on issue " + t.Ref() + "; a ticket poll of the repository started"}
 	if err := e.exec(ctx, "tickets", "poll", "--repo", repo); err != nil {
-		res.Did = "commented on issue #" + strconv.Itoa(ref.n) + ", but the ticket poll did not start: " + err.Error() +
+		res.Did = "commented on issue " + t.Ref() + ", but the ticket poll did not start: " + err.Error() +
 			"; the next poll reads the answer"
 		return res, fmt.Errorf("%s", res.Did)
 	}

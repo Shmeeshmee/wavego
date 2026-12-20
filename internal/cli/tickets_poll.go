@@ -187,7 +187,7 @@ func printTickets(w io.Writer, list []core.Ticket, now time.Time) error {
 		if updated != "-" {
 			updated += " ago"
 		}
-		fmt.Fprintf(tw, "%s\t#%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", filepath.Base(t.Repo), t.Number, t.State, merge,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", filepath.Base(t.Repo), t.Ref(), t.State, merge,
 			orDash(t.LabeledBy), run, pr, updated, t.Title, reason)
 	}
 	return tw.Flush()

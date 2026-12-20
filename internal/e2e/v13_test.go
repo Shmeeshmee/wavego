@@ -22,11 +22,12 @@ import (
 )
 
 // holdMB and holdMS make a fake session hold memory long enough to be sampled: the first sample after the
-// start is one second in (v1.3 SPEC §3). The memory is taken first, before any git command, which can take a
-// second on a busy machine.
+// start is one second in (v1.3 SPEC §3), the next ones every 2.5s (a quarter of the harness's 10s stall
+// timeout). The memory is taken first, before any git command, which can take a second on a busy machine; a
+// hold longer than one period is sampled even when the session starts late and misses the first sample.
 const (
 	holdMB = 32
-	holdMS = 2000
+	holdMS = 4000
 )
 
 // heldPkg is a package that holds memory a while, then writes, commits and reports done.

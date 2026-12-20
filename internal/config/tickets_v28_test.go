@@ -91,7 +91,7 @@ func TestTicketsSettings(t *testing.T) {
 			t.Errorf("max_lines shows %q", s.Value)
 		}
 	}
-	if n != 10 {
-		t.Errorf("%d tickets settings, want 10", n)
+	if n != 16 { // 10, and the 6 Jira keys of v2.15
+		t.Errorf("%d tickets settings, want 16", n)
 	}
 }

@@ -46,6 +46,8 @@ type RunInfo struct {
 	// StopBy is who stopped or drained the run since its last start (core.RunState.StopBy): "signal", "stop",
 	// "budget", or "" when nobody did.
 	StopBy string
+	// PRURL is the web address of the pull request, linked on a Jira ticket when it enters review (v2.15 J3).
+	PRURL string
 }
 
 // Deps is everything Advance needs, as functions the wiring fills and tests replace.
@@ -107,6 +109,30 @@ const (
 	CommentFooter = "\n\nwavego run: %s"
 	CommentNoRun  = "none yet"
 )
+
+// The texts that differ on a Jira ticket (v2.15 J5). The footer names the ticket's key after the run.
+const (
+	CommentFooterJira      = "\n\nwavego run: %s, ticket %s"
+	CommentMergingJira     = "wavego: pull request #%d passed the merge guard, and a land with your say-so has started.\n\n%s"
+	CommentMergingMoves    = "The ticket moves to %s when the pull request merges."
+	CommentMergingStays    = "The ticket stays as it is; move it when you are ready."
+	CommentMergedMoved     = "wavego: pull request #%d is merged and the ticket moved to %s. Nothing more is needed here."
+	CommentMergedNotMoved  = "wavego: pull request #%d is merged. Move the ticket when you are ready."
+	CommentNotMovedWhy     = "\n\nThe ticket could not be moved: %s"
+	CommentNotLinked       = "The pull request could not be linked on the ticket: %s\n\n"
+	jiraDoneStatusFallback = "a Done status"
+)
+
+// The Reason of a Jira ticket after its pull request was linked or its transition tried (v2.15 J3, J5): the
+// status it moved to, or a warning; neither blocks the ticket.
+const (
+	reasonMoved     = "moved to "
+	reasonNotMoved  = "warning: the ticket was not moved: "
+	reasonNotLinked = "warning: the pull request was not linked on the ticket: "
+)
+
+// isJira says whether the ticket comes from a Jira project.
+func isJira(t core.Ticket) bool { return t.Source == core.TicketSourceJira || t.Key != "" }
 
 // The prefixes of a review ticket's Reason: the guard said no (commented once), or a land ended without a
 // merge (no land again until merge_label is taken off and put back).
@@ -316,6 +342,18 @@ func Footer(run string) string {
 	return fmt.Sprintf(CommentFooter, run)
 }
 
+// footer is the end of the ticket's comments: Footer, with the key on a Jira ticket.
+func footer(t core.Ticket) string {
+	if !isJira(t) {
+		return Footer(t.Run)
+	}
+	run := t.Run
+	if run == "" {
+		run = CommentNoRun
+	}
+	return fmt.Sprintf(CommentFooterJira, run, t.Ref())
+}
+
 // comment is the text of the comment for the ticket's state; packages go in the running comment.
 func (d Deps) comment(t core.Ticket, packages []string) string {
 	cfg := d.Config
@@ -336,6 +374,9 @@ func (d Deps) comment(t core.Ticket, packages []string) string {
 				notes = fmt.Sprintf(CommentNotes, bullets(info.Notes))
 			}
 		}
+		if why, ok := strings.CutPrefix(t.Reason, reasonNotLinked); ok {
+			notes += fmt.Sprintf(CommentNotLinked, why)
+		}
 		s = fmt.Sprintf(CommentReview, t.PR, t.CostUSD, notes, cfg.MergeLabel)
 	case core.TicketBlocked:
 		if t.Stage == StageStart {
@@ -346,11 +387,34 @@ func (d Deps) comment(t core.Ticket, packages []string) string {
 			s = fmt.Sprintf(CommentBlockedRun, t.Reason, cfg.Label)
 		}
 	case core.TicketMerging:
-		s = fmt.Sprintf(CommentMerging, t.PR)
+		if !isJira(t) {
+			s = fmt.Sprintf(CommentMerging, t.PR)
+			break
+		}
+		next := CommentMergingStays
+		if cfg.JiraDone != config.JiraDoneOff {
+			status := cfg.JiraDone
+			if status == "" {
+				status = jiraDoneStatusFallback
+			}
+			next = fmt.Sprintf(CommentMergingMoves, status)
+		}
+		s = fmt.Sprintf(CommentMergingJira, t.PR, next)
 	case core.TicketMerged:
-		s = fmt.Sprintf(CommentMerged, t.PR)
+		if !isJira(t) {
+			s = fmt.Sprintf(CommentMerged, t.PR)
+			break
+		}
+		if status, ok := strings.CutPrefix(t.Reason, reasonMoved); ok {
+			s = fmt.Sprintf(CommentMergedMoved, t.PR, status)
+			break
+		}
+		s = fmt.Sprintf(CommentMergedNotMoved, t.PR)
+		if why, ok := strings.CutPrefix(t.Reason, reasonNotMoved); ok {
+			s += fmt.Sprintf(CommentNotMovedWhy, why)
+		}
 	}
-	return s + Footer(t.Run)
+	return s + footer(t)
 }
 
 // runDetails is the body of the running comment: the summary, the packages, the files and the wait.
@@ -577,7 +641,7 @@ func (d Deps) answered(f core.IssueForge, t core.Ticket) (core.Ticket, error) {
 	if err != nil {
 		return t, err
 	}
-	trusted, err := TrustedLogins(f, d.Config.Trusted)
+	trusted, err := TrustedFor(f, d.Config, t.Repo)
 	if err != nil {
 		return t, err
 	}
@@ -631,7 +695,7 @@ func (d Deps) retried(f core.IssueForge, t core.Ticket) (bool, error) {
 			continue
 		}
 		if trusted == nil {
-			if trusted, err = TrustedLogins(f, d.Config.Trusted); err != nil {
+			if trusted, err = TrustedFor(f, d.Config, t.Repo); err != nil {
 				return false, err
 			}
 		}
@@ -666,7 +730,8 @@ func (d Deps) follow(ctx context.Context, f core.IssueForge, t core.Ticket) (cor
 	case core.RunFinished:
 		t.CostUSD = info.CostUSD
 		if info.PR > 0 {
-			t.PR, t.Reason = info.PR, ""
+			t.PR = info.PR
+			t.Reason = d.linkPR(f, t, info.PRURL)
 			return d.enter(f, t, core.TicketReview, core.EventTicketReview), nil
 		}
 		t.Reason = "The run finished without opening a pull request."
@@ -735,8 +800,11 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 // review lands a review ticket's pull request when merge_label still counts and the guard passes (F5, L4).
 func (d Deps) review(ctx context.Context, f core.IssueForge, t core.Ticket) (core.Ticket, error) {
 	if !t.Merge {
-		// merge_label was taken off: a land that failed, or a guard that said no, may be asked for again.
-		t.Reason = ""
+		// merge_label was taken off: a land that failed, or a guard that said no, may be asked for again. A
+		// warning about the pull request's link stays.
+		if strings.HasPrefix(t.Reason, reasonLandFailed) || strings.HasPrefix(t.Reason, reasonGuard) {
+			t.Reason = ""
+		}
 		return t, nil
 	}
 	if strings.HasPrefix(t.Reason, reasonLandFailed) || t.PR <= 0 {
@@ -745,11 +813,11 @@ func (d Deps) review(ctx context.Context, f core.IssueForge, t core.Ticket) (cor
 	if d.Guard == nil || d.Land == nil {
 		return t, nil // not wired: the ticket stays where it is
 	}
-	trusted, err := TrustedLogins(f, d.Config.Trusted)
+	trusted, err := TrustedFor(f, d.Config, t.Repo)
 	if err != nil {
 		return t, err
 	}
-	if _, ok, err := CheckLabel(f, t.Number, d.Config.MergeLabel, trusted); err != nil || !ok {
+	if _, ok, err := checkLabel(f, t.Number, t.Ref(), d.Config.MergeLabel, trusted); err != nil || !ok {
 		return t, err // removed, or put there by someone else: the pull request waits for the owner
 	}
 	ok, why, err := d.Guard(f, t.PR, d.Config.MaxLines, d.Config.Sensitive)
@@ -760,7 +828,7 @@ func (d Deps) review(ctx context.Context, f core.IssueForge, t core.Ticket) (cor
 		if t.Reason == reasonGuard+why {
 			return t, nil
 		}
-		if err := f.CommentIssue(t.Number, fmt.Sprintf(CommentGuard, t.PR, why)+Footer(t.Run)); err != nil {
+		if err := f.CommentIssue(t.Number, fmt.Sprintf(CommentGuard, t.PR, why)+footer(t)); err != nil {
 			return t, err
 		}
 		t.Reason = reasonGuard + why
@@ -772,7 +840,7 @@ func (d Deps) review(ctx context.Context, f core.IssueForge, t core.Ticket) (cor
 	}
 	if err != nil {
 		t.Reason = reasonLandFailed + oneLine(err.Error())
-		_ = f.CommentIssue(t.Number, fmt.Sprintf(CommentLandFailed, t.PR, oneLine(err.Error()), d.Config.MergeLabel)+Footer(t.Run))
+		_ = f.CommentIssue(t.Number, fmt.Sprintf(CommentLandFailed, t.PR, oneLine(err.Error()), d.Config.MergeLabel)+footer(t))
 		return t, nil
 	}
 	t.Run, t.Reason = run, ""
@@ -794,7 +862,7 @@ func (d Deps) merging(f core.IssueForge, t core.Ticket) (core.Ticket, error) {
 		return t, nil
 	}
 	if info.Merged {
-		t.Reason = ""
+		t.Reason = d.closeDone(f, t)
 		return d.enter(f, t, core.TicketMerged, core.EventTicketMerged), nil
 	}
 	why := oneLine(info.Reason)
@@ -803,4 +871,52 @@ func (d Deps) merging(f core.IssueForge, t core.Ticket) (core.Ticket, error) {
 	}
 	t.Reason = reasonLandFailed + why
 	return d.enter(f, t, core.TicketReview, core.EventTicketReview), nil
+}
+
+// linkPR links the pull request on a Jira ticket entering review (v2.15 J3), through core.PRLinker. It returns
+// the ticket's Reason: "", or a warning when the link failed; a failure never blocks the ticket. A GitHub
+// ticket, or a forge without PRLinker, links nothing.
+func (d Deps) linkPR(f core.IssueForge, t core.Ticket, url string) string {
+	if !isJira(t) {
+		return ""
+	}
+	l, ok := f.(core.PRLinker)
+	if !ok {
+		return ""
+	}
+	var err error
+	if url == "" {
+		err = errors.New("the run gave no address of the pull request")
+	} else {
+		err = l.LinkPR(t.Number, url, fmt.Sprintf("Pull request #%d: %s", t.PR, t.Title))
+	}
+	if err == nil {
+		return ""
+	}
+	why := oneLine(err.Error())
+	fmt.Fprintf(logOut, "wavego: %s: linking pull request #%d on %s failed: %s\n", filepath.Base(t.Repo), t.PR, t.Ref(), why)
+	return reasonNotLinked + why
+}
+
+// closeDone moves a Jira ticket entering merged on, through core.TicketCloser and tickets.jira_done (v2.15 J1,
+// J5). It returns the ticket's Reason: the status it moved to, "" when jira_done is off, or a warning when the
+// transition failed; a failure never blocks the ticket. A GitHub ticket is closed by its pull request.
+func (d Deps) closeDone(f core.IssueForge, t core.Ticket) string {
+	if !isJira(t) || d.Config.JiraDone == config.JiraDoneOff {
+		return ""
+	}
+	c, ok := f.(core.TicketCloser)
+	if !ok {
+		return ""
+	}
+	status, err := c.CloseDone(t.Number)
+	if err == nil && strings.TrimSpace(status) == "" {
+		err = errors.New("Jira gave no status")
+	}
+	if err != nil {
+		why := oneLine(err.Error())
+		fmt.Fprintf(logOut, "wavego: %s: moving %s on failed: %s\n", filepath.Base(t.Repo), t.Ref(), why)
+		return reasonNotMoved + why
+	}
+	return reasonMoved + strings.TrimSpace(status)
 }

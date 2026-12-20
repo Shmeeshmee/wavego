@@ -139,6 +139,9 @@ func parse(data []byte) (*core.Plan, *lines, error) {
 	if err := sc.Err(); err != nil {
 		return nil, nil, fmt.Errorf("line %d: %w", n+1, err)
 	}
+	if err := oneTicket(data); err != nil {
+		return nil, nil, err
+	}
 	if p.Prefix == "" {
 		return nil, nil, errors.New("no \"# prefix:\" line; add one such as \"# prefix: abc1\" before the rows")
 	}
@@ -249,6 +252,10 @@ func setHeader(p *core.Plan, key, val string) error {
 		p.DefaultType = typeWord(val)
 	case "issue":
 		if _, err := issueNumber(val); err != nil {
+			return err
+		}
+	case "jira":
+		if _, _, err := jiraValue(val); err != nil {
 			return err
 		}
 	case "purge":

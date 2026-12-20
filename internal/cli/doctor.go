@@ -25,6 +25,7 @@ import (
 	bg "github.com/Shmeeshmee/wavego/internal/detach"
 	"github.com/Shmeeshmee/wavego/internal/dockerx"
 	"github.com/Shmeeshmee/wavego/internal/gitx"
+	"github.com/Shmeeshmee/wavego/internal/jira"
 	"github.com/Shmeeshmee/wavego/internal/land"
 	"github.com/Shmeeshmee/wavego/internal/mem"
 	"github.com/Shmeeshmee/wavego/internal/notify"
@@ -87,6 +88,10 @@ type doctorEnv struct {
 	// Detach says why a detached run cannot start in a systemd user service of its own (detach.Usable), ""
 	// when it can; nil: no detach line.
 	Detach func() string
+	// JiraCheck asks Jira for the token's account and, with Project set, that project (jira.Check); asked only
+	// when tickets.jira_projects is set; nil: jira.Check. Getenv reads WAVEGO_JIRA_TOKEN; nil: os.Getenv.
+	JiraCheck func(ctx context.Context, c jira.Config) (jira.CheckResult, error)
+	Getenv    func(string) string
 }
 
 // systemPath is the PATH a session is sure to have wherever its run was started from: the default PATH of
@@ -105,13 +110,14 @@ var newDoctorEnv = func() doctorEnv {
 		Build: buildInfo(),
 		Cfg:   cfg, CfgPath: config.Path(), CfgErr: err, Dir: dir, OwnPath: os.Getenv("PATH"),
 		Run: core.ExecRunner{}, LookPath: exec.LookPath, Probe: mem.NewProbe(),
-		Docker:   func() bool { return dockerx.New().Available() },
-		Alive:    sched.Alive,
-		OpenRepo: gitx.Open,
-		Scopes:   session.ScopeCheck,
-		Repair:   func() ([]string, []string, error) { return openRepairer(cfg.Home).Repair() },
-		Timer:    readTimerState,
-		Detach:   func() string { return bg.Usable(bg.Options{}) },
+		Docker:    func() bool { return dockerx.New().Available() },
+		Alive:     sched.Alive,
+		OpenRepo:  gitx.Open,
+		Scopes:    session.ScopeCheck,
+		Repair:    func() ([]string, []string, error) { return openRepairer(cfg.Home).Repair() },
+		Timer:     readTimerState,
+		Detach:    func() string { return bg.Usable(bg.Options{}) },
+		JiraCheck: jira.Check,
 		Estimates: func() ([]core.EstimateRow, error) {
 			q, err := queue.Open(cfg.Home, cfg.Memory, mem.NewProbe())
 			if err != nil {
@@ -203,6 +209,7 @@ func doctor(e doctorEnv) []doctorLine {
 	doctorTriage(e, add)
 	doctorPage(e, add)
 	doctorTickets(e, add)
+	doctorJira(e, add)
 	doctorDetach(e, add)
 	doctorChecks(e, add)
 	doctorCheckMemory(e, add)
@@ -546,6 +553,77 @@ func doctorTickets(e doctorEnv, add addFn) {
 		parts = append(parts, "the label counts from "+strings.Join(tk.Trusted, ", ")+" (tickets.trusted)")
 	}
 	add(level, "tickets", "%s", strings.Join(parts, "; "))
+}
+
+// doctorJira is the jira line when a repository takes its tickets from Jira (v2.15 J6): the token file's
+// mode, the site and the token, and each project of tickets.jira_projects, with what to do for each failure.
+// No line, and nothing asked of Jira, when tickets.jira_projects is empty.
+func doctorJira(e doctorEnv, add addFn) {
+	tk := e.Cfg.Tickets
+	if len(tk.JiraProjects) == 0 {
+		return
+	}
+	getenv, check := e.Getenv, e.JiraCheck
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if check == nil {
+		check = jira.Check
+	}
+	level := levelOK
+	var parts []string
+	fail := func(format string, args ...any) {
+		level = levelFailed
+		parts = append(parts, fmt.Sprintf(format, args...))
+	}
+	fromEnv := strings.TrimSpace(getenv(jira.TokenEnv)) != ""
+	if fi, err := os.Stat(tk.JiraTokenFile); tk.JiraTokenFile != "" && err == nil {
+		if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+			fail("the token file %s may be read by others (mode %04o): run chmod 600 %s", tk.JiraTokenFile, perm, tk.JiraTokenFile)
+		} else {
+			parts = append(parts, fmt.Sprintf("the token file %s has mode %04o", tk.JiraTokenFile, perm))
+		}
+	} else if fromEnv {
+		level = levelWarning
+		parts = append(parts, fmt.Sprintf("the token comes from %s only, which the hourly timer does not have: "+
+			"run `wavego tickets jira login` to store it in %s", jira.TokenEnv, orDash(tk.JiraTokenFile)))
+	}
+	tok, err := jira.Token(getenv, tk.JiraTokenFile)
+	if err != nil {
+		if level != levelFailed {
+			fail("%v", err)
+		}
+		parts = append(parts, "the site and the projects are not checked without a token")
+		add(levelFailed, "jira", "%s", strings.Join(parts, "; "))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), jiraCallTimeout)
+	defer cancel()
+	base := jira.Config{Site: tk.JiraSite, Email: tk.JiraEmail, Token: tok}
+	me, err := check(ctx, base)
+	if err != nil {
+		fail("the site %s or the token of %s failed (%s): check tickets.jira_site and tickets.jira_email, or run "+
+			"`wavego tickets jira login` with a new token", tk.JiraSite, tk.JiraEmail, hideToken(err, tok))
+		add(level, "jira", "%s", strings.Join(parts, "; "))
+		return
+	}
+	parts = append(parts, fmt.Sprintf("%s answers and the token of %s is valid (%s)", tk.JiraSite, tk.JiraEmail, orDash(me.Name)))
+	repos := make([]string, 0, len(tk.JiraProjects))
+	for r := range tk.JiraProjects {
+		repos = append(repos, r)
+	}
+	sort.Strings(repos)
+	for _, r := range repos {
+		c := base
+		c.Project = tk.JiraProjects[r]
+		if _, err := check(ctx, c); err != nil {
+			fail("project %s of %s failed (%s): fix the key in tickets.jira_projects, or give the account access to it",
+				c.Project, r, hideToken(err, tok))
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("project %s of %s exists", c.Project, r))
+	}
+	add(level, "jira", "%s", strings.Join(parts, "; "))
 }
 
 // doctorDetach says where a detached run's supervisor runs (v2.13 SPEC D1).

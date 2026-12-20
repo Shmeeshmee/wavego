@@ -27,6 +27,7 @@ wavego purge [--dry-run]                                 remove what finished ru
 wavego allow [<path>] [--parent] [--remove] [--list]     edit the MCP server's allow list
 wavego path [add|remove <folder>]                        folders put in front of the PATH of sessions
 wavego tickets poll|list|timer                           GitHub issues as tickets (see "Tickets")
+wavego tickets jira login|check [repo]                   the Jira token and the Jira projects (see "Jira" in tickets.md)
 wavego flow create|status|list|stop|resume|answer        stored plans that run and land one after another
 wavego sync [--branch <b>]                               main folder to a branch, fast-forwarded; never discards
 ```
@@ -281,7 +282,7 @@ Five kinds of question are kept for you in one inbox. Blocking ones are "waiting
 | Kind | Id | Blocking | Where it comes from | Answering it |
 |---|---|---|---|---|
 | `package` | `p:<run>:<pkg>` | yes | a package session that ended with `STATUS: question` | the same session is resumed with your answer |
-| `ticket` | `t:<project>:<issue>` | yes | a ticket in state `question` | your text is posted on the issue through `gh`, and a poll of the repository starts |
+| `ticket` | `t:<project>:<issue>` | yes | a ticket in state `question` | your text is posted on the issue through `gh` (on a Jira ticket, on the Jira issue with the token), and a poll of the repository starts |
 | `stopped` | `s:<run>` | yes | a plan run that ended `stopped` or `interrupted`, except at its budget | the run is resumed in the background with your text as its note |
 | `flow` | `f:<flow>:<plan>` | yes | a plan of a [flow](FLOWS.md) stuck after its land | `skip` (or `--overrule`) skips the plan and lets its dependents start; anything else queues the land again |
 | `default` | `d:<run>:<pkg>:<n>` | no | item n under `QUESTIONS FOR A PERSON` of a package or integration (`batch-<n>`) report | `--confirm` closes it; `--overrule <text>` closes it and records your text |
@@ -355,7 +356,7 @@ the model and effort come from, git, the `claude` command and the flags wavego p
 `--help`), `gh` and whether Copilot can be requested as reviewer, Docker, whether a run started from this
 environment can cap its sessions in systemd scopes (and why not), whether a detached run gets a systemd user service
 of its own (`detach`, and why not), for tickets the timer (with a warning when its service lacks `KillMode=process`:
-run `wavego tickets timer install` again), memory against the configured reserve, floor
+run `wavego tickets timer install` again), for a repository on Jira a `jira` line (the site, the token, each project, the token file's mode), memory against the configured reserve, floor
 and estimate with the estimates the queue has learned, which notifications a run sends, the page's address and
 refresh periods, the limits of `wavego check` (slots and how many are in use now, niceness, cores), the store folder, the purge settings, and for the current repository the preconditions of a run
 and each plan it finds. It exits 1 only when an item failed.
