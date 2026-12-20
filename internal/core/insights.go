@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Timeline is the shape of one run: one row per package and integration (v1.6 SPEC §4).
 type Timeline struct {
@@ -125,4 +128,63 @@ type ParallelRow struct {
 	Wall, Sessions, QueueWait time.Duration
 	Mean                      float64
 	Max                       int
+}
+
+// Estimate is the expected wall time and cost of a plan or a flow before it runs, from the history of past
+// packages (v2.21 SPEC E1). Each array is the low, middle and high value.
+type Estimate struct {
+	Wall  [3]time.Duration // low, middle, high
+	Cost  [3]float64
+	Basis int    // past packages it rests on
+	From  string // "this project" | "all projects" | ""
+	None  string // why there are no numbers; empty when there are
+}
+
+// The values of Estimate.From.
+const (
+	EstimateFromProject = "this project"
+	EstimateFromAll     = "all projects"
+)
+
+// Line is the one-line text of an estimate (v2.21 SPEC E2), such as
+// "estimate: 1h35m (1h10m to 2h20m), $24.90 ($18.40 to $33.00), from 41 past packages of this project", or
+// "estimate: " and the reason when it has no numbers.
+func (e Estimate) Line() string {
+	if e.None != "" {
+		return "estimate: " + e.None
+	}
+	from := fmt.Sprintf("from %d past %s", e.Basis, plural(e.Basis, "package", "packages"))
+	if e.From != "" {
+		from += " of " + e.From
+	}
+	return fmt.Sprintf("estimate: %s (%s to %s), $%.2f ($%.2f to $%.2f), %s",
+		EstimateDuration(e.Wall[1]), EstimateDuration(e.Wall[0]), EstimateDuration(e.Wall[2]),
+		e.Cost[1], e.Cost[0], e.Cost[2], from)
+}
+
+// EstimateDuration writes a duration of an estimate in whole minutes: "1h35m", "2h", "40m"; a duration above
+// zero but under a minute is "1m", zero or less is "0m".
+func EstimateDuration(d time.Duration) string {
+	if d <= 0 {
+		return "0m"
+	}
+	m := int64(d.Round(time.Minute) / time.Minute)
+	if m == 0 {
+		m = 1
+	}
+	h, m := m/60, m%60
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%dm", m)
+	case m == 0:
+		return fmt.Sprintf("%dh", h)
+	}
+	return fmt.Sprintf("%dh%dm", h, m)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
