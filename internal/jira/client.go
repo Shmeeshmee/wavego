@@ -1,8 +1,8 @@
 package jira
 
-// The client: Jira Cloud REST API v3 over net/http with basic auth (SPEC J2). One call has Timeout; a 429 or
-// 503 is tried once more after Retry-After, at most maxRetryAfter. An error names the call, the status and
-// Jira's own message, never the token.
+// The client: Jira Cloud REST API v3 over net/http with basic auth (SPEC J2). One call has Timeout; a 429, or a
+// 503 of a call that is safe to repeat (see retryable), is tried once more after Retry-After, at most
+// maxRetryAfter. An error names the call, the status and Jira's own message, never the token.
 
 import (
 	"bytes"
@@ -70,10 +70,16 @@ func checkSite(site string) (string, error) {
 	if err != nil || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("jira: the site %q is not of the form https://<name>.atlassian.net", s)
 	}
+	h := strings.ToLower(u.Hostname())
+	loopback := h == "127.0.0.1" || h == "localhost"
 	switch u.Scheme {
 	case "https":
+		// The token goes to this host as basic auth: only a Jira Cloud host, or loopback for tests.
+		if !loopback && (!strings.HasSuffix(h, ".atlassian.net") || h == ".atlassian.net") {
+			return "", fmt.Errorf("jira: the site %s is not a Jira Cloud site: write it like https://<name>.atlassian.net", s)
+		}
 	case "http":
-		if h := u.Hostname(); h != "127.0.0.1" && h != "localhost" {
+		if !loopback {
 			return "", fmt.Errorf("jira: the site %s must use https", s)
 		}
 	default:
@@ -137,7 +143,7 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 		if err != nil {
 			return fmt.Errorf("jira: %s: %s", call, c.hide(err.Error()))
 		}
-		if (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) && attempt == 0 {
+		if attempt == 0 && retryable(method, path, status) {
 			if err := c.wait(ctx, retryAfter(header.Get("Retry-After"), time.Now())); err != nil {
 				return fmt.Errorf("jira: %s: %s", call, err)
 			}
@@ -154,6 +160,21 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 		}
 		return nil
 	}
+}
+
+// retryable says whether an answer with status is tried once more. A 429 is: Jira's rate limit refuses the
+// call before it runs. A 503 is only for a call that does the same when repeated: GET, PUT (the label edit
+// adds and removes) and the search, a POST that only reads; a create, comment, remote link or transition
+// that Jira ran before it answered 503 would be done twice.
+func retryable(method, path string, status int) bool {
+	switch status {
+	case http.StatusTooManyRequests:
+		return true
+	case http.StatusServiceUnavailable:
+		return method == http.MethodGet || method == http.MethodPut ||
+			(method == http.MethodPost && path == "/rest/api/3/search/jql")
+	}
+	return false
 }
 
 // once sends one request with its own Timeout.

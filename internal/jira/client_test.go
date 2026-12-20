@@ -136,6 +136,9 @@ func TestSiteRefused(t *testing.T) {
 		{"https://user:pw@example.atlassian.net", "not of the form"},
 		{"https://example.atlassian.net/jira", "not of the form"},
 		{"example.atlassian.net", "not of the form"},
+		{"https://example.com", "not a Jira Cloud site"},
+		{"https://example.atlassian.net.example.com", "not a Jira Cloud site"},
+		{"https://evilatlassian.net", "not a Jira Cloud site"},
 	} {
 		_, err := New(Config{Site: tc.site, Email: testEmail, Token: secret, Project: testProject}, nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -144,7 +147,7 @@ func TestSiteRefused(t *testing.T) {
 		}
 		noToken(t, "error", err.Error())
 	}
-	for _, site := range []string{"https://example.atlassian.net/", "http://127.0.0.1:8080", "http://localhost:9"} {
+	for _, site := range []string{"https://example.atlassian.net/", "https://Example.Atlassian.NET", "http://127.0.0.1:8080", "http://localhost:9", "https://127.0.0.1:8443"} {
 		if _, err := New(Config{Site: site, Email: testEmail, Token: secret, Project: testProject}, nil); err != nil {
 			t.Errorf("%q: %v", site, err)
 		}
@@ -209,6 +212,48 @@ func TestRetryOnce(t *testing.T) {
 	}
 	if n != 2 || len(waits) != 1 || waits[0] != 60*time.Second {
 		t.Errorf("calls %d, waits %v", n, waits)
+	}
+}
+
+// TestNoRetryOfWrites: a 503 of a create, comment, remote link or transition is not repeated, as Jira may have
+// run it; a 429 is, and so is a 503 of a read, a label edit or the search.
+func TestNoRetryOfWrites(t *testing.T) {
+	f := newFake(t)
+	n := 0
+	f.handle("POST /rest/api/3/issue/10003/comment", func(w http.ResponseWriter, _ *http.Request, _ string) {
+		n++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	c, err := newClient(f.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var waits []time.Duration
+	c.wait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
+	if err := c.comment(context.Background(), 10003, json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("comment: %v", err)
+	}
+	if n != 1 || len(waits) != 0 {
+		t.Errorf("calls %d, waits %v", n, waits)
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		want         bool
+	}{
+		{http.MethodPost, "/rest/api/3/issue", 503, false},
+		{http.MethodPost, "/rest/api/3/issue/1/comment", 503, false},
+		{http.MethodPost, "/rest/api/3/issue/1/remotelink", 503, false},
+		{http.MethodPost, "/rest/api/3/issue/1/transitions", 503, false},
+		{http.MethodPost, "/rest/api/3/issue/1/transitions", 429, true},
+		{http.MethodPost, "/rest/api/3/search/jql", 503, true},
+		{http.MethodGet, "/rest/api/3/myself", 503, true},
+		{http.MethodPut, "/rest/api/3/issue/1", 503, true},
+		{http.MethodGet, "/rest/api/3/myself", 500, false},
+	} {
+		if got := retryable(tc.method, tc.path, tc.status); got != tc.want {
+			t.Errorf("%s %s %d: %v, want %v", tc.method, tc.path, tc.status, got, tc.want)
+		}
 	}
 }
 

@@ -1037,8 +1037,9 @@ func isJiraKey(k string) bool {
 	return true
 }
 
-// ParseJiraSite reads tickets.jira_site: an https URL with no path, query or credentials, returned without a
-// trailing slash; http only for 127.0.0.1 and localhost, as tests use.
+// ParseJiraSite reads tickets.jira_site: an https URL of a Jira Cloud site (a host under .atlassian.net) with
+// no path, query or credentials, returned without a trailing slash; any https or http host only for 127.0.0.1
+// and localhost, as tests use. The API token goes to this host, so no other host is taken.
 func ParseJiraSite(s string) (string, error) {
 	v := strings.TrimRight(strings.TrimSpace(s), "/")
 	u, err := url.Parse(v)
@@ -1046,9 +1047,11 @@ func ParseJiraSite(s string) (string, error) {
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", bad
 	}
-	switch h := u.Hostname(); {
-	case u.Scheme == "https":
-	case u.Scheme == "http" && (h == "127.0.0.1" || h == "localhost"):
+	h := strings.ToLower(u.Hostname())
+	loopback := h == "127.0.0.1" || h == "localhost"
+	switch {
+	case u.Scheme == "https" && (loopback || strings.HasSuffix(h, ".atlassian.net") && h != ".atlassian.net"):
+	case u.Scheme == "http" && loopback:
 	default:
 		return "", bad
 	}

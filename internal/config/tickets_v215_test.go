@@ -104,7 +104,8 @@ func TestJiraBadEntries(t *testing.T) {
 		}
 	}
 	for _, site := range []string{"example.atlassian.net", "http://example.atlassian.net", "https://example.atlassian.net/jira",
-		"https://user:pw@example.atlassian.net", "https://example.atlassian.net?x=1", "ftp://example.atlassian.net", ""} {
+		"https://user:pw@example.atlassian.net", "https://example.atlassian.net?x=1", "ftp://example.atlassian.net", "",
+		"https://example.com", "https://example.atlassian.net.example.com", "https://evilatlassian.net"} {
 		c := Default()
 		err := Parse(&c, strings.Replace(jiraBase, "https://example.atlassian.net", site, 1))
 		if err == nil || !strings.Contains(err.Error(), "tickets.jira_site: \""+site+"\"") {
