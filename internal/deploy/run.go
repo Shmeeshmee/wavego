@@ -38,9 +38,6 @@ var (
 // failedLogTail is how much of each failed job's log a fix session is given (v2.18 D4).
 const failedLogTail = 16 << 10
 
-// billingStage is the stage of a deploy whose workflow run never started for an account reason (v2.18 D4).
-const billingStage = "billing"
-
 // deployer is the deploy runs of one process in one repository.
 type deployer struct {
 	d      Deps
@@ -97,7 +94,7 @@ func deployRun(ctx context.Context, d Deps, o Options) (string, error) {
 		if !ok {
 			if first == "" {
 				x.say("deploy: a deploy of %s runs%s; %s waits for it and is deployed after it, unless a newer commit is asked for first",
-					x.root, x.activeText(), short(sha))
+					x.root, x.activeText(), shortCommit(sha))
 			}
 			return first, nil
 		}
@@ -304,7 +301,7 @@ func (x *deployer) one(ctx context.Context, sha string) (string, error) {
 		Max: 1, PID: os.Getpid(), Argv: os.Args, Batches: [][]core.PackageID{{pkg}}})
 	emit(core.EvBatchStarted, 1, "", core.BatchStartedData{Packages: []core.PackageID{pkg}, BaseHead: sha})
 	emit(core.EvDeployStarted, 1, pkg, core.DeployStartedData{Commit: sha, Workflow: x.target.Workflow})
-	x.say("deploy %s: %s of %s to %s through %s", id, short(sha), x.branch, x.target.Environment, x.target.Workflow)
+	x.say("deploy %s: %s of %s to %s through %s", id, shortCommit(sha), x.branch, x.target.Environment, x.target.Workflow)
 
 	wr, res := Follow(ctx, d.Actions, d.Clock, x.target, x.branch, sha, x.timeout())
 	if wr.ID != 0 {
@@ -363,7 +360,7 @@ func (x *deployer) fix(ctx context.Context, emit func(string, int, core.PackageI
 	pr, fres := Fix(ctx, x.d, wr, logs, sha)
 	if pr != "" {
 		emit(core.EvDeployFix, 1, pkg, core.DeployFixData{PR: pr})
-		x.say("deploy: the fix of the staging deploy of %s is %s", short(sha), pr)
+		x.say("deploy: the fix of the staging deploy of %s is %s", shortCommit(sha), pr)
 	}
 	return fres
 }
@@ -375,7 +372,7 @@ func (x *deployer) notify(ctx context.Context, run core.Run, emit func(string, i
 	mark := filepath.Join(x.dir, "billing-notified")
 	var title, body string
 	switch {
-	case res.Stage == billingStage:
+	case res.Stage == StageBilling:
 		if _, err := os.Stat(mark); err == nil {
 			return
 		}
@@ -385,11 +382,11 @@ func (x *deployer) notify(ctx context.Context, run core.Run, emit func(string, i
 			name, billing.UserLink)
 	case res.Verdict == VerdictDone:
 		_ = os.Remove(mark)
-		title = fmt.Sprintf("Deployed %s to %s", short(res.Commit), x.target.Environment)
-		body = fmt.Sprintf("%s: %s deployed to %s through %s. %s", name, short(res.Commit), x.target.Environment, x.target.Workflow, res.RunURL)
+		title = fmt.Sprintf("Deployed %s to %s", shortCommit(res.Commit), x.target.Environment)
+		body = fmt.Sprintf("%s: %s deployed to %s through %s. %s", name, shortCommit(res.Commit), x.target.Environment, x.target.Workflow, res.RunURL)
 	default:
 		_ = os.Remove(mark)
-		title = fmt.Sprintf("The %s deploy of %s is %s", x.target.Environment, short(res.Commit), res.Verdict)
+		title = fmt.Sprintf("The %s deploy of %s is %s", x.target.Environment, shortCommit(res.Commit), res.Verdict)
 		body = fmt.Sprintf("%s: %s", name, endText(res))
 		if res.RunURL != "" {
 			body += " " + res.RunURL
@@ -410,7 +407,7 @@ func (x *deployer) notify(ctx context.Context, run core.Run, emit func(string, i
 func endText(res Result) string {
 	switch {
 	case res.Verdict == VerdictDone && res.Reason == "":
-		return "done: deployed " + short(res.Commit)
+		return "done: deployed " + shortCommit(res.Commit)
 	case res.Reason == "":
 		return res.Verdict
 	}
@@ -420,11 +417,4 @@ func endText(res Result) string {
 // say prints one line to the output.
 func (x *deployer) say(format string, args ...any) {
 	fmt.Fprintf(x.d.Out, "%s %s\n", x.d.Clock.Now().Local().Format("15:04:05"), fmt.Sprintf(format, args...))
-}
-
-func short(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
 }

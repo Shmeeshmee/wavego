@@ -384,7 +384,7 @@ func TestDeployBillingNotifiedOnce(t *testing.T) {
 	r.follow = func(sha string) (forge.WorkflowRun, Result) {
 		if blocked {
 			return forge.WorkflowRun{ID: 3, Blocked: true, BlockedReason: "spending limit"},
-				Result{Verdict: VerdictWaiting, Stage: billingStage, Reason: "spending limit", Commit: sha}
+				Result{Verdict: VerdictWaiting, Stage: StageBilling, Reason: "spending limit", Commit: sha}
 		}
 		return forge.WorkflowRun{ID: 4, Conclusion: "success", URL: "u"}, Result{Verdict: VerdictDone, Commit: sha}
 	}

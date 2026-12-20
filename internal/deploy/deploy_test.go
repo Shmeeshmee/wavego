@@ -21,8 +21,8 @@ func (fakeActions) FailedJobLogs(runID int64, maxBytes int) (map[string]string, 
 
 var _ Actions = fakeActions{}
 
-// TestStubs: until the packages that build them are merged, Run and Fix compile with the contract's
-// signatures and say they are not built.
+// TestStubs: Run and Fix, built (run.go, fix.go), keep the contract's signatures and refuse or fail
+// without a repository or store.
 func TestStubs(t *testing.T) {
 	ctx := context.Background()
 	d := Deps{Actions: fakeActions{}}

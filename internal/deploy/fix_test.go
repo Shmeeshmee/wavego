@@ -64,8 +64,8 @@ func (w *fixWorld) pkgDir() string { return w.run.PkgDir(core.DeployPkg(fixSHA))
 
 func (w *fixWorld) wt() string { return filepath.Join(filepath.Dir(w.main), "app-deploy-abc1234") }
 
-// writeReport writes a session's report where its spec says.
-func writeReport(t *testing.T, spec core.SessionSpec, text string) {
+// writeSessionReport writes a session's report where its spec says.
+func writeSessionReport(t *testing.T, spec core.SessionSpec, text string) {
 	for _, e := range spec.Env {
 		if p, ok := strings.CutPrefix(e, "WAVEGO_REPORT="); ok {
 			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
@@ -87,7 +87,7 @@ func TestFixOpensPullRequest(t *testing.T) {
 		}
 		brief1 = string(b)
 		w.git.commit("Read the deploy key from the right secret")
-		writeReport(t, spec, "STATUS: done\nCOMMIT: h1\nCHANGED: The workflow read DEPLOY_KEY from a secret that was renamed;\nit reads STAGING_DEPLOY_KEY now.\nCHECKS: make test passed\n")
+		writeSessionReport(t, spec, "STATUS: done\nCOMMIT: h1\nCHANGED: The workflow read DEPLOY_KEY from a secret that was renamed;\nit reads STAGING_DEPLOY_KEY now.\nCHECKS: make test passed\n")
 	}
 	var big strings.Builder
 	big.WriteString("FIRST LINE OF THE BIG LOG\n")
@@ -170,7 +170,7 @@ func TestFixOpensPullRequest(t *testing.T) {
 func TestFixOutsideTheRepository(t *testing.T) {
 	w := newFixWorld(t)
 	w.script = func(k int, spec core.SessionSpec) {
-		writeReport(t, spec, "STATUS: outside\nCOMMIT: none\nOUTSIDE: The SSH key of the staging server expired;\nreplace the STAGING_SSH_KEY secret.\nCHECKS: none\n")
+		writeSessionReport(t, spec, "STATUS: outside\nCOMMIT: none\nOUTSIDE: The SSH key of the staging server expired;\nreplace the STAGING_SSH_KEY secret.\nCHECKS: none\n")
 	}
 	url, res := w.fix(map[string]string{"deploy": "Permission denied (publickey)"})
 	if url != "" || res.Verdict != VerdictWaiting || res.Stage != StageOutside ||
@@ -189,7 +189,7 @@ func TestFixRounds(t *testing.T) {
 	w.script = func(k int, spec core.SessionSpec) {
 		b, _ := os.ReadFile(filepath.Join(w.pkgDir(), "brief.md"))
 		briefs = append(briefs, string(b))
-		writeReport(t, spec, "STATUS: stopped\nCOMMIT: none\nSTOP REASON: cannot find the cause in the logs\n")
+		writeSessionReport(t, spec, "STATUS: stopped\nCOMMIT: none\nSTOP REASON: cannot find the cause in the logs\n")
 	}
 	url, res := w.fix(map[string]string{"deploy": "exit 1"})
 	if url != "" || res.Verdict != VerdictFailed || !strings.Contains(res.Reason, "cannot find the cause") {
@@ -225,7 +225,7 @@ func TestFixThroughLeaser(t *testing.T) {
 	w := newFixWorld(t)
 	w.script = func(k int, spec core.SessionSpec) {
 		w.git.commit("Fix the deploy script")
-		writeReport(t, spec, "STATUS: done\nCOMMIT: h1\nCHANGED: fixed the script\n")
+		writeSessionReport(t, spec, "STATUS: done\nCOMMIT: h1\nCHANGED: fixed the script\n")
 	}
 	l := &fakeLeaser{}
 	d := w.deps()
