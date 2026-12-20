@@ -20,12 +20,13 @@
 </form>{{end}}
 <div class="questions-part" id="ticket-questions" data-questions="kind" data-kind="ticket" hidden></div>
 {{if .Rows}}<table class="table data-table tickets">
-<thead><tr><th>Issue</th><th>Title</th><th>Repository</th><th>State</th><th>Merge</th><th>Run</th><th>Pull request</th><th class="num">Cost</th><th>Updated</th></tr></thead>
+<thead><tr><th>Issue</th><th>Title</th><th>Repository</th><th>Source</th><th>State</th><th>Merge</th><th>Run</th><th>Pull request</th><th class="num">Cost</th><th>Updated</th></tr></thead>
 <tbody>
 {{range .Rows}}<tr class="{{.State}}">
-<td>{{if .IssueURL}}<a href="{{.IssueURL}}">#{{.Number}}</a>{{else}}#{{.Number}}{{end}}</td>
+<td>{{if .IssueURL}}<a href="{{.IssueURL}}">{{.Ref}}</a>{{else}}{{.Ref}}{{end}}</td>
 <td>{{.Title}}</td>
 <td title="{{.Repo}}">{{dash .RepoName}}</td>
+<td class="source">{{.Source}}</td>
 <td>{{.State}}{{if .Reason}} <span class="why">{{.Reason}}</span>{{end}}</td>
 <td>{{if .Merge}}yes{{else}}no{{end}}</td>
 <td>{{if .Run}}<span class="cut" title="{{.Run}}"><a href="{{.RunURL}}">{{.Run}}</a></span>{{else}}-{{end}}</td>

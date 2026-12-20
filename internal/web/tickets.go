@@ -25,12 +25,17 @@ var TicketStates = []core.TicketState{core.TicketPicked, core.TicketPlanning, co
 	core.TicketReview, core.TicketMerging, core.TicketMerged, core.TicketBlocked, core.TicketDropped, core.TicketIgnored}
 
 // TicketRow is one ticket on the page. Repo is the repository's path, RepoName its last element; IssueURL,
-// RunURL and PRURL are the links ("" when there is none).
+// RunURL and PRURL are the links ("" when there is none). Ref is how a person reads the ticket (core.Ticket.Ref:
+// "#12" for a GitHub issue, "APP-12" for a Jira one), Key the Jira key ("" for GitHub) and Source the
+// repository's ticket source as the page names it, "GitHub" or "Jira" (v2.15).
 type TicketRow struct {
 	Project  string  `json:"project"`
 	Repo     string  `json:"repo"`
 	RepoName string  `json:"repo_name"`
 	Number   int     `json:"number"`
+	Key      string  `json:"key,omitempty"`
+	Ref      string  `json:"ref"`
+	Source   string  `json:"source"`
 	IssueURL string  `json:"issue_url,omitempty"`
 	Title    string  `json:"title"`
 	State    string  `json:"state"`
@@ -108,7 +113,8 @@ func (s *Server) allTickets() ([]TicketRow, string) {
 }
 
 func (s *Server) ticketRow(project string, t core.Ticket) TicketRow {
-	r := TicketRow{Project: project, Repo: t.Repo, RepoName: filepath.Base(t.Repo), Number: t.Number, IssueURL: t.URL,
+	r := TicketRow{Project: project, Repo: t.Repo, RepoName: filepath.Base(t.Repo), Number: t.Number, Key: t.Key,
+		Ref: t.Ref(), Source: sourceName(t), IssueURL: t.URL,
 		Title: t.Title, State: string(t.State), Reason: t.Reason, Merge: t.Merge, Run: t.Run, PR: t.PR, CostUSD: t.CostUSD,
 		Updated: fmtTimeIn(t.Updated, s.loc)}
 	if t.Repo == "" {
@@ -119,6 +125,15 @@ func (s *Server) ticketRow(project string, t core.Ticket) TicketRow {
 	}
 	r.PRURL = prURL(t.URL, t.PR)
 	return r
+}
+
+// sourceName is the page's name of the ticket's source: "Jira" for a Jira ticket (Source "jira", or a key
+// without a source, as a ticket written before Source was), else "GitHub".
+func sourceName(t core.Ticket) string {
+	if t.Source == core.TicketSourceJira || (t.Source == "" && t.Key != "") {
+		return "Jira"
+	}
+	return "GitHub"
 }
 
 func (s *Server) ticketsData(r *http.Request) (any, error) {
@@ -174,7 +189,7 @@ func (s *Server) ticketsData(r *http.Request) (any, error) {
 		for _, t := range kept {
 			usd += t.CostUSD
 		}
-		p.Total = newTotal(len(kept), len(p.Rows), "ticket", "tickets", 7).add(costCell(usd, 0), blankCell(1))
+		p.Total = newTotal(len(kept), len(p.Rows), "ticket", "tickets", 8).add(costCell(usd, 0), blankCell(1))
 	}
 	return p, nil
 }
