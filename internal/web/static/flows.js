@@ -1,6 +1,7 @@
 // wavego page: the flows page (v2.14 SPEC F1). It shows the plans of the chosen repository, moves a plan up or
 // down, and sends the buttons with the page's token: Preview lanes (a dry run that writes nothing), Start
-// (after a second click), and each flow's Stop and Resume (after a second click). Answers are shown in words
+// (after a second click), each flow's Stop and Resume (after a second click), and a running flow's Add plans
+// (v2.17 SPEC G2, after a second click). The graphs are drawn by the server; the preview's comes in its answer. Answers are shown in words
 // under the buttons; the server checks everything. Clicks are taken on the document, so the parts the page's
 // refresh replaces keep working.
 (function () {
@@ -39,8 +40,13 @@
     return lines;
   }
 
+  // addBody is what Add plans posts: the ticked plans of a running flow, confirmed by the second click.
+  function addBody(flowID, ticked) {
+    return { action: 'add', flow: String(flowID || ''), plans: ticked.slice(), confirm: true };
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { move: move, startBody: startBody, previewLines: previewLines };
+    module.exports = { move: move, startBody: startBody, previewLines: previewLines, addBody: addBody };
   }
   if (typeof document === 'undefined') { return; }
 
@@ -114,6 +120,16 @@
       p.textContent = l;
       out.appendChild(p);
     });
+    if (d && d.graph && !(d.problems && d.problems.length)) {
+      var line = document.createElement('p');
+      line.className = 'meta flow-atonce';
+      line.textContent = d.at_once || '';
+      out.appendChild(line);
+      var g = document.createElement('div');
+      g.className = 'flow-graph';
+      g.innerHTML = d.graph; // the server drew it and escaped every name and reason in it
+      out.appendChild(g);
+    }
   }
 
   function confirmBox(show) {
@@ -162,6 +178,28 @@
           if (!a.ok && a.d && a.d.problems && a.d.problems.length) { showPreview({ problems: a.d.problems }); }
         }, function (e) { say(result, 'The request failed: ' + e.message); });
         return;
+    }
+    var add = t.closest('.flow-add');
+    if (add) {
+      var res = add.querySelector('.flow-add-result');
+      if (t.classList.contains('flow-add-ask')) {
+        var picked = [];
+        Array.prototype.forEach.call(add.querySelectorAll('.flow-add-pick'), function (c) { if (c.checked) { picked.push(c.value); } });
+        if (picked.length === 0) { say(res, 'Tick at least one plan.'); return; }
+        var cb = t.nextElementSibling;
+        if (cb && cb.classList.contains('flow-confirm')) { cb.hidden = !cb.hidden; }
+        return;
+      }
+      if (t.classList.contains('flow-add-do')) {
+        var plans = [];
+        Array.prototype.forEach.call(add.querySelectorAll('.flow-add-pick'), function (c) { if (c.checked) { plans.push(c.value); } });
+        t.parentNode.hidden = true;
+        say(res, 'Adding...');
+        post(addBody(add.getAttribute('data-flow'), plans)).then(function (a) {
+          say(res, answerText(a));
+        }, function (e) { say(res, 'The request failed: ' + e.message); });
+      }
+      return;
     }
     var act = t.closest('.flow-act');
     if (!act) { return; }
