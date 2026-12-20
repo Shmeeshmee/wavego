@@ -6,12 +6,13 @@ every land it starts is `--reviewed` ([Landing](LANDING.md)).
 
 ```
 wavego flow create <plan>... [--name N] [--branch] [--dry-run] [--json]
+wavego flow add <flow> <plan>... [--dry-run] [--json]
 wavego flow status <flow> [--json]      wavego flow list [--all] [--json]
 wavego flow stop <flow>                 wavego flow resume <flow>
 wavego flow answer <flow> <plan> <text>  (text: skip, retry, or a note for the fix session)
 ```
 
-The same is the tool `wave_flow` ([MCP](MCP.md#tools)) and the "Start a flow" button of the `/flows` page
+The same is the tool `wave_flow` ([MCP](MCP.md#tools)) and the "Start a flow" button and the tree of the `/flows` page
 ([PAGE](PAGE.md)). `wavego sync` brings the main folder up to the remote after a flow merged
 ([COMMANDS](COMMANDS.md#flows-and-sync)).
 
@@ -101,3 +102,21 @@ run and land of the flow and the head of the closing pull request.
 A run on a given base is `wavego run --base <branch> --from <ref>`: `--base` replaces the plan's `# base:` for
 this run, `--from` is the commit a new feature branch is cut from (default `--base`). Both are refused with
 `--after`, and with a `--from` that does not resolve; both are kept by `resume`.
+
+## F6 Adding plans to a running flow
+
+`wavego flow add <flow> <plan>...` (the tool `wave_flow` action `add`, the "Add plans" control of a running flow
+on the page) adds stored plans to a flow that has not ended. The owner's word in the conversation is the blessing,
+as for `create`. Each added plan goes to the end of the flow's order and depends on every plan of the flow it
+overlaps that is not merged or skipped yet (merged ones are already in the target branch); its dependencies and
+reasons are computed as at creation (F2). Refused, naming each reason: the flow has ended (finished or stopped:
+start a new flow); a plan already in the flow; any refusal of `create` for a plan (not stored, does not load, same
+prefix as a plan of the flow, an unfinished run). The event `plan.added` holds the plan and its dependencies; the
+supervisor picks it up on its next poll. `--dry-run` returns the new lanes and writes nothing.
+
+## F7 The flow drawn as a tree
+
+The Flows page draws a flow, and the preview of one not yet started, as a graph in SVG ([PAGE](PAGE.md)): a box
+per plan in columns by depth (a plan with no dependency in the first column, any other one column right of its
+deepest dependency), a line from each dependency to the plan that waits for it, titled with the reason from the
+lanes. The graph reads the `flow.created` and `plan.added` events for what each plan waits for.

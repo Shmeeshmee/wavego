@@ -261,6 +261,8 @@ buttons, `wave_stop`), not after a budget stop, not for a cancelled waiting run 
 
 ### Flows and sync
 
+`wavego flow add <flow> <plan>... [--dry-run] [--json]` adds stored plans to the end of a running flow
+([Flows](FLOWS.md#f6-adding-plans-to-a-running-flow)).
 `wavego flow create <plan>... [--name N] [--branch] [--dry-run] [--json]` makes a [flow](FLOWS.md) of stored plans of
 this repository and starts its supervisor (unit `wavego-flow-<id>`); `--branch` runs the flow on `flow/<name>` and
 opens one closing pull request, `--dry-run` writes nothing and prints the lanes. `flow status <flow> [--json]`,
