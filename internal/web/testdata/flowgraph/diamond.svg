@@ -1,0 +1,10 @@
+<svg class="flow-graph-svg" width="736" height="152" role="img" aria-label="the flow as a graph: 4 plans, 2 at once at most">
+<g class="fg-edge" data-from="base" data-to="one"><title>shares a.go</title><path class="fg-hit" d="M212 40 C239 40 239 40 266 40"/><path class="fg-line" d="M212 40 C239 40 239 40 266 40"/><polygon class="fg-arrow" points="266,40 259,36 259,44"/></g>
+<g class="fg-edge" data-from="base" data-to="two"><title>shares b.go</title><path class="fg-hit" d="M212 40 C239 40 239 112 266 112"/><path class="fg-line" d="M212 40 C239 40 239 112 266 112"/><polygon class="fg-arrow" points="266,112 259,108 259,116"/></g>
+<g class="fg-edge" data-from="one" data-to="top"><title>shares c.go</title><path class="fg-hit" d="M468 40 C495 40 495 40 522 40"/><path class="fg-line" d="M468 40 C495 40 495 40 522 40"/><polygon class="fg-arrow" points="522,40 515,36 515,44"/></g>
+<g class="fg-edge" data-from="two" data-to="top"><title>shares the service redis</title><path class="fg-hit" d="M468 112 C495 112 495 40 522 40"/><path class="fg-line" d="M468 112 C495 112 495 40 522 40"/><polygon class="fg-arrow" points="522,40 515,36 515,44"/></g>
+<g class="fg-node" data-plan="base"><title>base</title><rect class="fg-box" x="12" y="12" width="200" height="56" rx="6"/><text class="fg-name" x="22" y="33">base</text></g>
+<g class="fg-node" data-plan="one"><title>one</title><rect class="fg-box" x="268" y="12" width="200" height="56" rx="6"/><text class="fg-name" x="278" y="33">one</text></g>
+<g class="fg-node" data-plan="two"><title>two</title><rect class="fg-box" x="268" y="84" width="200" height="56" rx="6"/><text class="fg-name" x="278" y="105">two</text></g>
+<g class="fg-node" data-plan="top"><title>top</title><rect class="fg-box" x="524" y="12" width="200" height="56" rx="6"/><text class="fg-name" x="534" y="33">top</text></g>
+</svg>
