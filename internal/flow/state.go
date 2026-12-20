@@ -34,7 +34,7 @@ const (
 //
 //	plan.started        run
 //	plan.run_ended      run, status (the run's), reason, pr, pr_url
-//	plan.landing        land, pr, pr_url
+//	plan.landing        land, pr, pr_url, note
 //	plan.stuck          cause (run | land), or kind (run | land | start) and question; reason, todo, run, land, pr, pr_url
 //	plan.answered       text (or answer), verdict, by
 //	flow.pr             pr_url (or url)
@@ -54,6 +54,7 @@ type eventData struct {
 	Verdict string `json:"verdict,omitempty"`
 	By      string `json:"by,omitempty"`
 	PID     int    `json:"pid,omitempty"`
+	Note    string `json:"note,omitempty"` // plan.landing: the owner's note given to that land (SPEC N2)
 
 	// The keys the supervisor (supervise.go) writes for the same facts.
 	Kind     string `json:"kind,omitempty"`     // plan.stuck: run | land | start
@@ -69,6 +70,19 @@ func QuestionID(flow, plan string) string { return "f:" + flow + ":" + plan }
 // overrule (SPEC F4). Anything else queues the land again.
 func IsSkip(text, verdict string) bool {
 	return verdict == core.OverruleVerdict || strings.EqualFold(strings.TrimSpace(text), "skip")
+}
+
+// NoteLimit is the most characters a note for a land may have (SPEC N1).
+const NoteLimit = 2000
+
+// NoteOf is the note an answer to a flow question gives the land it queues again (SPEC N2): its text, trimmed,
+// unless the answer skips, is "retry", is empty or is the verdict confirm, which land again with no note.
+func NoteOf(text, verdict string) string {
+	t := strings.TrimSpace(text)
+	if IsSkip(t, verdict) || verdict == core.ConfirmVerdict || strings.EqualFold(t, "retry") {
+		return ""
+	}
+	return t
 }
 
 // Fold is the state the events leave a flow in, from its Meta: every plan waiting and the flow running before
@@ -142,14 +156,14 @@ func foldPlan(p *PlanState, flow, typ string, d eventData) {
 	case EventStarted:
 		p.State = PlanRunning
 		keep(&p.Run, d.Run)
-		p.Land, p.PR, p.PRURL = "", 0, ""
+		p.Land, p.PR, p.PRURL, p.Note = "", 0, "", ""
 		clear()
 	case EventRunEnded:
 		keep(&p.Run, d.Run)
 		pr()
 		switch {
 		case d.Status == string(core.RunFinished) && (p.PR != 0 || p.PRURL != ""):
-			p.State, p.Land = PlanLanding, "" // the land is queued (SPEC F3 step 2)
+			p.State, p.Land, p.Note = PlanLanding, "", "" // the land is queued (SPEC F3 step 2)
 			clear()
 		case d.Status == string(core.RunFinished):
 			p.State = PlanMerged // nothing to merge
@@ -165,6 +179,7 @@ func foldPlan(p *PlanState, flow, typ string, d eventData) {
 	case EventLanding:
 		p.State = PlanLanding
 		p.Land = d.Land
+		keep(&p.Note, d.Note)
 		pr()
 		clear()
 	case EventMerged:
@@ -199,6 +214,7 @@ func foldPlan(p *PlanState, flow, typ string, d eventData) {
 			p.State = PlanSkipped // the pull request is left open
 		} else {
 			p.State, p.Land = PlanLanding, "" // the land is queued again
+			p.Note = NoteOf(d.Text, d.Verdict)
 		}
 	}
 }

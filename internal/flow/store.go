@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 )
@@ -306,7 +307,8 @@ func questionText(st State, p PlanState) string {
 	if p.Todo != "" {
 		b.WriteString(" " + p.Todo)
 	}
-	b.WriteString(" Answer skip to leave its pull request open and go on without it; anything else lands it again.")
+	b.WriteString(" Answer skip to leave its pull request open and go on without it, or retry to land it again;" +
+		" any other answer lands it again with your words as a note for the fix session.")
 	return b.String()
 }
 
@@ -322,7 +324,8 @@ func stuckAt(events []Event, plan string) time.Time {
 }
 
 // Answer answers the flow question of a plan: it appends plan.answered, which the supervisor acts on (SPEC
-// F4). Refused when the plan is not stuck with an open flow question.
+// F4). Refused when the plan is not stuck with an open flow question, or when the note the answer gives (NoteOf)
+// is longer than NoteLimit.
 func (s Store) Answer(project, id, plan, text, verdict, by string) error {
 	st, err := s.Open(project, id)
 	if err != nil {
@@ -341,6 +344,9 @@ func (s Store) Answer(project, id, plan, text, verdict, by string) error {
 		return fmt.Errorf("the plan %s of flow %s is %s, not stuck: nothing to answer", plan, id, p.State)
 	case p.Question == "":
 		return fmt.Errorf("the plan %s of flow %s is stuck because its run stopped: answer the run's question", plan, id)
+	}
+	if n := utf8.RuneCountInString(NoteOf(text, verdict)); n > NoteLimit {
+		return fmt.Errorf("the answer is a note for the fix session of %d characters; a note has at most %d", n, NoteLimit)
 	}
 	data, err := json.Marshal(eventData{Text: text, Verdict: verdict, By: by})
 	if err != nil {

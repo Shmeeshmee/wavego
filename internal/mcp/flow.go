@@ -76,6 +76,7 @@ type FlowPlanOut struct {
 	Reason   string   `json:"reason,omitempty"`
 	Todo     string   `json:"todo,omitempty"`
 	Question string   `json:"question,omitempty"`
+	Note     string   `json:"note,omitempty"` // status: the owner's note given to the land (SPEC N2)
 }
 
 // FlowCreateOut is the answer of create.
@@ -311,7 +312,7 @@ func StatusResult(f flow.State) FlowStatusOut {
 		Branch: f.Branch, Created: f.Created, PRURL: f.PRURL, Plans: []FlowPlanOut{}}
 	for _, p := range f.Plans {
 		res.Plans = append(res.Plans, FlowPlanOut{Plan: p.Name, State: p.State, Run: p.Run, Land: p.Land, PR: p.PR,
-			PRURL: p.PRURL, Reason: p.Reason, Todo: p.Todo, Question: p.Question})
+			PRURL: p.PRURL, Reason: p.Reason, Todo: p.Todo, Question: p.Question, Note: p.Note})
 	}
 	return res
 }
