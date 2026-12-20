@@ -5,8 +5,8 @@ git worktree, batch after batch. Binary `bin/wavego` (`make build`). How it work
 
 - Checks run through `make check` (the fast set: gofmt, vet, short tests) or `make check PKG=./internal/<pkg>/...`;
   `make check-full` adds the end-to-end tests, for integrations and before publishing. They are quiet: one line
-  per step when it passes; on failure the last 40 lines and the log path under `.check/`. Read the log only when
-  a step fails.
+  per step when it passes; on failure the failing tests, the last 40 lines and the log path under `.check/`.
+  Read the log only when a step fails.
 - No new dependency: the standard library and cobra. Facts about the `claude` command are only in
   `docs/CLAUDE_CLI.md` and the samples it names.
 - Tests never need Claude, a network, Docker, systemd, a terminal or the real home directory; they set
