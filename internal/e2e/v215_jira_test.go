@@ -105,13 +105,11 @@ func TestE2EV215JiraTicketFlow(t *testing.T) {
 	}
 	iss := j.Issue(n)
 	prPath := "/pull/" + strconv.Itoa(tk.PR)
-	switch {
-	case len(iss.Links) == 0 && tk.Reason == noPRURL:
-		// Known gap: the flow's RunState (internal/cli/tickets_flow.go) does not fill RunInfo.PRURL yet, so the
-		// flow has no address to link. Once it does, the case below holds the link to its full check.
-		t.Logf("KNOWN GAP: %s has no remote link: %s", key, tk.Reason)
-	case len(iss.Links) != 1 || !strings.HasSuffix(iss.Links[0].URL, prPath) || !strings.Contains(iss.Links[0].Title, "#"+strconv.Itoa(tk.PR)):
+	if len(iss.Links) != 1 || !strings.HasSuffix(iss.Links[0].URL, prPath) || !strings.Contains(iss.Links[0].Title, "#"+strconv.Itoa(tk.PR)) {
 		t.Errorf("remote links on %s %+v, want the one of pull request #%d (ticket reason %q)", key, iss.Links, tk.PR, tk.Reason)
+	}
+	if tk.Reason == noPRURL {
+		t.Errorf("ticket reason %q: the run gave the flow no address of its pull request", tk.Reason)
 	}
 
 	j.AddLabel(n, "wavego:merge", JiraAccount)

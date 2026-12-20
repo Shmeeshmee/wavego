@@ -995,6 +995,9 @@ func parseJira(c *Config, f *file) []error {
 	}
 	if t.JiraDone != nil {
 		c.Tickets.JiraDone = strings.TrimSpace(*t.JiraDone)
+		if strings.EqualFold(c.Tickets.JiraDone, JiraDoneOff) {
+			c.Tickets.JiraDone = JiraDoneOff
+		}
 	}
 	if len(c.Tickets.JiraProjects) > 0 {
 		if c.Tickets.JiraSite == "" {

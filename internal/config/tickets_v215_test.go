@@ -73,6 +73,10 @@ jira_done = " Ship it "
 		c.Tickets.JiraSite != "https://example.atlassian.net" || c.Tickets.JiraDone != JiraDoneOff {
 		t.Errorf("site %q done %q: %v", c.Tickets.JiraSite, c.Tickets.JiraDone, err)
 	}
+	c = Default()
+	if err := Parse(&c, jiraBase+"jira_done = \" OFF \"\n"); err != nil || c.Tickets.JiraDone != JiraDoneOff {
+		t.Errorf("jira_done = \" OFF \": done %q, want %q: %v", c.Tickets.JiraDone, JiraDoneOff, err)
+	}
 	for _, site := range []string{"http://127.0.0.1:8080", "http://localhost:9000"} {
 		c = Default()
 		if err := Parse(&c, strings.Replace(jiraBase, "https://example.atlassian.net", site, 1)); err != nil || c.Tickets.JiraSite != site {
