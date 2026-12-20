@@ -64,6 +64,8 @@ type Options struct {
 	// Progress gives the last progress of the running packages of a run, kept by the run's supervisor (v2.5
 	// SPEC §2); nil: only what the run's state carries.
 	Progress ProgressFunc
+	// Remote is the remote listener served beside this one with RemoteHandler (v2.19 P1); nil: it is off.
+	Remote *Remote
 }
 
 // ProgressFunc gives the last progress of each running package of run runID; nil or a missing package when
@@ -72,24 +74,25 @@ type ProgressFunc func(runID string) map[core.PackageID]core.Progress
 
 // Server answers the pages and the JSON endpoints.
 type Server struct {
-	st    core.Store
-	q     core.Queue
-	clk   core.Clock
-	token string
-	cfg   string      // the config file
-	total int64       // bytes of memory of the machine
-	live  int         // poll period in milliseconds while something runs, as given at the start
-	idle  int         // poll period in milliseconds otherwise, as given at the start
-	dk    core.Docker // the containers panel's Docker; nil: the package default (see containersDocker)
-	loc   *time.Location
-	plans planLister     // the stored plans; nil: none shown
-	ctl   Control        // the run page's actions; nil: not available
-	build buildinfo.Info // the build that serves the page, for the header
-	bin   string         // the wavego binary on disk; empty: no newer-binary notice
-	start time.Time      // when the server started: a binary changed after it is newer than the server
-	prog  ProgressFunc   // the last progress of running packages; nil: the state's
-	pages map[string]*template.Template
-	mux   *http.ServeMux
+	st     core.Store
+	q      core.Queue
+	clk    core.Clock
+	token  string
+	cfg    string      // the config file
+	total  int64       // bytes of memory of the machine
+	live   int         // poll period in milliseconds while something runs, as given at the start
+	idle   int         // poll period in milliseconds otherwise, as given at the start
+	dk     core.Docker // the containers panel's Docker; nil: the package default (see containersDocker)
+	loc    *time.Location
+	plans  planLister     // the stored plans; nil: none shown
+	ctl    Control        // the run page's actions; nil: not available
+	build  buildinfo.Info // the build that serves the page, for the header
+	bin    string         // the wavego binary on disk; empty: no newer-binary notice
+	start  time.Time      // when the server started: a binary changed after it is newer than the server
+	prog   ProgressFunc   // the last progress of running packages; nil: the state's
+	remote *Remote        // the remote listener; nil: off
+	pages  map[string]*template.Template
+	mux    *http.ServeMux
 }
 
 // New returns the handler of the page; it fails only when a template does not parse.
@@ -98,7 +101,10 @@ func New(opt Options) (*Server, error) {
 		return nil, errors.New("web: no store given; open one with store.Open")
 	}
 	s := &Server{st: opt.Store, q: opt.Queue, clk: opt.Clock, token: opt.Token, cfg: opt.ConfigPath, total: opt.TotalMem, dk: opt.Docker,
-		ctl: opt.Control, prog: opt.Progress, pages: map[string]*template.Template{}}
+		ctl: opt.Control, prog: opt.Progress, remote: opt.Remote, pages: map[string]*template.Template{}}
+	if s.remote != nil && s.remote.Pairing == nil {
+		return nil, errors.New("web: a remote listener needs the paired devices (Remote.Pairing)")
+	}
 	if opt.Plans != nil {
 		s.plans = opt.Plans
 	}
@@ -155,6 +161,8 @@ func New(opt Options) (*Server, error) {
 	m.HandleFunc("GET /settings", s.settingsPage)
 	m.HandleFunc("GET /api/settings", s.settingsAPI)
 	m.HandleFunc("POST /api/settings", s.guardWrite(s.settingsPost))
+	m.HandleFunc("POST /api/pair", s.guardWrite(s.computerOnly(s.pairCode)))
+	m.HandleFunc("POST /api/devices/remove", s.guardWrite(s.computerOnly(s.devicesRemove)))
 	m.HandleFunc("GET /api/views", s.viewsAPI)
 	m.HandleFunc("POST /api/views", s.guardWrite(s.viewsPost))
 	m.HandleFunc("POST /api/views/remove", s.guardWrite(s.viewsRemove))
@@ -255,6 +263,7 @@ type pageData struct {
 	Version         string // the short form of the serving build, for the header
 	VersionLine     string // the full line of the serving build, the header's title and the Settings line
 	Newer           bool   // the binary on disk is newer than this server: the page asks for a restart
+	Remote          bool   // the remote listener is on: the header says "remote on" (v2.19 P1)
 	D               any
 }
 
@@ -325,6 +334,7 @@ func (s *Server) frame(pd *pageData) {
 	pd.PollLive, pd.PollIdle = s.periods()
 	pd.Version, pd.VersionLine = s.build.Short(), s.build.Line()
 	pd.Newer = s.newerBinary()
+	pd.Remote = s.remote != nil
 }
 
 // newerBinary reports whether the wavego binary on disk was written after this server started, so the page
@@ -370,7 +380,9 @@ func failJSON(w http.ResponseWriter, err error) {
 const TokenHeader = "X-Wavego-Token"
 
 // guardWrite lets a write through only when its Host is a loopback name, its Origin (if any) is the page's
-// own, and it carries the page's token; anything else is refused with 403 before h runs.
+// own, and it carries the page's token; anything else is refused with 403 before h runs. On the remote
+// listener a paired device's cookie, which RemoteHandler checked before, takes the place of the loopback host
+// rule; the origin must then be the page's https one, and the token is needed all the same.
 func (s *Server) guardWrite(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := s.checkWrite(r); err != nil {
@@ -382,6 +394,12 @@ func (s *Server) guardWrite(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) checkWrite(r *http.Request) error {
+	if _, ok := onRemote(r); ok {
+		if o := r.Header.Get("Origin"); o != "" && o != "https://"+r.Host {
+			return forbidden{"refused: the request comes from " + o + ", not from this page"}
+		}
+		return s.checkToken(r)
+	}
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -393,6 +411,11 @@ func (s *Server) checkWrite(r *http.Request) error {
 	if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
 		return forbidden{"refused: the request comes from " + o + ", not from this page"}
 	}
+	return s.checkToken(r)
+}
+
+// checkToken refuses a write that does not carry the page's token.
+func (s *Server) checkToken(r *http.Request) error {
 	got := r.Header.Get(TokenHeader)
 	if s.token == "" || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
 		return forbidden{"refused: the request does not carry this page's token; reload the page and try again"}

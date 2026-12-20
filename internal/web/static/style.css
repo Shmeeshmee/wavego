@@ -82,8 +82,9 @@
   --fs-xl: 20px;
   --fs-xxl: 28px;
   --gutter: clamp(16px, 3vw, 48px);
-  /* the narrowest the content is laid out for (there is no phone layout): no fixed width on any page may be
-     wider than this less both gutters, so nothing overflows the content (an end-to-end test checks) */
+  /* the narrowest the content is laid out for above the phone layout (below 700px, at the end of this file):
+     no fixed width on any page may be wider than this less both gutters, so nothing overflows the content (an
+     end-to-end test checks) */
   --content-min: 640px;
   --radius: 8px;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -104,6 +105,7 @@ nav.top a:hover { color: var(--fg); }
 nav.top .nav-end { margin-left: auto; display: flex; gap: var(--space-3); align-items: baseline; }
 nav.top a.here { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
 nav.top .live { color: var(--running); font-size: var(--fs-s); }
+nav.top .remote { font-size: var(--fs-s); }
 nav.top .live::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .4em; border-radius: 50%; background: var(--running); animation: pulse 2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 
@@ -297,3 +299,23 @@ form.filter input[type="search"] { flex: 0 1 30em; min-width: 0; }
 .data-table tfoot td { border-top: 2px solid var(--muted); }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 30; width: min(32em, 92vw); overflow: auto; padding: var(--space-5); background: var(--surface); border-left: 1px solid var(--line); box-shadow: calc(-1 * var(--space-2)) 0 var(--space-5) color-mix(in srgb, var(--log-bg) 70%, transparent); transition: transform .15s ease; }
 .drawer[hidden] { display: block !important; transform: translateX(100%); visibility: hidden; }
+
+/* the phone layout (v2.19 SPEC P3): below 700px (written "not 700px or more", as the stylesheet holds no
+   max-width) the page fits a phone, with no change above it. The navigation is a row that scrolls sideways; a
+   table is its own sideways scroll with its first column kept in view; the content drops its least width;
+   charts take the full width (the Overview's side panel is already the drawer of sidebar.js below 1100px);
+   buttons and fields are at least 44px high to touch. */
+@media not all and (min-width: 700px) {
+  nav.top { align-items: center; gap: var(--space-4); overflow-x: auto; overscroll-behavior-x: contain; white-space: nowrap; scrollbar-width: thin; padding-top: 0; padding-bottom: 0; }
+  nav.top > * { flex: none; }
+  nav.top a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; }
+  nav.top .nav-end { align-items: center; padding-left: var(--space-4); }
+  main { min-width: 0; }
+  table.data-table, table.table { display: block; overflow-x: auto; overscroll-behavior-x: contain; }
+  .data-table > thead > tr > :first-child, .data-table > tbody > tr > :first-child, .data-table > tfoot > tr > :first-child { position: sticky; left: 0; z-index: 2; background: var(--bg); }
+  .data-table > thead > tr > :first-child { background: var(--surface); }
+  .grid-charts, .grid.charts { grid-template-columns: minmax(0, 1fr); }
+  .chart-card, .chart-panel, .ov-chart { width: 100%; }
+  button, .btn, .seg > a, .seg > button, .tabs a, .tabs button, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) { min-height: 44px; }
+  .btn, .seg > a, .tabs a { display: inline-flex; align-items: center; }
+}
