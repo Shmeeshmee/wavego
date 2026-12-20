@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -29,16 +31,20 @@ import (
 
 func newServeCmd() *cobra.Command {
 	var (
-		addr string
-		open bool
+		addr           string
+		open           bool
+		remote, public string
 	)
 	cmd := &cobra.Command{
-		Use:   "serve [--addr 127.0.0.1:7878] [--open]",
+		Use:   "serve [--addr 127.0.0.1:7878] [--open] [--remote <host:port> [--public <host[:port]>]]",
 		Short: "Serve the web page",
 		Long: "serve answers the web page on a loopback address until interrupted: the queue, every run, each\n" +
 			"package's report, tools, checks, memory, containers and transcript, the Overview of cost and time over\n" +
 			"a range and a filter, and the Settings page, which changes tuning values in the config file (only the\n" +
-			"page it served can write). /graphs and /weekly lead to the Overview.",
+			"page it served can write). /graphs and /weekly lead to the Overview.\n\n" +
+			"--remote adds a second listener with TLS for a phone paired by QR code (Settings, Pair a phone, or\n" +
+			"`wavego pair`); every other request on it needs a paired device. --public is the address the phone\n" +
+			"opens (a port forward or a dynamic DNS name); default: this machine's first address but loopback.",
 		Args: usageArgs(0, 0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load()
@@ -55,6 +61,13 @@ func newServeCmd() *cobra.Command {
 				return core.UsageErr(err)
 			}
 			defer ln.Close()
+			rem, err := startRemote(cfg.Home, remote, public, time.Now())
+			if err != nil {
+				return err
+			}
+			if rem != nil {
+				defer rem.ln.Close()
+			}
 			st, err := store.OpenWith(cfg.Home, storeOptions(cfg)) // the page marks runs read
 			if err != nil {
 				return err
@@ -87,12 +100,24 @@ func newServeCmd() *cobra.Command {
 			} else {
 				fmt.Fprintf(cmd.ErrOrStderr(), "wavego serve: the queue is not shown: %v\n", err)
 			}
+			if rem != nil {
+				opt.Remote = rem.opt
+			}
 			h, err := web.New(opt)
 			if err != nil {
 				return err
 			}
 			url := "http://" + ln.Addr().String() + "/"
 			fmt.Fprintf(cmd.OutOrStdout(), "serving %s (Ctrl-C to stop)\n", url)
+			if rem != nil {
+				if err := writeRemoteState(cfg.Home, rem.state); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "wavego serve: `wavego pair` will not find this listener: %v\n", err)
+				}
+				defer os.Remove(filepath.Join(cfg.Home, remoteStateFile))
+				fmt.Fprintf(cmd.OutOrStdout(), "remote on %s for paired phones at https://%s/; certificate SHA-256 %s, valid until %s\n"+
+					"pair a phone on the Settings page or with `wavego pair`\n",
+					rem.state.Addr, rem.state.Public, rem.state.Fingerprint, rem.state.NotAfter.Local().Format("2006-01-02"))
+			}
 			if open {
 				b := exec.Command("xdg-open", url)
 				if err := b.Start(); err != nil {
@@ -107,12 +132,79 @@ func newServeCmd() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return web.Serve(ctx, ln, h)
+			if rem == nil {
+				return web.Serve(ctx, ln, h)
+			}
+			errc := make(chan error, 2)
+			go func() { errc <- web.Serve(ctx, ln, h) }()
+			go func() { errc <- web.Serve(ctx, rem.ln, h.RemoteHandler()) }()
+			err = <-errc
+			stop() // one listener ended: end the other one too
+			if err2 := <-errc; err == nil {
+				err = err2
+			}
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", "", "address to listen on (default: serve.addr of the config, 127.0.0.1:7878)")
 	cmd.Flags().BoolVar(&open, "open", false, "open the page in a browser")
+	cmd.Flags().StringVar(&remote, "remote", "", "also listen here with TLS for paired phones, for example 0.0.0.0:7443 (default: no remote listener)")
+	cmd.Flags().StringVar(&public, "public", "", "the host[:port] a phone opens, for a port forward or a dynamic DNS name (with --remote)")
 	return cmd
+}
+
+// remoteSetup is the remote listener serve runs beside the loopback one (v2.19 P1).
+type remoteSetup struct {
+	ln    net.Listener
+	opt   *web.Remote
+	state remoteState
+}
+
+// startRemote listens on addr with TLS for paired phones: it opens the paired devices, works out the public
+// address, loads or makes the certificate and listens. Without addr nothing is opened and it returns nil.
+func startRemote(home, addr, public string, now time.Time) (*remoteSetup, error) {
+	if addr == "" {
+		if public != "" {
+			return nil, core.UsageErr(errors.New("serve: --public goes with --remote <host:port>"))
+		}
+		return nil, nil
+	}
+	p, err := pairing(home)
+	if err != nil {
+		return nil, err
+	}
+	pub, err := web.PublicAddr(public, addr)
+	if err != nil {
+		return nil, core.UsageErr(err)
+	}
+	dir, err := remoteDir()
+	if err != nil {
+		return nil, err
+	}
+	cert, _, err := web.RemoteCert(dir, web.MachineNames(web.PublicHost(pub)), now)
+	if err != nil {
+		return nil, err
+	}
+	ln, err := web.ListenRemote(addr, cert.TLS)
+	if err != nil {
+		return nil, core.UsageErr(err)
+	}
+	if pub, err = web.PublicAddr(public, ln.Addr().String()); err != nil { // the port bound, when addr asked for any
+		ln.Close()
+		return nil, core.UsageErr(err)
+	}
+	opt := &web.Remote{Pairing: p, Public: pub, Fingerprint: cert.Fingerprint, NotAfter: cert.NotAfter}
+	if qrEncode != nil {
+		opt.QR = func(text string) (string, error) {
+			img, err := qrEncode(text)
+			if err != nil {
+				return "", err
+			}
+			return img.SVG(qrPixels), nil
+		}
+	}
+	return &remoteSetup{ln: ln, opt: opt, state: remoteState{Addr: ln.Addr().String(), Public: pub, Fingerprint: cert.Fingerprint,
+		NotAfter: cert.NotAfter, PID: os.Getpid(), Started: now}}, nil
 }
 
 // tokenBytes is how many random bytes the page's write token has.

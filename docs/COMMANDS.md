@@ -18,7 +18,8 @@ wavego queue                                             what runs, what waits, 
 wavego questions [--all] [--json]                        the open questions: what waits on you, defaults to review
 wavego answer <id> [--confirm | --overrule] [<text> | -]  answer a question (- reads standard input)
 wavego check [--name N] [--tail N] [--no-slot] -- <command>...  quiet check wrapper
-wavego serve [--addr 127.0.0.1:7878] [--open]            the web page
+wavego serve [--addr 127.0.0.1:7878] [--open] [--remote <host:port>]  the web page (--remote: for paired phones, TLS)
+wavego pair [--list | --remove <name>]                   pair a phone with the page's remote listener
 wavego mcp                                               MCP server on stdio
 wavego setup [--allow <path>] [--parent] [--dry-run]     make this machine ready to drive wavego from a chat
 wavego doctor                                            is this machine and repo ready
