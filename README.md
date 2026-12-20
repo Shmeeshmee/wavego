@@ -150,8 +150,7 @@ go install github.com/Shmeeshmee/wavego/cmd/wavego@latest                       
 make build && make install                                                           # from source: bin/wavego, then ~/.local/bin
 ```
 
-`wavego doctor` prints one line per item (`ok`, `warning` or `failed`, and what to do) for the build, the config,
-git, the `claude` command, `gh`, Docker, systemd memory caps, notifications, the page and the current repository.
+`wavego doctor` checks the build, git, `claude`, `gh`, Docker, memory caps and the current repository, one line each.
 
 After merging a plan into main, tag it (`git tag v1.1.0`), then `make install`: the version that
 `wavego version` and the page's header show comes from that tag (a commit later it reads `v1.1.0+1`).
@@ -180,22 +179,14 @@ wavego report                         # the run report
 
 ## How a run works
 
-- A run starts from any folder of the repository, on any branch, with any uncommitted files: it never switches
-  or changes your checkout. It works in its own checkout, `../<repo>-<prefix>-run`, on the feature branch.
-- Each package runs as one headless Claude Code session in its own worktree, from a brief wavego writes.
-- Sessions of a batch run at the same time, queued by memory. When every package of a batch is done, one
-  integration session merges them, and the next batch starts from there.
-- Every tool call, check and cost is recorded; `wavego report`, `wavego watch`, the page and the chat read it.
-- With a remote, the feature branch is pushed and pull requests are opened; only `wavego land` merges, and only
-  what you reviewed or blessed.
-
-How it works, and why, is in [docs/DESIGN.md](docs/DESIGN.md).
+Each package runs as one headless Claude Code session in its own worktree, batches one after another with an
+integration session between them, in a run checkout of its own, so your folder is never touched. How it works, and
+why: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## What it does not do
 
 - It never merges without your review or your blessing, never forces a push and never uses administrator rights.
 - It does not run on macOS or Windows, and it has no interactive terminal UI: `wavego watch` only shows.
-- It does not decide what to build: the plan does.
 - It does not sandbox sessions beyond what the Claude Code CLI's permission mode does (see the warning above).
 
 ## The docs
