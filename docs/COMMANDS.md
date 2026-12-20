@@ -27,6 +27,7 @@ wavego purge [--dry-run]                                 remove what finished ru
 wavego allow [<path>] [--parent] [--remove] [--list]     edit the MCP server's allow list
 wavego path [add|remove <folder>]                        folders put in front of the PATH of sessions
 wavego tickets poll|list|timer                           GitHub issues as tickets (see "Tickets")
+wavego tickets jira login|check [repo]                   the Jira token and the Jira projects (see "Jira" in tickets.md)
 wavego flow create|status|list|stop|resume|answer        stored plans that run and land one after another
 wavego sync [--branch <b>]                               main folder to a branch, fast-forwarded; never discards
 ```
@@ -353,7 +354,7 @@ the model and effort come from, git, the `claude` command and the flags wavego p
 `--help`), `gh` and whether Copilot can be requested as reviewer, Docker, whether a run started from this
 environment can cap its sessions in systemd scopes (and why not), whether a detached run gets a systemd user service
 of its own (`detach`, and why not), for tickets the timer (with a warning when its service lacks `KillMode=process`:
-run `wavego tickets timer install` again), memory against the configured reserve, floor
+run `wavego tickets timer install` again), for a repository on Jira a `jira` line (the site, the token, each project, the token file's mode), memory against the configured reserve, floor
 and estimate with the estimates the queue has learned, which notifications a run sends, the page's address and
 refresh periods, the limits of `wavego check` (slots and how many are in use now, niceness, cores), the store folder, the purge settings, and for the current repository the preconditions of a run
 and each plan it finds. It exits 1 only when an item failed.
