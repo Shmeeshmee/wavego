@@ -33,8 +33,15 @@ type ticketJSON struct {
 
 // Collect reads what a planning session wrote into out: ticket.json, and for a ready ticket the plan, which it
 // stores as issue-<n> in project's plan store with the headers of SPEC §3 S4. Everything wrong comes back as
-// Problems, and then Ready is false and nothing is stored.
+// Problems, and then Ready is false and nothing is stored. It is CollectIssue for GitHub issue n.
 func Collect(home, project, out string, n int, base, title string) Result {
+	return CollectIssue(home, project, out, core.Issue{Number: n, Title: title}, base)
+}
+
+// CollectIssue is Collect for the issue is: a Jira issue's plan (is.Key set) gets "# jira: <key> <url>" in
+// place of "# issue: <n>" (v2.15 SPEC J4).
+func CollectIssue(home, project, out string, is core.Issue, base string) Result {
+	n := is.Number
 	b, err := os.ReadFile(filepath.Join(out, TicketFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Result{Problems: []string{"the planning session wrote no " + TicketFile}}
@@ -56,7 +63,7 @@ func Collect(home, project, out string, n int, base, title string) Result {
 	}
 	files[readmeFile] = withSummary(files[readmeFile], r.Summary)
 	if run, ok := files[plan.RunFile]; ok {
-		files[plan.RunFile] = Headers(run, n, base, title)
+		files[plan.RunFile] = IssueHeaders(run, is, base)
 	}
 	name := PlanName(n)
 	_, bad, err := planstore.Open(home).Put(project, name, files, Check)
@@ -119,14 +126,22 @@ func Check(src core.PlanSource) []planstore.Problem {
 }
 
 // fixedKeys are the RUN.tsv headers wavego sets for a ticket's plan, whatever the session wrote.
-var fixedKeys = map[string]bool{"prefix": true, "base": true, "issue": true, "pr": true}
+var fixedKeys = map[string]bool{"prefix": true, "base": true, "issue": true, "jira": true, "pr": true}
 
 var headerLine = regexp.MustCompile(`^#\s*([A-Za-z][A-Za-z0-9-]*)\s*:`)
 
 // Headers returns run with the headers of SPEC §3 S4 in front: "# prefix: i<n>", "# base: <base>", "# issue:
 // <n>", "# pr: plan", and "# title:" from the issue when the session wrote none. The session's own lines for
-// those keys are dropped.
+// those keys are dropped. It is IssueHeaders for GitHub issue n.
 func Headers(run []byte, n int, base, title string) []byte {
+	return IssueHeaders(run, core.Issue{Number: n, Title: title}, base)
+}
+
+// IssueHeaders is Headers for the issue is: for a Jira issue (is.Key set) "# jira: <key> <url>" stands where
+// "# issue: <n>" stands for a GitHub issue, and a plan never gets both (v2.15 SPEC J4). The session's own
+// "# issue:" and "# jira:" lines are dropped either way.
+func IssueHeaders(run []byte, is core.Issue, base string) []byte {
+	n, title := is.Number, is.Title
 	var keep []string
 	hasTitle := false
 	for _, line := range strings.Split(strings.TrimPrefix(string(run), "\ufeff"), "\n") {
@@ -146,7 +161,11 @@ func Headers(run []byte, n int, base, title string) []byte {
 			fmt.Fprintf(&b, "# title: %s\n", t)
 		}
 	}
-	fmt.Fprintf(&b, "# base: %s\n# issue: %s\n# pr: %s\n", base, strconv.Itoa(n), core.PRPlan)
+	if key := strings.TrimSpace(is.Key); key != "" {
+		fmt.Fprintf(&b, "# base: %s\n# jira: %s\n# pr: %s\n", base, strings.TrimSpace(key+" "+oneLine(is.URL)), core.PRPlan)
+	} else {
+		fmt.Fprintf(&b, "# base: %s\n# issue: %s\n# pr: %s\n", base, strconv.Itoa(n), core.PRPlan)
+	}
 	b.WriteString(strings.Join(keep, "\n"))
 	return b.Bytes()
 }

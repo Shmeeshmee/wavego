@@ -31,8 +31,13 @@ type BriefInput struct {
 
 // Brief returns the planning brief: the embedded rules with the issue, marked as data, and CLAUDE.md filled in.
 func Brief(in BriefInput) string {
+	ticket, header := "GitHub issue #"+strconv.Itoa(in.Issue.Number), "# issue:"
+	if in.Issue.Key != "" {
+		ticket, header = "Jira issue "+oneLine(in.Issue.Key), "# jira:"
+	}
 	r := strings.NewReplacer(
-		"{number}", strconv.Itoa(in.Issue.Number),
+		"{ticket}", ticket,
+		"{ticketheader}", header,
 		"{base}", in.Base,
 		"{worktree}", in.Worktree,
 		"{out}", in.Out,
@@ -46,6 +51,9 @@ func Brief(in BriefInput) string {
 // issueText is the issue as plain text: title, author, body and comments, cut to max bytes.
 func issueText(is core.Issue, max int) string {
 	var b strings.Builder
+	if is.Key != "" {
+		fmt.Fprintf(&b, "Key: %s\n", oneLine(is.Key))
+	}
 	fmt.Fprintf(&b, "Title: %s\n", oneLine(is.Title))
 	if is.Author != "" {
 		fmt.Fprintf(&b, "Opened by: %s\n", is.Author)
