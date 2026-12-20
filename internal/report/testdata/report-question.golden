@@ -1,0 +1,73 @@
+# Run report: q1-20261205-090000
+
+- Status: **running**
+- Project: gamma (/repos/gamma)
+- Plan: docs/q1, prefix q1, feature branch feat/q1
+- Started: 2026-12-05 09:00:00Z, running for 1h00m
+
+## Waiting on you
+
+- p:q1-20261205-090000:1.2 (1.2 asks): 1. Keep the old flag? 2. Rename it to --after?; default: keep the old flag beside the new one
+
+## Outcome
+
+- Resumes: 1 (1.2: 1)
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 0
+- Pull request: none
+
+## Packages
+
+| Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.1 | - | done | 11111111 | claude-opus-5-5 | high | 15m00s | 0s | 2.0k | 300 | 0 | 0 | $1.00 | - | - |
+| 1 | 1.2 | - | question | - | claude-opus-5-5 | high | 10m00s | 0s | 2.0k | 200 | 0 | 0 | $1.00 | - | - |
+| 1 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 2 | 2.1 | - | pending | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 2 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+
+## Totals per model
+
+| Model | Tokens in | Tokens out | Cache read | Cache write | Cost |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | 4.0k | 500 | 0 | 0 | $2.00 |
+| **all** | 4.0k | 500 | 0 | 0 | $2.00 |
+
+## Reports
+
+### 1.1 (batch 1, done)
+
+PACKAGE: 1.1 First
+STATUS: done
+QUESTIONS FOR A PERSON: none
+
+### 1.2 (batch 1, question)
+
+PACKAGE: 1.2 Second
+STATUS: question
+QUESTION:
+1. Keep the old flag?
+2. Rename it to --after?
+DEFAULT: keep the old flag beside the new one
+
+### 2.1 (batch 2, pending)
+
+(no report)
+
+## Owner's answers
+
+- p:q1-20261205-090000:1.2 (1. Which table holds the answers?), answered by chat at 2026-12-05 09:12:00Z: the runs table
+- d:q1-20261205-090000:1.1:2 (named the view inbox), overruled by cli at 2026-12-05 09:14:00Z: name it questions, not inbox
+- note to resume 1: go on with the runs table
+- note to resume 2: second note
+
+## Warnings
+
+None.
+
+## Left to do
+
+- 1.2 asks you: answer it with `wavego answer p:q1-20261205-090000:1.2 <text>` (or wave_answer, or the Questions page); the session goes on with your answer
+- the run waits only on your answer to 1 question; it goes on once you answer

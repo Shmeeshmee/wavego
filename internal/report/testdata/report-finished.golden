@@ -1,0 +1,56 @@
+# Run report: a1-20261123-090000
+
+- Status: **finished**
+- Project: alpha (/seed/alpha)
+- Plan: docs/a1, prefix a1, feature branch feat/a1
+- Started: 2026-11-23 09:00:00Z, ended 2026-11-23 09:00:32Z, took 32s
+- Pushed: feat/a1 at bbbb
+- Pull request: https://github.com/seed/alpha/pull/1 (feat/a1 into main, Copilot review requested)
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 3
+- Pull request: https://github.com/seed/alpha/pull/1, not merged yet
+
+## Packages
+
+| Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.1 | - | done | c0ffee1. | claude-opus-5-5 | medium | 1m00s | 1s | 1.0k | 200 | 10.0k | 1.0k | $1.50 | 3.0G | - |
+| 1 | 1.2 | - | done | c0ffee1. | claude-opus-5-5 | medium | 1m00s | 3s | 2.0k | 400 | 20.0k | 2.0k | $2.50 | 5.0G | - |
+| 1 | integration | - | done | bbbb | claude-opus-5-5 | medium | 30s | - | 100 | 50 | 1.0k | 100 | $0.10 | - | - |
+
+## Totals per model
+
+| Model | Tokens in | Tokens out | Cache read | Cache write | Cost |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | 3.1k | 650 | 31.0k | 3.1k | $4.10 |
+| **all** | 3.1k | 650 | 31.0k | 3.1k | $4.10 |
+
+## Reports
+
+### 1.1 (batch 1, done)
+
+PACKAGE: 1.1
+STATUS: done
+
+### 1.2 (batch 1, done)
+
+PACKAGE: 1.2
+STATUS: done
+
+### Integration of batch 1 (done)
+
+BATCH 1 integrated
+
+## Warnings
+
+None.
+
+## Left to do
+
+- review and merge https://github.com/seed/alpha/pull/1

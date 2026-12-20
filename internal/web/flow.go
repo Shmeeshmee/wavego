@@ -1,0 +1,453 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/flow"
+	"github.com/Shmeeshmee/wavego/internal/planstore"
+)
+
+// The flows page (v2.14 SPEC F1-F3): GET /flows, its data at GET /api/flows, and POST /api/flows, a page write
+// like stop and resume (the same token, origin and host check).
+//
+// The page has two parts. "Start a flow": a repository, its stored plans with no unfinished run as checkboxes
+// (put in order with up and down buttons), the flow branch checkbox, and the Preview lanes and Start buttons.
+// "Flows": each flow of the allowed repositories, newest first, with each plan's state, run, pull request and
+// reason, and a Stop or Resume button.
+//
+// The page reaches the flows through its Control: when the Control also implements Flows, the page lists what
+// it gives and its buttons act through it; otherwise the page says flows are not available, as the run page's
+// buttons do without a Control.
+//
+// POST /api/flows takes {"action", "repo", "plans", "name", "branch", "flow", "confirm"}:
+//   - preview: Create with DryRun; answers {"target", "lanes", "waits", "problems"} and writes nothing;
+//   - start: Create; with the second click's confirmation; answers {"id", "status"}, or {"error", "problems"};
+//   - stop, resume: the flow named by "flow"; with the confirmation; answers {"status"} or {"error"}.
+
+// Flows lists, starts, stops and resumes flows (internal/flow's Store.List, Create, Stop and Resume) for the
+// page, over the repositories it may act on.
+type Flows interface {
+	// FlowRepos are the repositories a flow may be started in (the allowed ones), each with its project.
+	FlowRepos() ([]FlowRepo, error)
+	// ListFlows lists the flows of repo, newest first; "" every repository.
+	ListFlows(repo string) ([]flow.State, error)
+	// CreateFlow is flow.Create: a dry run when in.DryRun.
+	CreateFlow(ctx context.Context, in flow.CreateIn) (flow.CreateOut, error)
+	// StopFlow and ResumeFlow are flow.Stop and flow.Resume of the flow id; status is a sentence for the page.
+	StopFlow(id string) (status string, err error)
+	ResumeFlow(ctx context.Context, id string) (status string, err error)
+}
+
+// FlowRepo is a repository a flow may be started in: its folder and its project (the plan store's key).
+type FlowRepo struct {
+	Repo    string `json:"repo"`
+	Project string `json:"project"`
+}
+
+// FlowsUnavailable is the sentence of the page, and the refusal of a write, when the page has no flows.
+const FlowsUnavailable = "Flows are not available: this page was started without them."
+
+// Sentences of the page when a part is empty.
+const (
+	FlowsNone        = "No flow yet."
+	FlowsNoRepo      = "No repository a flow can start in: allow one with wavego allow."
+	FlowsNoFreePlans = "No stored plan without an unfinished run: store one with wave_plan put."
+)
+
+// maxFlowBody bounds the body of a flows write: a list of plan names, never a file.
+const maxFlowBody = 16 << 10
+
+// FlowsPage is the data of /flows and /api/flows.
+type FlowsPage struct {
+	Available bool         `json:"available"`
+	Error     string       `json:"error,omitempty"` // why a part could not be read, or that flows are not available
+	Repo      string       `json:"repo,omitempty"`  // ?repo=: the repository chosen first in the form
+	Repos     []FlowChoice `json:"repos"`
+	Flows     []FlowRow    `json:"flows"`
+	Live      bool         `json:"live"` // a flow is running or stopping
+}
+
+func (p FlowsPage) head() (string, string, bool) { return "Flows", "flows", p.Live }
+
+// Empty sentences for the template.
+func (FlowsPage) None() string        { return FlowsNone }
+func (FlowsPage) NoRepo() string      { return FlowsNoRepo }
+func (FlowsPage) NoFreePlans() string { return FlowsNoFreePlans }
+
+// FlowChoice is one repository of the form with its stored plans that have no unfinished run, by name.
+type FlowChoice struct {
+	Repo     string   `json:"repo"`
+	Project  string   `json:"project"`
+	Plans    []string `json:"plans"`
+	Selected bool     `json:"selected,omitempty"`
+	Error    string   `json:"error,omitempty"` // why its plans could not be listed
+}
+
+// FlowRow is one flow of the list.
+type FlowRow struct {
+	ID        string        `json:"id"`
+	Name      string        `json:"name"`
+	Project   string        `json:"project"`
+	Repo      string        `json:"repo"`
+	Status    string        `json:"status"`
+	Badge     string        `json:"-"`
+	Target    string        `json:"target"`
+	Branch    bool          `json:"branch,omitempty"`
+	Created   string        `json:"created,omitempty"`
+	PRURL     string        `json:"pr_url,omitempty"` // the flow branch's closing pull request
+	Plans     []FlowPlanRow `json:"plans"`
+	CanStop   bool          `json:"can_stop,omitempty"`
+	CanResume bool          `json:"can_resume,omitempty"`
+}
+
+// FlowPlanRow is one plan of a flow: its state, its run, its land's pull request and why it is stuck.
+type FlowPlanRow struct {
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Badge       string `json:"-"`
+	Run         string `json:"run,omitempty"`
+	RunURL      string `json:"run_url,omitempty"`
+	Land        string `json:"land,omitempty"`
+	LandURL     string `json:"land_url,omitempty"`
+	PR          int    `json:"pr,omitempty"`
+	PRURL       string `json:"pr_url,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	Todo        string `json:"todo,omitempty"`
+	Question    string `json:"question,omitempty"`
+	QuestionURL string `json:"question_url,omitempty"`
+}
+
+// flowsOf is the page's Flows, or nil.
+func (s *Server) flowsOf() Flows {
+	f, _ := s.ctl.(Flows)
+	return f
+}
+
+// webLink keeps only an http or https address: a pull request link the page may show.
+func webLink(u string) string {
+	if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+		return u
+	}
+	return ""
+}
+
+// flowBadge is the badge class of a plan or flow state.
+func flowBadge(state string) string {
+	switch state {
+	case flow.PlanMerged, flow.FlowFinished:
+		return "badge badge-done"
+	case flow.PlanRunning, flow.PlanLanding: // also FlowRunning
+		return "badge badge-running"
+	case flow.PlanWaiting, flow.FlowStopping:
+		return "badge badge-waiting"
+	case flow.PlanStuck, flow.FlowStopped:
+		return "badge badge-failed"
+	}
+	return "badge badge-muted"
+}
+
+func (s *Server) flowRow(st flow.State) FlowRow {
+	r := FlowRow{ID: st.ID, Name: st.Name, Project: st.Project, Repo: st.Repo, Status: st.Status, Badge: flowBadge(st.Status),
+		Target: st.Target, Branch: st.Branch, PRURL: webLink(st.PRURL), Plans: []FlowPlanRow{}}
+	if !st.Created.IsZero() {
+		r.Created = fmtTimeIn(st.Created, s.loc)
+	}
+	switch st.Status {
+	case flow.FlowRunning:
+		r.CanStop = true
+	case flow.FlowStopped:
+		r.CanResume = true
+	}
+	for _, p := range st.Plans {
+		pr := FlowPlanRow{Name: p.Name, State: p.State, Badge: flowBadge(p.State), Run: p.Run, Land: p.Land, PR: p.PR,
+			PRURL: webLink(p.PRURL), Reason: p.Reason, Todo: p.Todo, Question: p.Question}
+		if p.Run != "" {
+			pr.RunURL = "/runs/" + url.PathEscape(p.Run)
+		}
+		if p.Land != "" {
+			pr.LandURL = "/runs/" + url.PathEscape(p.Land)
+		}
+		if p.Question != "" {
+			pr.QuestionURL = "/questions?kind=flow#" + url.PathEscape(p.Question)
+		}
+		r.Plans = append(r.Plans, pr)
+	}
+	return r
+}
+
+// unfinishedRun reports whether a plan run in this status still counts as unfinished: it runs, waits, or
+// stopped and can be resumed. A finished or cancelled run is over.
+func unfinishedRun(status string) bool {
+	return status != core.RunFinished && status != core.RunCancelled
+}
+
+// freePlans are the stored plans of project whose newest run is not unfinished, by name.
+func (s *Server) freePlans(project string, runs []core.RunSummary) ([]string, error) {
+	if s.plans == nil {
+		return []string{}, errors.New("the plan store is not open in this page")
+	}
+	infos, err := s.plans.List(project)
+	if err != nil && !errors.Is(err, planstore.ErrNotFound) {
+		return []string{}, err
+	}
+	last := s.lastStoredRuns(project, runs)
+	out := []string{}
+	for _, in := range infos {
+		if r, ok := last[in.Name]; ok && unfinishedRun(r.Status) {
+			continue
+		}
+		out = append(out, in.Name)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// flowsView reads the repositories with their free plans and the flows.
+func (s *Server) flowsView(r *http.Request) FlowsPage {
+	p := FlowsPage{Repo: strings.TrimSpace(r.URL.Query().Get("repo")), Repos: []FlowChoice{}, Flows: []FlowRow{}}
+	fl := s.flowsOf()
+	if fl == nil {
+		p.Error = FlowsUnavailable
+		return p
+	}
+	p.Available = true
+	var problems []string
+	repos, err := fl.FlowRepos()
+	if err != nil {
+		problems = append(problems, "the repositories cannot be read: "+err.Error())
+	}
+	var runs []core.RunSummary
+	if len(repos) > 0 {
+		if runs, err = s.st.Runs(core.RunFilter{}); err != nil {
+			problems = append(problems, "the runs cannot be read: "+err.Error())
+		}
+	}
+	for i, rp := range repos {
+		c := FlowChoice{Repo: rp.Repo, Project: rp.Project}
+		var perr error
+		c.Plans, perr = s.freePlans(rp.Project, runs)
+		if perr != nil {
+			c.Error = "the stored plans cannot be read: " + perr.Error()
+		}
+		c.Selected = rp.Repo == p.Repo || (p.Repo == "" && i == 0)
+		p.Repos = append(p.Repos, c)
+	}
+	list, err := fl.ListFlows("")
+	if err != nil {
+		problems = append(problems, "the flows cannot be read: "+err.Error())
+	}
+	for _, st := range list {
+		row := s.flowRow(st)
+		if st.Status == flow.FlowRunning || st.Status == flow.FlowStopping {
+			p.Live = true
+		}
+		p.Flows = append(p.Flows, row)
+	}
+	p.Error = strings.Join(problems, "; ")
+	return p
+}
+
+var (
+	flowsOnce sync.Once
+	flowsTmpl *template.Template
+	flowsErr  error
+)
+
+// flowsTemplates parses the page with the layout, once.
+func flowsTemplates() (*template.Template, error) {
+	flowsOnce.Do(func() {
+		flowsTmpl, flowsErr = template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS,
+			"templates/layout.html", "templates/flows.html")
+	})
+	return flowsTmpl, flowsErr
+}
+
+// flowsPage is GET /flows.
+func (s *Server) flowsPage(w http.ResponseWriter, r *http.Request) {
+	t, err := flowsTemplates()
+	if err != nil {
+		http.Error(w, "web: template flows: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	p := s.flowsView(r)
+	pd := pageData{API: "/api/flows", D: p}
+	if r.URL.RawQuery != "" {
+		pd.API += "?" + r.URL.RawQuery
+	}
+	s.frame(&pd)
+	pd.Title, pd.Nav, pd.Live = p.head()
+	var b strings.Builder
+	if err := t.Execute(&b, pd); err != nil {
+		http.Error(w, "web: render flows: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, b.String())
+}
+
+// flowsAPI is GET /api/flows.
+func (s *Server) flowsAPI(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.flowsView(r))
+}
+
+// flowBody is what the page's flow buttons post.
+type flowBody struct {
+	Action  string   `json:"action"` // preview | start | stop | resume
+	Repo    string   `json:"repo"`
+	Plans   []string `json:"plans"`
+	Name    string   `json:"name"`
+	Branch  bool     `json:"branch"`
+	Flow    string   `json:"flow"`
+	Confirm bool     `json:"confirm"`
+}
+
+// FlowWait is one plan of a preview that waits: the earlier plans it waits for and why, in the same order.
+type FlowWait struct {
+	Plan string   `json:"plan"`
+	On   []string `json:"on"`
+	Why  []string `json:"why"`
+}
+
+// FlowPreview is the answer of a preview: the lanes of the plans, what each waits for, and the refusals.
+type FlowPreview struct {
+	Target   string     `json:"target"`
+	Lanes    [][]string `json:"lanes"`
+	Waits    []FlowWait `json:"waits"`
+	Problems []string   `json:"problems"`
+}
+
+func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
+	pv := FlowPreview{Target: out.Target, Lanes: out.Lanes.Lanes, Waits: []FlowWait{}, Problems: out.Problems}
+	if pv.Lanes == nil {
+		pv.Lanes = [][]string{}
+	}
+	if pv.Problems == nil {
+		pv.Problems = []string{}
+	}
+	for _, p := range plans {
+		if on := out.Lanes.Deps[p]; len(on) > 0 {
+			pv.Waits = append(pv.Waits, FlowWait{Plan: p, On: on, Why: out.Lanes.Why[p]})
+		}
+	}
+	return pv
+}
+
+// flowsPost is POST /api/flows, after guardWrite let it through.
+func (s *Server) flowsPost(w http.ResponseWriter, r *http.Request) {
+	fl := s.flowsOf()
+	if fl == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": FlowsUnavailable})
+		return
+	}
+	var b flowBody
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFlowBody)).Decode(&b); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `Nothing was done: the request must be a JSON object such as {"action": "preview", "repo": ..., "plans": [...]}.`})
+		return
+	}
+	switch b.Action = strings.TrimSpace(b.Action); b.Action {
+	case "preview", "start":
+		s.flowCreate(w, r, fl, b)
+	case "stop", "resume":
+		s.flowControl(w, r, fl, b)
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the action " + strconv.Quote(b.Action) + " is not preview, start, stop or resume."})
+	}
+}
+
+// flowCreate answers a preview (a dry run of Create) or a start.
+func (s *Server) flowCreate(w http.ResponseWriter, r *http.Request, fl Flows, b flowBody) {
+	b.Repo = strings.TrimSpace(b.Repo)
+	repos, err := fl.FlowRepos()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": sentence(upFirst("the repositories cannot be read: " + err.Error()))})
+		return
+	}
+	allowed := false
+	for _, rp := range repos {
+		allowed = allowed || rp.Repo == b.Repo
+	}
+	if b.Repo == "" || !allowed {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: choose a repository a flow can start in."})
+		return
+	}
+	var plans []string
+	seen := map[string]bool{}
+	for _, p := range b.Plans {
+		if p = strings.TrimSpace(p); p != "" && !seen[p] {
+			seen[p] = true
+			plans = append(plans, p)
+		}
+	}
+	if len(plans) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: tick at least one plan."})
+		return
+	}
+	dry := b.Action == "preview"
+	if !dry && !b.Confirm {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the page asks first, and a start needs the confirmation of the second click."})
+		return
+	}
+	out, err := fl.CreateFlow(r.Context(), flow.CreateIn{Repo: b.Repo, Plans: plans, Name: strings.TrimSpace(b.Name), Branch: b.Branch, DryRun: dry})
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": sentence(upFirst(err.Error())), "problems": nonNil(out.Problems)})
+		return
+	}
+	if dry {
+		writeJSON(w, http.StatusOK, flowPreview(plans, out))
+		return
+	}
+	if len(out.Problems) > 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "The flow was not started: " + strings.Join(out.Problems, "; ") + ".", "problems": out.Problems})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": out.ID, "status": "Flow " + out.ID + " started: " + countWords(len(plans), "plan", "plans") + " towards " + out.Target + "."})
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// flowControl answers a stop or a resume of one flow.
+func (s *Server) flowControl(w http.ResponseWriter, r *http.Request, fl Flows, b flowBody) {
+	id := strings.TrimSpace(b.Flow)
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the request names no flow."})
+		return
+	}
+	if !b.Confirm {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the page asks first, and the action needs the confirmation of the second click."})
+		return
+	}
+	var status string
+	var err error
+	if b.Action == "stop" {
+		status, err = fl.StopFlow(id)
+	} else {
+		status, err = fl.ResumeFlow(r.Context(), id)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": sentence(upFirst(err.Error()))})
+		return
+	}
+	if strings.TrimSpace(status) == "" {
+		status = "flow " + id + ": " + map[string]string{"stop": "stopping", "resume": "resumed"}[b.Action]
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": sentence(upFirst(status))})
+}

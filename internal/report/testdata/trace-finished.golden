@@ -1,0 +1,16 @@
+   +0:00  run a1-20261123-090000  32s  finished
+   +0:01    batch 1  28s  done
+   +0:02      1.1  12s  done c0ffee1.  waited 1s  peak 3.0G
+   +0:05        session  1m00s  claude-opus-5-5 medium  12 turns, 12.2k tokens, $1.50
+   +0:06          Read  1s  Read something
+   +0:06          check go test  4s  FAILED exit 1, checks/1-go-test.log
+   +0:07          check go test  4s  ok
+   +0:08          Bash  2s  Bash something
+   +0:15      1.2  9s  done c0ffee1.  waited 3s  peak 5.0G
+   +0:18        session  1m00s  claude-opus-5-5 medium  12 turns, 24.4k tokens, $2.50
+   +0:17          check go test  4s  ok
+   +0:19          Edit  1s  Edit something
+   +0:25      integration  3s  ok bbbb
+   +0:26        session  30s  claude-opus-5-5 medium  3 turns, 1.2k tokens, $0.10
+   +0:30    push  feat/a1 bbbb
+   +0:31    pull request  https://github.com/seed/alpha/pull/1 (Copilot requested)

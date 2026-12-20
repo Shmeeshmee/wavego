@@ -1,0 +1,94 @@
+# Flows
+
+A flow runs several stored plans of one repository one after another, unattended: it starts each plan's run,
+lands its pull request and goes on to the plans that were waiting for it. Making a flow is the owner's blessing:
+every land it starts is `--reviewed` ([Landing](LANDING.md)).
+
+```
+wavego flow create <plan>... [--name N] [--branch] [--dry-run] [--json]
+wavego flow status <flow> [--json]      wavego flow list [--all] [--json]
+wavego flow stop <flow>                 wavego flow resume <flow>
+wavego flow answer <flow> <plan> <text>
+```
+
+The same is the tool `wave_flow` ([MCP](MCP.md#tools)) and the "Start a flow" button of the `/flows` page
+([PAGE](PAGE.md)). `wavego sync` brings the main folder up to the remote after a flow merged
+([COMMANDS](COMMANDS.md#flows-and-sync)).
+
+## F1 Making a flow
+
+A flow is an ordered list of stored plans (`wave_plan put`) of a repository. Plans should keep their
+`INTERFACES.md §1` to paths (see F2), or they are taken to touch everything and run one at a time. Creating is
+refused, naming each reason, for: a plan that is not a stored plan (a plan folder in the repository: store it
+with `wave_plan put`); a plan that does not load; two plans with the same prefix; a plan with an unfinished run;
+a repository without a remote or a signed-in `gh`; another flow of the repository not ended; with `--branch`, a
+branch `flow/<name>` that already exists.
+
+The id is `flow-<YYYYMMDD>-<HHMMSS>`; `--name` defaults to the date and time part of it. A flow lives in
+`$WAVEGO_HOME/flows/<project>/<id>/`: `flow.json` (repository, plans in order, target, branch flag, created) and
+`events.jsonl`, one JSON event per line, appended. `--dry-run` checks the same, writes nothing and returns the
+lanes. The supervisor starts detached as the unit `wavego-flow-<id>` (log `supervisor.log` in the flow's folder).
+
+## F2 Lanes: which plans may run side by side
+
+Each plan's footprint is the paths in the table of its `INTERFACES.md §1` (every backticked token of the files
+column that contains `/` or `.`; a glob such as `docs/*.md` counts as the folder before the first `*`; a
+trailing `/` marks a folder), plus the services it may start (the `services` and `integrate-services` headers
+and the `services` column of RUN.tsv; `none` and empty add nothing).
+
+A plan without `INTERFACES.md`, without a §1 table, or with a row whose files column names no path has the
+footprint "everything". Two plans overlap when either is "everything"; when a path of one equals a path of the
+other or is a folder that contains it (whole path segments: `internal/flow` contains `internal/flow/x.go`, not
+`internal/flowx.go`); or when both may start the same service, or either may start `all`.
+
+Plan *i* depends on every earlier plan of the list it overlaps: it starts when each of them has merged (or was
+skipped) and starts from the merged code. For display the plans are put in lanes: a plan with no dependency
+opens a lane, any other joins the lane of its latest dependency, and each shows what it waits for and why
+("shares internal/land/pr.go with v2.13"; "shares the service db"; "INTERFACES §1 not readable").
+
+## F3 The supervisor
+
+Per plan the states are `waiting`, `running`, `landing`, `merged`, `stuck` and `skipped`; the flow is `running`,
+`stopping`, `stopped` or `finished`. Every change is an event and the state is the fold of the events, so
+`flow resume` carries on from them and from the runs' and lands' own states.
+
+1. **Start.** When a waiting plan's dependencies are merged or skipped: `git fetch <remote> <target>` in the main
+   checkout (fetch only; its files and branch never change), then `wavego run store:<name> --all --detach --pr
+   plan --base <target> --from <remote>/<target>`. Any number of plans may run; the machine's queue decides how
+   many sessions.
+2. **Run ended.** `finished` with a pull request: the plan goes `landing`. `finished` without one: `merged`.
+   `stopped`, `interrupted` or `failed`: `stuck` ("the run stopped: <reason>"); the run's own stopped question
+   is how the owner answers, and a resumed run that finishes carries on from here.
+3. **Land.** `wavego land --pr <n> --reviewed --detach` in the main checkout, one at a time per repository, in
+   the order runs finished. `merged`: the plan is `merged`. Any other result (`waiting`, `left`, `failed`,
+   `skipped`, including a `/hold`, a change request, failing CI or a refused merge): `stuck` with the land's
+   reason and to-do, and a flow question (F4).
+4. **Stuck.** Only the plans that depend on a stuck plan wait; the others carry on.
+5. **End.** When no plan is waiting, running, landing or stuck the flow is `finished`. With the flow branch and at
+   least one merged plan, one pull request from `flow/<name>` into the default branch is opened (Copilot is
+   requested), titled `Flow <name>: <n> plans`, one line per plan. The flow never lands it.
+6. **Stop.** `flow stop` makes the flow `stopping`: nothing new starts, runs and lands under way end and are
+   recorded, then `stopped`. `flow resume` takes it up again, refused while its supervisor lives.
+7. **Notifications** (as `notify` says): a plan goes stuck, once per stuck; the flow finished, with merged,
+   skipped and stuck counts and the flow branch's pull request.
+8. **Never**: a force push, administrator rights, a change to the main folder, a merge outside `wavego land`, a
+   second supervisor for one flow.
+
+## F4 Flow questions
+
+A plan stuck after a land is a blocking question of kind `flow`, id `f:<flow>:<plan>`: the plan, the pull
+request, the land's reason and to-do; default "retry". It is listed by `wavego questions`, the page and
+`wave_answer`, and notified when `notify.questions` is on. Answering `skip` (or verdict `overrule`) marks the
+plan `skipped`, leaves its pull request open and lets its dependents start; anything else (`confirm`, `answer`)
+queues the land again. The answer is an event of the flow. A plan stuck because its run stopped has no flow
+question: the run's stopped question stands for it.
+
+## F5 Target and the flow branch
+
+Without `--branch` the target is the repository's default branch (`<remote>/HEAD`, else `main`). With it,
+`flow/<name>` is made from `<remote>/<default>` and pushed at creation (never forced); it is the target of every
+run and land of the flow and the head of the closing pull request.
+
+A run on a given base is `wavego run --base <branch> --from <ref>`: `--base` replaces the plan's `# base:` for
+this run, `--from` is the commit a new feature branch is cut from (default `--base`). Both are refused with
+`--after`, and with a `--from` that does not resolve; both are kept by `resume`.

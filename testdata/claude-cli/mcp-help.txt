@@ -1,0 +1,37 @@
+# Not captured from a real claude: written from the Claude Code 2.x documentation of `claude mcp` for wavego
+# setup (docs/CLAUDE_CLI.md, "MCP servers"). Only the three commands wavego runs are shown.
+
+$ claude mcp --help
+Usage: claude mcp [options] [command]
+
+Configure and manage MCP servers
+
+Commands:
+  add [options] <name> <commandOrUrl> [args...]   Add an MCP server to Claude Code
+  get <name>                                      Get details about an MCP server
+  remove [options] <name>                         Remove an MCP server
+
+$ claude mcp add --help
+Usage: claude mcp add [options] <name> <commandOrUrl> [args...]
+
+Add an MCP server to Claude Code. Put -- before the command of a stdio server so its own flags are not read as
+options of claude:
+  claude mcp add --scope user my-server -- /path/to/server arg1
+
+Options:
+  -s, --scope <scope>   Configuration scope (local, user, or project) (default: "local")
+
+$ claude mcp get --help
+Usage: claude mcp get [options] <name>
+
+Get details about an MCP server. Exits 0 and prints the server, its command among them, when it exists;
+exits non-zero when no server has that name.
+
+$ claude mcp remove --help
+Usage: claude mcp remove [options] <name>
+
+Remove an MCP server
+
+Options:
+  -s, --scope <scope>   Configuration scope (local, user, or project); without it the server is removed from
+                        the scope it is found in

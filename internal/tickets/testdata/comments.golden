@@ -1,0 +1,82 @@
+==== question
+wavego: this issue needs answers before it can be planned.
+
+- Which name should the flag have?
+- Should it be on by default?
+
+Answer in a comment here; the next poll plans the issue again with the whole thread.
+
+wavego run: none yet
+==== running
+wavego: the plan is ready and its run has started.
+
+Add the --fast flag to wavego run.
+
+Packages:
+- 1.1 The flag
+- 1.2 The docs
+
+Files:
+- internal/cli/run.go
+
+The pull request is linked here when the run ends. Remove the label wavego to stop it being followed.
+
+wavego run: i7-20261201-090000
+==== running after
+wavego: the plan is ready and its run has started.
+
+Add the --fast flag to wavego run.
+
+The run waits for run i5-20261201-080000 to finish first, because both change the same files.
+
+The pull request is linked here when the run ends. Remove the label wavego to stop it being followed.
+
+wavego run: i7-20261201-090000
+==== review
+wavego: the run finished and opened pull request #12; it cost $3.46.
+
+To try or to look at:
+- Run `wavego run --fast` in a repository.
+- The new flag in `wavego run --help`.
+
+Review the pull request and merge it, or add the label wavego:merge to let wavego land it.
+
+wavego run: i7-20261201-090000
+==== blocked plan
+wavego: planning this issue failed, so no run was started.
+
+The planning failed: the plan has 9 packages, more than 6.
+
+Edit the issue if it needs it, then comment /retry on a line of its own to plan it again with the whole thread, or remove the label wavego and add it again to plan it afresh.
+
+wavego run: none yet
+==== blocked run
+wavego: the run stopped without a pull request.
+
+Cause: The tests need a database. Next step: start it and resume the run.
+
+Nothing is retried on its own: resume the run or start it again, comment /retry on a line of its own to plan the issue again with the whole thread, or remove the label wavego to drop the ticket.
+
+wavego run: i7-20261201-090000
+==== merging
+wavego: pull request #12 passed the merge guard, and a land with your say-so has started.
+
+The issue closes when the pull request merges.
+
+wavego run: land-20261201-100000
+==== land failed
+wavego: the land of pull request #12 ended without a merge: a review asked for changes
+
+The pull request is back in review. Remove the label wavego:merge and add it again to land it once more, or merge it yourself.
+
+wavego run: land-20261201-100000
+==== merged
+wavego: pull request #12 is merged, and this issue closes with it. Nothing more is needed here.
+
+wavego run: land-20261201-100000
+==== guard
+wavego: pull request #12 needs a person before it is merged. The pull request changes 900 lines, more than the 400 a merge without a person may have.
+
+Review and merge it yourself; wavego will not land it.
+
+wavego run: i7-20261201-090000

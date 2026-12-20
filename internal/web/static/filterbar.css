@@ -1,0 +1,41 @@
+/* wavego Overview: the filter bar (v2.2 SPEC §2), built from the tokens of style.css. #ov-bar is a .toolbar;
+   filterbar.js adds .ov-live when it runs. Without it the bar is a plain block: the panels sit in the flow,
+   the plain field comes first, and nothing sticks. */
+.trail { margin: 0 0 var(--space-1); color: var(--muted); font-size: var(--text-sm); }
+.ov-bar { margin-bottom: var(--space-4); }
+.ov-bar:not(.ov-live) { position: static; }
+.ov-bar:not(.ov-live) .popover { position: static; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.ov-bar:not(.ov-live) .ov-pop, .ov-plain { flex: 1 1 100%; }
+.ov-plain { order: -1; }
+
+.ov-chips { position: relative; flex: 1 1 24em; display: flex; align-items: center; gap: var(--space-2); }
+.ov-chips-label, .ov-steps label { color: var(--muted); font-size: var(--text-sm); }
+.ov-chips .chipfield { flex: 1 1 auto; }
+.chipfield .chip { gap: var(--space-1); }
+.chipfield .chip-neg button { text-decoration: line-through; text-decoration-thickness: 1px; }
+.chipfield .chip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.ov-suggest { top: 100%; left: 0; max-height: 20em; overflow-y: auto; list-style: none; padding: var(--space-1); }
+.ov-suggest li { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.ov-suggest li:hover, .ov-suggest li[aria-selected="true"] { background: var(--surface-2); }
+.ov-suggest .ov-sug-key { color: var(--muted); font-size: var(--text-sm); }
+
+.ov-pop { position: relative; display: inline-flex; align-items: center; }
+.ov-pop > .popover { top: 100%; left: 0; }
+.ov-pop-end > .popover { left: auto; right: 0; }
+.ov-custom form, .ov-save { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0; }
+.ov-custom label, .ov-save label { color: var(--muted); font-size: var(--text-sm); }
+.ov-steps { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ov-steps select.field { margin: 0; padding: var(--space-1) var(--space-2); }
+
+.ov-views { min-width: 20em; }
+.ov-views-head { display: block; margin-bottom: var(--space-1); }
+.ov-views-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+.ov-view { display: flex; align-items: center; gap: var(--space-2); min-height: calc(var(--row) - var(--space-3)); }
+.ov-view > a, .ov-view > strong { flex: 1 1 auto; overflow-wrap: anywhere; }
+.ov-live .ov-views-list { border-bottom: 1px solid var(--line); padding-bottom: var(--space-2); }
+.ov-help { max-width: 32em; line-height: 1.5; }
+
+/* While the script runs (.js on <html>) the panels are popovers only: before filterbar.js wires the bar, or
+   when a refresh put back the server's html for it, they stay shut, so the syntax help is never inline. */
+.js .ov-bar:not(.ov-live) .popover { display: none; }

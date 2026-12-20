@@ -1,0 +1,47 @@
+# wavego: integration of batch 2
+
+These paths are the ones that count; where the prompt below names other report paths (such as `.claude/runs/...`), use these instead.
+
+- Run checkout, the folder to work in (on the feature branch): `/home/user/src/example-app-px-run`
+- Run folder: `/home/user/.local/share/wavego/projects/example-app/runs/r1`
+- Package reports folder: `/home/user/.local/share/wavego/projects/example-app/runs/r1/packages`
+- Report of 2.1: `/home/user/.local/share/wavego/projects/example-app/runs/r1/packages/2.1/report.md`
+- Report of 2.2: `(no report)`
+- Write the batch report to: `/home/user/.local/share/wavego/projects/example-app/runs/r1/batches/2/report.md` (it must contain `STATUS: done` on its own line when the batch is integrated; your final message is the whole report)
+
+## Digests of the reports
+
+Each package's `STATUS`, `COMMIT`, `integration:` and `wiring:` lines and its questions for a person. Work from these where the prompt below says to read the reports; open a full report only when its digest is not enough.
+
+### 2.1 (`/home/user/.local/share/wavego/projects/example-app/runs/r1/packages/2.1/report.md`)
+
+````
+STATUS: done
+COMMIT: abc1234
+````
+
+### 2.2 (`(no report)`)
+
+````
+(empty: the report has none of these lines)
+````
+
+## The plan's shared sections
+
+The plan's rules for every package, its check sets and the owners of its files, in full, so that no plan file needs opening to begin.
+
+## Rules for every package
+
+RULES-BODY
+
+## Check sets
+
+CHECKS-BODY
+
+## §1 Layout
+
+LAYOUT-BODY
+
+---
+
+Integrate 2.1 2.2 of batch 2 (px); reports in /home/user/.local/share/wavego/projects/example-app/runs/r1/packages, run /home/user/.local/share/wavego/projects/example-app/runs/r1, write /home/user/.local/share/wavego/projects/example-app/runs/r1/batches/2/report.md.

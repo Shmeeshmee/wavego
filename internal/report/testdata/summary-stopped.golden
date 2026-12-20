@@ -1,0 +1,46 @@
+# Run summary: s1-20261203-090000
+
+- Status: **stopped (1.2 failed)**
+- Project: alpha (/seed/alpha)
+- Plan: docs/s1, feature branch feat/s1
+- Started: 2026-12-03 09:00:00Z, ended 2026-12-03 09:00:19Z, took 19s
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 2
+- Pull request: none
+
+## Packages
+
+| Batch | Package | Result | Duration | Cost | Failed at |
+|---|---|---|---|---|---|
+| 1 | 1.1 | done | 15s | $2.00 | - |
+| 1 | 1.2 | failed | 14s | $1.00 | verify: go vet failed |
+| 1 | integration | not started | - | $0.00 | - |
+| 2 | 2.1 | pending | - | $0.00 | - |
+| 2 | integration | not started | - | $0.00 | - |
+
+## Totals
+
+- $3.00; tokens in 6.0k, out 1.4k, cache read 60.0k, cache write 6.0k
+- Per model: claude-haiku-4-5 $0.50, claude-opus-5-5 $2.50
+
+## Warnings
+
+- the effort of 1.2 was not passed
+
+## Questions for a person
+
+None.
+
+## Left to do
+
+- 1.2 failed at verify: go vet failed: read `wavego logs s1-20261203-090000 1.2` and packages/1.2/report.md, then fix it
+- not done yet: 2.1
+- continue the run with `wavego resume s1-20261203-090000`
+
+Reports: 1.1, 1.2

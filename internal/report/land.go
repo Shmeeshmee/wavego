@@ -1,0 +1,223 @@
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/landrule"
+)
+
+// LandRow is one pull request of a land run (SPEC §5): what was read, what was done and what came of it.
+type LandRow struct {
+	Pkg      core.PackageID `json:"pkg"`
+	Number   int            `json:"number"`
+	Answer   string         `json:"answer"`  // land.read's answer, "-" before it was read
+	Action   string         `json:"action"`  // land.read's action
+	Result   string         `json:"result"`  // the package's status: merged | waiting | skipped | left | failed | ...
+	Reason   string         `json:"reason"`  // the verdict's reason, else land.read's
+	CI       string         `json:"ci"`      // the last land.ci state
+	Replies  int            `json:"replies"` // replies posted
+	Sessions int            `json:"sessions"`
+	Usage    core.Usage     `json:"usage"`
+	Address  string         `json:"address"`         // the pull request's address, or "#<number>" when it is not known
+	Stage    string         `json:"stage,omitempty"` // where it stopped: a waiting one's stage (review | ci_blocked | protected)
+	Todo     string         `json:"todo,omitempty"`  // a waiting one: what the owner does next (WaitingText)
+}
+
+// IsLand tells whether the view is of a land run.
+func (v *View) IsLand() bool {
+	return v.State.Kind == core.RunKindLand || core.RunKind(v.State.Prefix) == core.RunKindLand
+}
+
+// pullPath is the part of a pull request's address before its number.
+const pullPath = "/pull/"
+
+// PRBase returns the address of the pull requests of repo without their number ("https://host/o/r/pull/"),
+// taken from the pull request of any run of repo in runs; "" when none has one.
+func PRBase(runs []core.RunSummary, repo string) string {
+	for _, r := range runs {
+		if r.Repo != repo || r.Outcome.PRURL == "" {
+			continue
+		}
+		if i := strings.LastIndex(r.Outcome.PRURL, pullPath); i > 0 {
+			return r.Outcome.PRURL[:i+len(pullPath)]
+		}
+	}
+	return ""
+}
+
+// SetPRBase sets PRBase from the run history (PRBase of runs), unless the view has one.
+func (v *View) SetPRBase(runs []core.RunSummary) {
+	if v.PRBase == "" && v.IsLand() {
+		v.PRBase = PRBase(runs, v.State.Repo)
+	}
+}
+
+// Address is the address of pull request n: the one its land.read gave, else PRBase with n, else "#n".
+func (v *View) Address(n int) string {
+	if u := v.PRURLs[n]; u != "" {
+		return u
+	}
+	if v.PRBase != "" {
+		return v.PRBase + strconv.Itoa(n)
+	}
+	return "#" + strconv.Itoa(n)
+}
+
+// LandRows returns one row per pull request of a land run, in the run's order.
+func (v *View) LandRows() []LandRow {
+	var out []LandRow
+	for _, b := range v.State.Batches {
+		for _, p := range b.Packages {
+			n := core.LandNumber(p.ID)
+			r := LandRow{Pkg: p.ID, Number: n, Result: p.Status, Reason: p.Reason, Sessions: v.Sessions[p.ID],
+				Usage: p.Session.Usage, Answer: "-", Action: "-", Stage: p.Stage}
+			if l := p.Land; l != nil {
+				if l.Number > 0 {
+					n, r.Number = l.Number, l.Number
+				}
+				r.Answer, r.Action, r.CI, r.Replies = dash(l.Answer), dash(l.Action), l.CI, l.Replies
+				if r.Reason == "" {
+					r.Reason = l.Reason
+				}
+			}
+			if n > 0 {
+				r.Address = v.Address(n)
+			}
+			if r.Result == core.PkgWaiting {
+				r.Todo = WaitingText(r.Stage, r.Reason)
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// AnswerText is how a land.read answer reads in a table: the comment words with their slash, and
+// "reviewed (say-so)" for the owner's say-so (landrule.AnswerText).
+func AnswerText(a string) string { return landrule.AnswerText(a) }
+
+// ActionText is how a land.read action reads in a table.
+func ActionText(a string) string {
+	switch a {
+	case "fix_merge":
+		return "fix, merge"
+	case "fix_wait":
+		return "fix, wait"
+	}
+	return a
+}
+
+// resultText is how a land table shows a pull request's result and reason: one waiting on the owner reads
+// "waiting on you" with what to do (WaitingText); any other as it is.
+func (r LandRow) resultText() (result, reason string) {
+	if r.Result == core.PkgWaiting {
+		return waitingResult, r.Todo
+	}
+	return r.Result, r.Reason
+}
+
+// writeLandStatus prints the table of a land run's pull requests, for WriteStatus, then the action of each
+// pull request waiting on the owner.
+func (v *View) writeLandStatus(w io.Writer) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "PR\tANSWER\tACTION\tRESULT\tREASON\tSESSIONS\tCOST\tADDRESS")
+	for _, r := range v.LandRows() {
+		result := r.Result
+		if result == core.PkgWaiting {
+			result = waitingResult
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Pkg, AnswerText(r.Answer), ActionText(r.Action), result,
+			dash(r.Reason), r.Sessions, UsageCost(r.Usage), dash(r.Address))
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	// The actions would make the table too wide for a terminal: they follow it, one line each.
+	if waiting := v.WaitingOnYou(); len(waiting) > 0 {
+		fmt.Fprintln(w, "\nwaiting on you:")
+		for _, l := range waiting {
+			fmt.Fprintln(w, "  "+l)
+		}
+	}
+	return nil
+}
+
+// writeLandMarkdown writes the pull request table of a land run's report, in place of the package table.
+func (v *View) writeLandMarkdown(b *strings.Builder) {
+	b.WriteString("\n## Pull requests\n\n")
+	b.WriteString("| Pull request | Answer | Action | Result | Reason | Sessions | Cost | Address |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|\n")
+	for _, r := range v.LandRows() {
+		result, reason := r.resultText()
+		cells := []string{string(r.Pkg), AnswerText(r.Answer), ActionText(r.Action), result, reason,
+			strconv.Itoa(r.Sessions), UsageCost(r.Usage), r.Address}
+		for i := range cells {
+			cells[i] = cell(cells[i])
+		}
+		b.WriteString("| " + strings.Join(cells, " | ") + " |\n")
+	}
+}
+
+// landLeftToDo lists what is left after a land: first the pull requests waiting on the owner, one action
+// each (WaitingOnYou), then the ones left or that failed.
+func (v *View) landLeftToDo() []string {
+	out := v.WaitingOnYou()
+	for _, r := range v.LandRows() {
+		why := ""
+		if r.Reason != "" {
+			why = " (" + r.Reason + ")"
+		}
+		switch r.Result {
+		case core.PkgLeft, core.PkgFailed, core.PkgInterrupted:
+			out = append(out, fmt.Sprintf("%s %s%s: read `wavego logs %s %s`, then look at %s", r.Pkg, r.Result, why, v.ID, r.Pkg, r.Address))
+		}
+	}
+	switch v.State.Status {
+	case core.RunRunning, core.RunDraining, "":
+		out = append(out, fmt.Sprintf("the land is still going; follow it with `wavego status %s --watch`", v.ID))
+	case core.RunStopped, core.RunInterrupted:
+		out = append(out, "the land stopped; run `wavego land` again for what is left")
+	}
+	if len(out) == 0 {
+		out = append(out, "nothing")
+	}
+	return out
+}
+
+// landURL is the address a land.read carries (core.LandReadData.URL).
+type landURL struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+}
+
+// noteLandEvent records what a view keeps of a land event: the pull request's address when land.read has one.
+func (v *View) noteLandEvent(e core.Event) {
+	if e.Type != core.EvLandRead {
+		return
+	}
+	var d landURL
+	if json.Unmarshal(e.Data, &d) != nil || d.URL == "" {
+		return
+	}
+	n := d.Number
+	if n == 0 {
+		n = core.LandNumber(e.Pkg)
+	}
+	if n > 0 {
+		v.PRURLs[n] = d.URL
+	}
+}
+
+// prCount is "1 pull request" or "n pull requests".
+func prCount(n int) string {
+	if n == 1 {
+		return "1 pull request"
+	}
+	return fmt.Sprintf("%d pull requests", n)
+}

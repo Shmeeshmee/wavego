@@ -1,0 +1,57 @@
+{{define "title"}}Settings{{end}}
+
+{{define "head"}}<link rel="stylesheet" href="/static/pages.css">{{end}}
+
+{{define "content"}}
+<section id="settings-head">
+<h1>Settings</h1>
+<p>These values come from the config file{{if .Path}} <code>{{.Path}}</code>{{end}}. A change is written to that file at once and applies to the next session that starts, with no restart. Settings in the last group are shown here and changed elsewhere, as each one says.</p>
+<p id="settings-version">This page is served by <code>{{.Version}}</code>.</p>
+</section>
+{{range .Groups}}
+<section id="{{.ID}}" class="panel">
+<h2>{{.Name}}</h2>
+{{if .Editable}}
+<form class="settings-form" data-group="{{.Name}}">
+<table class="table data-table settings">
+<thead><tr><th>Setting</th><th>Meaning</th><th>Value</th><th>Takes</th><th>Default</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr data-key="{{.Key}}">
+<td><label for="set-{{.Key}}"><code>{{.Key}}</code></label></td>
+<td>{{.Meaning}}</td>
+<td class="field">
+{{if eq .Input "select"}}{{$v := .Value}}{{$k := .Kind}}<select id="set-{{.Key}}" name="{{.Key}}" data-value="{{.Value}}">
+{{range .Options}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{if eq $k "bool"}}{{if eq . "true"}}yes{{else}}no{{end}}{{else}}{{.}}{{end}}</option>
+{{end}}</select>
+{{else if eq .Input "number"}}<input id="set-{{.Key}}" name="{{.Key}}" type="number" inputmode="numeric" step="1" min="{{.Min}}" max="{{.Max}}" value="{{.Value}}" data-value="{{.Value}}">
+{{else}}<input id="set-{{.Key}}" name="{{.Key}}" type="text" spellcheck="false" size="10" value="{{.Value}}" data-value="{{.Value}}">
+{{end}}<p class="settings-error log-error" hidden></p>
+</td>
+<td>{{.Bounds}}</td>
+<td>{{.ShownDefault}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+<p><button class="btn" type="submit">Save changes</button> <span class="settings-status" role="status"></span></p>
+</form>
+{{else}}
+<table class="table data-table settings">
+<thead><tr><th>Setting</th><th>Meaning</th><th>Value</th><th>Default</th><th>How to change it</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr data-key="{{.Key}}">
+<td><code>{{.Key}}</code></td>
+<td>{{.Meaning}}</td>
+<td>{{.Shown}}</td>
+<td>{{.ShownDefault}}</td>
+<td class="settings-how">{{.How}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{end}}
+</section>
+{{else}}
+<section id="settings-none"><p class="empty">There are no settings to show.</p></section>
+{{end}}
+{{end}}
+
+{{define "scripts"}}<script src="/static/settings.js"></script>{{end}}

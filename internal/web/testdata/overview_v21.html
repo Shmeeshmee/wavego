@@ -1,0 +1,131 @@
+{{define "ovpager"}}{{if gt .Pages 1}}<p class="pager">{{if .Prev}}<a class="btn btn-quiet" href="{{.Prev}}">previous page</a>{{end}}
+<span>page {{.Page}} of {{.Pages}}, {{int .Total}} rows</span>
+{{if .Next}}<a class="btn btn-quiet" href="{{.Next}}">next page</a>{{end}}</p>{{end}}{{end}}
+
+{{define "ovcard"}}<div class="card" id="card-{{.ID}}">
+<div class="card-label">{{.Label}}</div>
+<div class="card-value">{{.Value}}</div>
+{{if .Delta}}<div class="card-delta {{.Trend}}">{{.Delta}}</div>{{end}}
+{{if .Note}}<div class="meta">{{.Note}}</div>{{end}}
+</div>
+{{end}}
+
+{{define "ovchart"}}<div class="ov-chart" id="chart-{{.ID}}">
+{{if .Sub}}{{if .Deep}}<h4>{{.Title}}</h4>{{else}}<h3>{{.Title}}</h3>{{end}}{{end}}
+{{if .Empty}}<p class="empty">{{.Empty}}</p>{{if .Note}}<p class="meta ov-note">{{.Note}}</p>{{end}}
+{{else}}
+{{if or .Tops .Modes}}<p class="tabs">{{if .Tops}}top {{range $i, $t := .Tops}}{{if $i}} / {{end}}{{if $t.Here}}<strong>{{$t.Label}}</strong>{{else}}<a href="{{$t.Link}}">{{$t.Label}}</a>{{end}}{{end}}{{end}}
+{{range .Modes}} · {{if .Here}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Link}}">{{.Label}}</a>{{end}}{{end}}</p>{{end}}
+<div class="chart"><canvas data-ov-chart="{{.ID}}" role="img" aria-label="{{.Title}}"></canvas></div>
+<details id="table-{{.ID}}"{{if .Table.Open}} open{{end}}>
+<summary>table</summary>
+<table class="table">
+<thead><tr>{{range .Table.Head}}<th{{if .Num}} class="num"{{end}}>{{if .Color}}<span class="dot {{dotClass .Color}}"></span> {{end}}{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Table.Rows}}<tr>{{range .}}<td{{if .Num}} class="num"{{end}}>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</td>{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{template "ovpager" .Table.Pager}}
+</details>
+{{if .Note}}<p class="meta ov-note">{{.Note}}</p>{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "head"}}<link rel="stylesheet" href="/static/overview.css">{{end}}
+
+{{define "content"}}
+<section id="ov-bar">
+<h1>Overview</h1>
+<p class="trail">{{range $i, $t := .Trail}}{{if $i}} › {{end}}{{if $t.Here}}<strong>{{$t.Label}}</strong>{{else}}<a href="{{$t.Link}}">{{$t.Label}}</a>{{end}}{{end}}</p>
+<form class="ov-filter" method="get" action="/overview">
+<label for="ov-q">Filter</label>
+<input class="field" id="ov-q" type="search" name="q" value="{{.Q}}" autocomplete="off" spellcheck="false" aria-describedby="ov-filter-help">
+{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<button class="btn" type="submit">Apply</button>
+<button class="btn btn-quiet" type="button" id="ov-panel-toggle" aria-controls="ov-panel" hidden>Filter panel</button>
+</form>
+<form class="ov-save" id="ov-save" action="/api/views" method="post">
+<label for="ov-view-name">Save this view as</label>
+<input class="field" id="ov-view-name" type="text" name="name" maxlength="40" required autocomplete="off" placeholder="a name, up to 40 characters">
+{{range .Save}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<button class="btn btn-quiet" type="submit">Save this view</button>
+<span class="meta ov-views-status" role="status"></span>
+</form>
+<p class="meta" id="ov-filter-help">Terms such as <code>project:example-app model:opus -status:stopped</code>; a word without a key looks in the run, the plan folder and the plan title.</p>
+{{if .Problems}}<ul class="problems">{{range .Problems}}<li class="log-error"><code>{{.Term}}</code>: {{.Message}}</li>{{end}}</ul>{{end}}
+{{if .Chips}}<p class="chips">{{range .Chips}}<a class="chip" href="{{.Link}}" title="remove this term">{{.Label}} ×</a> {{end}}</p>{{end}}
+<p class="tabs ranges">Range: {{range $i, $p := .Presets}}{{if $i}} · {{end}}{{if $p.Here}}<strong>{{$p.Label}}</strong>{{else}}<a href="{{$p.Link}}">{{$p.Label}}</a>{{end}}{{end}}</p>
+<form class="ov-dates" method="get" action="/overview">
+<label for="ov-from">From</label><input class="field" id="ov-from" type="date" name="from" value="{{.FromDate}}">
+<label for="ov-to">to</label><input class="field" id="ov-to" type="date" name="to" value="{{.ToDate}}">
+{{range .BoxKeep}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<button class="btn btn-quiet" type="submit">Show these days</button>
+</form>
+<p class="tabs buckets">Steps of the time charts: {{range $i, $b := .Buckets}}{{if $i}} · {{end}}{{if $b.Here}}<strong>{{$b.Label}}</strong>{{else}}<a href="{{$b.Link}}">{{$b.Label}}</a>{{end}}{{end}}
+(now in {{.Bucket}}s)</p>
+<p class="tabs ov-views" id="ov-views">Saved views: {{if .ViewsNote}}<span class="why">{{.ViewsNote}}</span>{{else}}{{range $i, $v := .Views}}{{if $i}} · {{end}}<span class="ov-view">{{if $v.Here}}<strong aria-current="page">{{$v.Name}}</strong>{{else}}<a href="{{$v.Link}}">{{$v.Name}}</a>{{end}} <button class="btn-quiet ov-view-remove" type="button" data-name="{{$v.Name}}" title="remove this saved view" aria-label="remove the saved view {{$v.Name}}">×</button></span>{{else}}<span class="empty">none yet; name what this page shows with "Save this view".</span>{{end}}{{end}}</p>
+</section>
+
+<section id="ov-body">
+<details id="ov-panel" class="panel" open>
+<summary>Filter panel</summary>
+{{range .Panel}}<div class="pickers" data-key="{{.Key}}">
+<h3>{{.Title}}</h3>
+{{range .Picks}}<a class="pick" href="{{.Link}}" data-value="{{.Value}}"><input type="checkbox" tabindex="-1" aria-hidden="true"{{if .Checked}} checked{{end}}> {{if .Color}}<span class="dot {{dotClass .Color}}"></span> {{end}}{{.Value}}{{if .Excluded}} <span class="meta">(left out)</span>{{end}}</a>
+{{else}}<p class="empty">None in this range.</p>
+{{end}}</div>
+{{end}}
+</details>
+
+<div class="ov-main">
+{{if .Empty}}<p class="empty" id="ov-empty">{{.Empty}}</p>{{end}}
+<div class="grid cards">
+{{range .Cards}}{{template "ovcard" .}}{{end}}</div>
+
+<div class="grid charts">
+{{range .Panels}}<div class="panel chart-panel" id="panel-{{.ID}}">
+<h2>{{.Title}}</h2>
+{{range .Charts}}{{template "ovchart" .}}{{end}}
+</div>
+{{end}}</div>
+
+<section id="ov-insights">
+<h2>Insights</h2>
+{{with .Insights}}{{if .Empty}}<p class="empty" id="ov-insights-empty">{{.Empty}}</p>
+{{else}}<div class="grid cards">
+{{range .Cards}}{{template "ovcard" .}}{{end}}</div>
+<div class="grid charts">
+{{range .Panels}}<div class="panel ins-panel" id="panel-{{.ID}}">
+<h3>{{.Title}}</h3>
+{{range .Charts}}{{template "ovchart" .}}{{end}}</div>
+{{end}}</div>
+{{end}}{{end}}</section>
+
+<div class="panel" id="ov-runs">
+<h2>Runs</h2>
+{{if .Runs.Empty}}<p class="empty">{{.Runs.Empty}}</p>
+{{else}}
+<table class="table runs">
+<thead><tr>{{range .Runs.Head}}<th>{{if .Link}}<a href="{{.Link}}"{{if .Here}} class="here"{{end}}>{{.Label}}</a>{{else}}{{.Label}}{{end}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Runs.Rows}}<tr>
+<td><a href="{{.Link}}">{{.ID}}</a></td>
+<td><a href="{{.ProjectLink}}"><span class="dot {{dotClass .Color}}"></span> {{.Project}}</a></td>
+<td>{{.Plan}}</td>
+<td><span class="badge {{.Badge}}">{{.Status}}</span></td>
+<td>{{.Started}}</td>
+<td class="num">{{.Duration}}</td>
+<td class="num">{{.Packages}}</td>
+<td class="num">{{.Cost}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{template "ovpager" .Runs.Pager}}
+{{end}}
+</div>
+</div>
+<script src="/static/overview.js" defer></script>
+<script src="/static/views.js" defer></script>
+</section>
+{{end}}

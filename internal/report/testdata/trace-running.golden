@@ -1,0 +1,6 @@
+   +0:00  run b2-20261202-090000  running 1h00m
+   +0:01    batch 1  running 59m59s
+   +0:02      3.1  running 59m58s  waited 0s
+   +0:04        session  running 59m56s  claude-opus-5-5 medium
+   +0:05          Bash  running 59m55s  go test ./...
+   +0:06      3.2  running 59m54s  queued

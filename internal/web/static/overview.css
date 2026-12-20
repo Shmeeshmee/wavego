@@ -1,0 +1,78 @@
+/* wavego Overview: the page's own styles. The bar, the side panel and the chart grid are in style.css. */
+
+/* a dot takes its colour from its class: p0 to p11 are the project colours, po any other */
+.dot.p0 { --c: var(--p0); }
+.dot.p1 { --c: var(--p1); }
+.dot.p2 { --c: var(--p2); }
+.dot.p3 { --c: var(--p3); }
+.dot.p4 { --c: var(--p4); }
+.dot.p5 { --c: var(--p5); }
+.dot.p6 { --c: var(--p6); }
+.dot.p7 { --c: var(--p7); }
+.dot.p8 { --c: var(--p8); }
+.dot.p9 { --c: var(--p9); }
+.dot.p10 { --c: var(--p10); }
+.dot.p11 { --c: var(--p11); }
+.dot.po { --c: #8a8f98; }
+
+/* the Insights: a heading under the existing charts, then their cards and charts in the same grid */
+#ov-insights { margin-top: 2em; }
+#ov-insights > h2 { margin: 0 0 .6em; }
+.ins-panel { margin: 0; min-width: 0; }
+.ins-panel h3 { margin-top: 0; }
+.ins-panel h4 { margin: .8em 0 .2em; font-size: var(--fs-s); color: var(--muted); }
+.ov-note { margin: .3em 0 0; }
+/* saved views (v2.0) */
+.ov-save { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; margin: .4em 0; }
+.ov-view-remove { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 .2em; }
+
+/* ---- cards and charts (v2.2), built from the tokens of style.css ---- */
+
+/* the cards: at least 220 px each, five to a row at most on a wide screen, wrapping */
+.ov-cards { grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 4 * var(--space-3)) / 5)), 1fr)); }
+.ov-cards .card { display: flex; flex-direction: column; gap: var(--space-1); }
+.ov-cards .card-label { color: var(--muted); font-size: var(--text-sm); }
+.ov-cards .card-value { font-size: var(--text-xl); line-height: 1.15; }
+.ov-cards .card-pill { align-self: flex-start; }
+/* the pill is coloured by what the change means: red when worse, green when better, grey with no direction */
+.ov-cards .card-pill.bad { color: var(--failed); background: var(--failed-bg); }
+.ov-cards .card-pill.good { color: var(--done); background: var(--done-bg); }
+.ov-cards .card-pill.flat { color: var(--muted); background: var(--muted-bg); }
+/* nothing to compare against: grey, without an arrow, "new in this range" */
+.ov-cards .card-pill.new { color: var(--muted); background: var(--muted-bg); }
+/* text for a screen reader only: the details the title shows on hover */
+.ov-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* a chart card: a column from the top. Its head comes first in a row (the title, then Chart | Table, Top
+   5 | 10 | 25 and the rank at the right), then the chart or its table in a room 360 px tall. A card with one
+   chart has that chart's head, with the card's title in it; a card with two has its title as its own head and
+   gives each chart its own. A card the grid makes taller than its content keeps all of it at the top. */
+.ov-charts .chart-card { margin: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: var(--space-2); }
+.ov-chart { flex: 0 0 auto; min-width: 0; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-3) 0 0; }
+.chart-card > .chart-head:first-child, .chart-card > .ov-chart:first-child > .chart-head:first-child { margin-top: 0; }
+.chart-head:empty { display: none; }
+.ov-charts .card-head h2, .ov-charts .card-head h3 { flex: 1 1 auto; margin: 0; font-size: var(--text-lg); }
+.chart-head h3, .chart-head h4 { margin: 0; font-size: var(--text); }
+.chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto; }
+.ov-seg-label { color: var(--muted); font-size: var(--text-sm); }
+.ov-view[hidden] { display: none; }
+.ov-main .chart { height: 360px; margin: var(--space-2) 0 0; }
+/* an empty chart keeps the card's size and says why, centred */
+.ov-main .chart-empty { display: flex; align-items: center; justify-content: center; text-align: center; }
+.ov-main .chart-empty .empty { margin: 0; padding: var(--space-4); }
+/* a chart the script could not draw, or found empty, says so in its room instead */
+.ov-main .chart .ov-chart-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: var(--space-4); text-align: center; }
+
+/* the table of a chart: under the chart without the script; with it, the Table view fills the chart's room
+   and scrolls inside it past 12 rows (the head and 12 rows of --row) */
+.ov-table { margin-top: var(--space-2); }
+.ov-table-wrap { max-height: calc(var(--row) * 13); overflow: auto; }
+.ov-chart.ov-js .ov-table > summary { display: none; }
+.ov-chart.ov-js.ov-as-table .chart { display: none; }
+.ov-chart.ov-js.ov-as-table .ov-table-wrap { min-height: 360px; }
+.ov-chart.ov-js:not(.ov-as-table) .ov-table { display: none; }
+
+/* the runs table: the shared table style, the full width */
+.ov-runs-wrap { overflow-x: auto; }
+#ov-runs .data-table { width: 100%; }

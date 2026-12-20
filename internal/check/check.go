@@ -1,0 +1,340 @@
+// Package check runs a command quietly: one line when it passes, the tail and the log path when it fails.
+package check
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/config"
+	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/mem"
+	"github.com/Shmeeshmee/wavego/internal/session"
+)
+
+// DefaultTail is the number of log lines shown when a check fails and Options.Tail is not set.
+const DefaultTail = 40
+
+// EventsFile is the file under <PkgDir>/checks that collects check.finished lines inside a session.
+const EventsFile = "events.jsonl"
+
+// Exit statuses Run returns when the command could not be started.
+const (
+	ExitNotFound  = 127 // the command does not exist
+	ExitNoExecute = 126 // the command exists but cannot be run
+)
+
+// Options say what to run and where its log and event go.
+type Options struct {
+	Name   string           // shown in the status line; default: the command line
+	Tail   int              // lines of the log shown on failure; 0: DefaultTail, negative: none
+	Argv   []string         // the command and its arguments
+	PkgDir string           // the package folder: the log goes to <PkgDir>/checks; empty: a temporary folder
+	Emit   func(core.Event) // set inside a run: receives check.finished instead of <PkgDir>/checks/events.jsonl
+
+	// The machine's share (SPEC v1.6 §3).
+	Slots   int    // at most this many checks at once on the machine; 0: no slot
+	SlotDir string // the folder of the slot lock files
+	Nice    int    // niceness of the command; 0: unchanged
+	Procs   int    // GOMAXPROCS and GOFLAGS -p for the command when the environment sets neither; 0: unchanged
+
+	// Run gives run.path, the folders put in front of the command's PATH as for a session (v1.7).
+	Run config.Run
+
+	// Mem is the memory cap of the command in bytes, in its own systemd user scope; 0: no cap (v2.7).
+	Mem int64
+}
+
+// Run runs o.Argv with its output captured to a log, prints one line when it passes and the status line, the
+// last o.Tail lines and the log path when it fails, records a check.finished event, and returns the command's
+// exit status.
+func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
+	if len(o.Argv) == 0 {
+		fmt.Fprintln(stdout, "FAIL wavego check: no command given; usage: wavego check -- <command>...")
+		return core.ExitUsage
+	}
+	name := o.Name
+	if name == "" {
+		name = strings.Join(o.Argv, " ")
+	}
+	tail := o.Tail
+	if tail == 0 {
+		tail = DefaultTail
+	}
+
+	logFile, err := openLog(o.PkgDir, name)
+	if err != nil {
+		fmt.Fprintf(stdout, "FAIL %s: cannot create the log: %v; check that the folder is writable\n", name, err)
+		return core.ExitUsage
+	}
+	logPath := logFile.Name()
+
+	var wait time.Duration
+	if o.Slots > 0 {
+		var held *slot
+		var warning string
+		held, wait, warning = takeSlot(ctx, o.SlotDir, o.Slots)
+		defer held.release()
+		if warning != "" {
+			fmt.Fprintln(logFile, warning)
+		}
+	}
+
+	start := time.Now()
+	res := runCmd(ctx, o, logFile)
+	exit, startErr := res.exit, res.startErr
+	elapsed := time.Since(start)
+	secs := int64(elapsed.Round(time.Second) / time.Second)
+	if startErr != "" {
+		fmt.Fprintln(logFile, startErr)
+	}
+	status := fmt.Sprintf("FAIL %s (exit %d, %ds)", name, exit, secs)
+	if res.oom {
+		status = oomLine(name, res.memCap, secs)
+		fmt.Fprintln(logFile, status)
+	}
+	_ = logFile.Close()
+
+	record(o, core.CheckFinishedData{
+		Name: name, OK: exit == 0, Exit: exit, DurationMS: elapsed.Milliseconds(), Log: logPath,
+		WaitMS: wait.Milliseconds(), OOM: res.oom, MemCap: res.memCap,
+	}, stdout)
+
+	if exit == 0 {
+		fmt.Fprintf(stdout, "ok  %s  (%ds)  log: %s\n", name, secs, logPath)
+		return 0
+	}
+	fmt.Fprintln(stdout, status)
+	if startErr != "" {
+		fmt.Fprintln(stdout, startErr)
+	} else if tail > 0 {
+		for _, line := range lastLines(logPath, tail) {
+			fmt.Fprintln(stdout, line)
+		}
+	}
+	fmt.Fprintf(stdout, "log: %s\n", logPath)
+	return exit
+}
+
+// cmdResult is how a check's command ended.
+type cmdResult struct {
+	exit     int
+	startErr string // set when the command could not be started
+	oom      bool   // its scope was killed at the memory cap
+	memCap   int64  // the memory cap it ran under; 0: none
+}
+
+// runCmd runs o.Argv with stdout and stderr to w, at the niceness o.Nice, with the core limit o.Procs, and in
+// its own memory-capped user scope when o.Mem is set. When no scope can be made it writes a warning to w and
+// runs the command uncapped. When the command cannot be started it returns 127 or 126 and a line that says
+// why.
+func runCmd(ctx context.Context, o Options, w io.Writer) cmdResult {
+	argv := o.Argv
+	env := session.Env(limitEnv(os.Environ(), o.Procs), o.Run)
+	setEnv := o.Procs > 0 || len(o.Run.Path) > 0
+	unit, memCap := "", int64(0)
+	if o.Mem > 0 {
+		// A command that cannot be started fails as without a scope, before one is made for it.
+		if _, err := exec.LookPath(argv[0]); err != nil {
+			code, line := startFailure(argv[0], err)
+			return cmdResult{exit: code, startErr: line}
+		}
+		if ok, why := scopes.check(); ok {
+			unit, memCap = scopeUnit(), o.Mem
+			argv = scopes.argv(unit, o.Mem, argv)
+			env, setEnv = mem.SessionEnv(env), true
+		} else {
+			fmt.Fprintf(w, "wavego check: warning: no memory cap (%s); the check runs uncapped\n", why)
+		}
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdout = w
+	cmd.Stderr = w
+	if setEnv {
+		cmd.Env = env
+	}
+	warning, err := startNiced(cmd, o.Nice)
+	if warning != "" {
+		fmt.Fprintln(w, warning)
+	}
+	if err == nil {
+		err = cmd.Wait()
+	}
+	r := cmdResult{memCap: memCap}
+	r.exit, r.startErr = exitOf(err, o.Argv[0])
+	if unit != "" && r.exit != 0 && r.startErr == "" {
+		r.oom = scopes.result(unit) == "oom-kill"
+	}
+	return r
+}
+
+// exitOf returns the exit status of a command that ended with err, and when it could not be started, 127 or
+// 126 and a line that says why.
+func exitOf(err error, name string) (int, string) {
+	if err == nil {
+		return 0, ""
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal()), ""
+		}
+		if code := ee.ExitCode(); code > 0 {
+			return code, ""
+		}
+		return 1, ""
+	}
+	return startFailure(name, err)
+}
+
+// startFailure returns the exit status and the line of a command that could not be started.
+func startFailure(name string, err error) (int, string) {
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		return ExitNotFound, fmt.Sprintf("wavego check: command not found: %s; check its name and PATH", name)
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return ExitNoExecute, fmt.Sprintf("wavego check: cannot execute %s: %v; check that it is executable", name, err)
+	}
+	return ExitNoExecute, fmt.Sprintf("wavego check: cannot start %s: %v", name, err)
+}
+
+// openLog creates checks/<n>-<slug>.log in pkgDir, n one more than the highest there, or a log in a new
+// temporary folder when pkgDir is empty.
+func openLog(pkgDir, name string) (*os.File, error) {
+	slug := Slug(name)
+	if pkgDir == "" {
+		dir, err := os.MkdirTemp("", "wavego-check-")
+		if err != nil {
+			return nil, err
+		}
+		return os.OpenFile(filepath.Join(dir, "1-"+slug+".log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	}
+	dir := filepath.Join(pkgDir, "checks")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	for range 1000 {
+		n := nextNumber(dir)
+		f, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("%d-%s.log", n, slug)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue // another check took this number
+		}
+		return f, err
+	}
+	return nil, fmt.Errorf("no free log name in %s", dir)
+}
+
+// nextNumber returns one more than the highest <n>- prefix of a .log file in dir.
+func nextNumber(dir string) int {
+	entries, _ := os.ReadDir(dir)
+	max := 0
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".log") {
+			continue
+		}
+		prefix, _, ok := strings.Cut(e.Name(), "-")
+		if !ok {
+			continue
+		}
+		if n, err := strconv.Atoi(prefix); err == nil && n > max {
+			max = n
+		}
+	}
+	return max + 1
+}
+
+// Slug turns a check name into a file name part: lower case letters, digits, dots and dashes, at most 40 long.
+func Slug(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_'
+		if ok {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+		if b.Len() >= 40 {
+			break
+		}
+	}
+	s := strings.Trim(b.String(), "-.")
+	if s == "" {
+		return "check"
+	}
+	return s
+}
+
+// record sends the check.finished event to o.Emit, or appends it to <PkgDir>/checks/events.jsonl, or drops it
+// when there is neither.
+func record(o Options, d core.CheckFinishedData, stdout io.Writer) {
+	ev := core.NewEvent(core.EvCheckFinished, d)
+	ev.Time = time.Now().UTC()
+	if o.Emit != nil {
+		o.Emit(ev)
+		return
+	}
+	if o.PkgDir == "" {
+		return
+	}
+	line, err := json.Marshal(ev)
+	if err == nil {
+		err = appendLine(filepath.Join(o.PkgDir, "checks", EventsFile), line)
+	}
+	if err != nil {
+		fmt.Fprintf(stdout, "wavego check: warning: the check event was not recorded: %v\n", err)
+	}
+}
+
+// appendLine appends line and a newline to path in one write.
+func appendLine(path string, line []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(line, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// lastLines returns the last n lines of the file at path, reading at most its last 1 MiB.
+func lastLines(path string, n int) []string {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	const window = 1 << 20
+	if st, err := f.Stat(); err == nil && st.Size() > window {
+		if _, err := f.Seek(st.Size()-window, io.SeekStart); err != nil {
+			return nil
+		}
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil
+	}
+	text := strings.TrimRight(string(data), "\n")
+	if text == "" {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return lines
+}

@@ -1,0 +1,77 @@
+package main
+
+import (
+	"strings"
+	"time"
+)
+
+// CopilotLogin is the login Copilot reviews under.
+const CopilotLogin = "copilot-pull-request-reviewer[bot]"
+
+// CopilotLater is a Copilot review that is not there yet. Each read of the pull request's requested reviewers
+// counts; on read After (1: the first) the review and its comments are added to the pull request, Copilot is
+// no longer requested, and the read answers so. Reads is kept by fakegh.
+type CopilotLater struct {
+	After    int       `json:"after"`
+	Reads    int       `json:"reads,omitempty"`
+	Review   Review    `json:"review"`             // Author defaults to CopilotLogin, State to COMMENTED, At to now
+	Comments []Comment `json:"comments,omitempty"` // Author defaults to CopilotLogin, At to now
+}
+
+// isCopilot reports whether login is one of Copilot's.
+func isCopilot(login string) bool {
+	switch strings.ToLower(login) {
+	case "copilot", "copilot-pull-request-reviewer", strings.ToLower(CopilotLogin):
+		return true
+	}
+	return false
+}
+
+// requested answers GET pulls/<n>/requested_reviewers, bringing a Copilot review that is due.
+func (f *fake) requested(arg string) (int, error) {
+	p, err := f.pr(arg)
+	if err != nil {
+		return 1, err
+	}
+	if c := p.Copilot; c != nil {
+		c.Reads++
+		if c.Reads >= c.After {
+			now := time.Now().UTC()
+			rv := c.Review
+			if rv.Author == "" {
+				rv.Author, rv.Bot = CopilotLogin, true
+			}
+			if rv.State == "" {
+				rv.State = "COMMENTED"
+			}
+			if rv.At.IsZero() {
+				rv.At = now
+			}
+			p.Reviews = append(p.Reviews, rv)
+			for _, cm := range c.Comments {
+				if cm.Author == "" {
+					cm.Author, cm.Bot = CopilotLogin, true
+				}
+				if cm.At.IsZero() {
+					cm.At = now
+				}
+				p.Comments = append(p.Comments, cm)
+			}
+			var keep []string
+			for _, l := range p.Requested {
+				if !isCopilot(l) {
+					keep = append(keep, l)
+				}
+			}
+			p.Requested, p.Copilot = keep, nil
+		}
+		if err := f.savePR(p); err != nil {
+			return 1, err
+		}
+	}
+	users := []restUser{}
+	for _, l := range p.Requested {
+		users = append(users, ruser(l, isCopilot(l)))
+	}
+	return 0, f.print(map[string]any{"users": users, "teams": []any{}})
+}

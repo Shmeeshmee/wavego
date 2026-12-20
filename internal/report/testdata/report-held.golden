@@ -1,0 +1,59 @@
+# Run report: h1-20261123-090000
+
+- Status: **stopped: on hold before 1.1 (batch 2)**
+- Project: alpha (/seed/alpha)
+- Plan: docs/h1, prefix h1, feature branch feat/h1
+- Started: 2026-11-23 09:00:00Z, ended 2026-11-23 09:00:18Z, took 18s
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 2
+- Pull request: none
+
+## Packages
+
+| Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.1 | - | done | c0ffee0. | claude-opus-5-5 | medium | 1m00s | 0s | 1.0k | 200 | 10.0k | 1.0k | $1.00 | 2.0G | - |
+| 1 | integration | - | done | bbbb | claude-opus-5-5 | medium | 30s | - | 100 | 50 | 1.0k | 100 | $0.10 | - | - |
+| 2 | 1.1 | - | held | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 2 | 1.2 | - | pending | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 2 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+
+## Totals per model
+
+| Model | Tokens in | Tokens out | Cache read | Cache write | Cost |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | 1.1k | 250 | 11.0k | 1.1k | $1.10 |
+| **all** | 1.1k | 250 | 11.0k | 1.1k | $1.10 |
+
+## Reports
+
+### 0.1 (batch 1, done)
+
+(no report)
+
+### Integration of batch 1 (done)
+
+(no report)
+
+### 1.1 (batch 2, held)
+
+(no report)
+
+### 1.2 (batch 2, pending)
+
+(no report)
+
+## Warnings
+
+None.
+
+## Left to do
+
+- not done yet: 1.2
+- 1.1 is held; release it with `wave_resume` with `unhold: ["1.1"]`, or `wavego resume h1-20261123-090000 --unhold 1.1`

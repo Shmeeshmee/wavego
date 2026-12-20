@@ -1,0 +1,12 @@
+# Written by `wavego tickets timer install`; `wavego tickets timer remove` deletes it.
+[Unit]
+Description=wavego: poll the tickets every hour
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+Unit=wavego-tickets.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+run s1-20261203-090000  alpha  docs/s1  feat/s1
+status stopped (1.2 failed)  started 2026-12-03 09:00:00Z  took 19s
+tokens in 6.0k  out 1.4k  cache read 60.0k  cache write 6.0k  cost $3.00
+
+BATCH  PACKAGE  STATUS       MODEL            EFFORT  TIME  WAIT  TOKENS  COST   PEAK  NOTE
+1      1.1      done         claude-opus-5-5  high    15s   1s    48.8k   $2.00  3.0G  11111111, uncapped
+1      1.2      failed       claude-opus-5-5  medium  14s   5s    24.6k   $1.00  -     verify: go vet failed, uncapped
+1      batch-1  not started  -                -       -     -     -       -      -     -
+2      2.1      pending      -                -       -     -     0       $0.00  -     -
+2      batch-2  not started  -                -       -     -     -       -      -     -

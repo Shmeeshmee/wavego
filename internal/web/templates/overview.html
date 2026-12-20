@@ -1,0 +1,21 @@
+{{/* The Overview: a frame of three parts, each its own file: ov_bar (the filter bar), ov_side (the filter
+panel beside the main column) and ov_body (the cards, charts, insights and runs, with their helpers). */}}
+{{define "head"}}<link rel="stylesheet" href="/static/overview.css">
+<link rel="stylesheet" href="/static/filterbar.css">
+<link rel="stylesheet" href="/static/sidebar.css">{{end}}
+
+{{define "content"}}
+{{template "ov_bar" .}}
+
+<section id="ov-body">
+{{template "ov_side" .}}
+
+{{template "ov_body" .}}
+<script src="/static/overview.js" defer></script>
+<script src="/static/views.js" defer></script>
+</section>
+{{end}}
+
+{{define "scripts"}}<script src="/static/filterbar.js" defer></script>
+<script src="/static/sidebar.js" defer></script>
+{{end}}

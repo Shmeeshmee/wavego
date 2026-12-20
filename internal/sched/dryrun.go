@@ -1,0 +1,189 @@
+package sched
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/config"
+	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/session"
+)
+
+// dryRun prints what a run would do and changes nothing: batches, settings, memory and admission, the
+// commands, and each brief's size.
+func (r *runner) dryRun() error {
+	w := r.d.Out
+	project := filepath.Base(r.root)
+	runDir := filepath.Join(r.d.Cfg.Home, "projects", project, "runs", r.plan.Prefix+"-<date>-<time>")
+	fmt.Fprintf(w, "dry run of %s (prefix %s) in %s; nothing changes\n", r.plan.Dir, r.plan.Prefix, r.root)
+	fmt.Fprintln(w, sourceLine(r.src))
+	if r.prepared != "" {
+		fmt.Fprintln(w, r.prepared)
+	}
+	fmt.Fprintf(w, "feature branch %s, at most %d session(s) at once, pull requests: %s\n", r.feature, r.max, r.pr)
+	if r.coLine != "" {
+		fmt.Fprintf(w, "checkout: %s\n", r.coLine)
+	}
+	for _, n := range r.notes {
+		fmt.Fprintf(w, "warning: %s\n", n)
+	}
+	avail, haveAvail := int64(0), false
+	if r.d.Mem != nil {
+		if a, err := r.d.Mem.Available(); err == nil {
+			avail, haveAvail = a, true
+		}
+	}
+	reserve := r.d.Cfg.Memory.Reserve
+	estimates, _ := r.d.Queue.Estimates()
+	cfgSet := core.Settings{Model: r.d.Cfg.Run.Model, Effort: r.d.Cfg.Run.Effort}
+	defModel := r.plan.Resolve("", cfgSet).Model // the plan's "# model:", else the setting
+	var off []string
+	for i, ids := range r.batches {
+		n := i + 1
+		fmt.Fprintf(w, "\nbatch %d: %s\n", n, joinIDs(ids))
+		for _, id := range ids {
+			pk, _ := r.plan.Package(id)
+			set := r.plan.Resolve(id, cfgSet)
+			typ := plan.TypeOf(r.plan, id)
+			line := fmt.Sprintf("  %-8s model %s, effort %s, type %s", id, orDefault(set.Model), orDefault(set.Effort), typeText(typ))
+			if set.Model != defModel {
+				off = append(off, fmt.Sprintf("  %-8s model %s instead of %s (type %s)", id, orDefault(set.Model), orDefault(defModel), typeText(typ)))
+			}
+			if set.Effort != "" && config.CheckEffort(set.Effort) != nil {
+				line += " (the claude command does not know this effort and would ignore it)"
+			}
+			if pk.Hold && !r.o.Unhold {
+				line += "; on hold: the run stops before this batch"
+			}
+			fmt.Fprintln(w, line)
+			svc := r.pkgServices(id)
+			est := r.d.Queue.Estimate(project, core.KindPackage, svc.class, r.plan.MemEstimate)
+			if svc.set {
+				fmt.Fprintf(w, "    services %s, class %s\n", servicesText(svc.names), svc.class)
+			}
+			fmt.Fprintf(w, "    memory estimate %s (%s); %s\n", config.FormatSize(est),
+				r.estimateSource(estimates, project, core.KindPackage, svc.class),
+				admission(est, avail, reserve, haveAvail, r.o.Force))
+			wt := r.d.Repo.WorktreePath(r.plan.Prefix, id)
+			branch := r.d.Repo.WorktreeBranch(r.plan.Prefix, id)
+			fmt.Fprintf(w, "    git worktree add -b %s %s %s (or reuse it)\n", branch, wt, r.feature)
+			dir := filepath.Join(runDir, "packages", string(id))
+			out, err := packageBrief(brief.PackageInput{Plan: r.plan, Pkg: pk, RepoRoot: r.root, Worktree: wt, Branch: branch,
+				ReportPath: filepath.Join(dir, "report.md"), BriefPath: filepath.Join(dir, "brief.md"), NotesFile: r.o.Notes[id],
+				InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
+				Source: r.src, PlanDir: r.briefPlanDir(runDir), NoProgress: r.stored()})
+			if err != nil {
+				fmt.Fprintf(w, "    brief: %v\n", err)
+				continue
+			}
+			spec := core.SessionSpec{Kind: core.KindPackage, Name: "wavego-" + r.plan.Prefix + "-" + string(id), Dir: wt,
+				Prompt: "<prompt>", Settings: set, SessionID: "<uuid>", AddDirs: dryAddDirs(r, dir, runDir),
+				StrictMCP: r.strictMCP()}
+			args, _ := session.Args(session.Installed, spec)
+			fmt.Fprintf(w, "    brief %d bytes, prompt %d bytes\n    %s %s\n", len(out.Brief), len(out.Prompt), r.d.Cfg.Claude, strings.Join(args, " "))
+		}
+		set := r.integrationSettings()
+		where := r.plan.Dir
+		if r.stored() {
+			where = r.src.Path()
+		}
+		prompt := "from " + where + "/INTEGRATE.md"
+		if _, builtin, err := brief.IntegratePrompt(r.src, 1); err == nil && builtin {
+			prompt = "built-in"
+		}
+		fmt.Fprintf(w, "  integration in %s: model %s, effort %s, prompt %s\n", r.work, set.Model, set.Effort, prompt)
+		if svc := r.integrationServices(); svc.set {
+			est := r.d.Queue.Estimate(project, core.KindIntegration, svc.class, r.plan.MemEstimate)
+			fmt.Fprintf(w, "    services %s, class %s, memory estimate %s (%s)\n", servicesText(svc.names), svc.class,
+				config.FormatSize(est), r.estimateSource(estimates, project, core.KindIntegration, svc.class))
+		}
+		if !r.o.NoPush && r.d.Repo.HasRemote() {
+			fmt.Fprintf(w, "  git push %s\n", r.feature)
+			if r.pr == core.PRBatch {
+				fmt.Fprintf(w, "  pull request %s\n", batchBranch(r.plan.Prefix, n))
+			}
+		}
+	}
+	if r.pr == core.PRPlan && !r.o.NoPush && r.d.Repo.HasRemote() {
+		fmt.Fprintf(w, "\npull request %s -> %s\n", r.feature, r.plan.Base)
+	}
+	if len(off) == 0 {
+		fmt.Fprintf(w, "\nevery package runs on the plan's default model (%s)\n", orDefault(defModel))
+	} else {
+		fmt.Fprintf(w, "\n%d package(s) off the plan's default model (%s):\n%s\n", len(off), orDefault(defModel), strings.Join(off, "\n"))
+	}
+	return nil
+}
+
+// orDefault is a model or effort as the dry run prints it: "the claude command's default" when none is set.
+func orDefault(s string) string {
+	if s == "" {
+		return "the claude command's default"
+	}
+	return s
+}
+
+// typeText is a package type as the dry run prints it: "none" when it has none.
+func typeText(t string) string {
+	if t == "" {
+		return "none"
+	}
+	return t
+}
+
+// servicesText is a services value as the plan writes it: "none", "all" or the names joined by commas.
+func servicesText(names []string) string {
+	if len(names) == 0 {
+		return core.ServicesNone
+	}
+	return strings.Join(names, ",")
+}
+
+// estimateSource says where the estimate of a project, kind and class comes from: the plan's # mem:, the
+// peaks learned, or the default of its class.
+func (r *runner) estimateSource(rows []core.EstimateRow, project, kind, class string) string {
+	if r.plan.MemEstimate > 0 {
+		return "the plan's # mem:"
+	}
+	for _, e := range rows {
+		c := e.Class
+		if c == "" {
+			c = core.ClassStack
+		}
+		if e.Project == project && e.Kind == kind && c == class && e.Source == core.EstimateLearned {
+			if len(e.Peaks) == 1 {
+				return "learned from 1 session"
+			}
+			return fmt.Sprintf("learned from %d sessions", len(e.Peaks))
+		}
+	}
+	if class == core.ClassBare {
+		return "default for bare, memory.bare_estimate"
+	}
+	return "default"
+}
+
+// admission says whether a session of estimate est would be admitted now by memory.
+func admission(est, avail, reserve int64, have, force bool) string {
+	switch {
+	case force:
+		return "--force: admitted without the memory test"
+	case !have:
+		return "available memory unknown"
+	case est <= avail-reserve:
+		return fmt.Sprintf("fits now (%s available, %s reserved)", config.FormatSize(avail), config.FormatSize(reserve))
+	default:
+		return fmt.Sprintf("would wait for memory (%s available, %s reserved)", config.FormatSize(avail), config.FormatSize(reserve))
+	}
+}
+
+// dryAddDirs are the --add-dir folders the dry run prints, as addDirs gives them to a started session.
+func dryAddDirs(r *runner, dir, runDir string) []string {
+	if r.stored() {
+		return []string{dir, filepath.Join(runDir, planFolder)}
+	}
+	return []string{dir}
+}

@@ -1,0 +1,41 @@
+# Run summary: a1-20261123-090000
+
+- Status: **finished**
+- Project: alpha (/seed/alpha)
+- Plan: docs/a1, feature branch feat/a1
+- Started: 2026-11-23 09:00:00Z, ended 2026-11-23 09:00:32Z, took 32s
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 3
+- Pull request: https://github.com/seed/alpha/pull/1, not merged yet
+
+## Packages
+
+| Batch | Package | Result | Duration | Cost | Failed at |
+|---|---|---|---|---|---|
+| 1 | 1.1 | done | 1m00s | $1.50 | - |
+| 1 | 1.2 | done | 1m00s | $2.50 | - |
+| 1 | integration | done | 30s | $0.10 | - |
+
+## Totals
+
+- $4.10; tokens in 3.1k, out 650, cache read 31.0k, cache write 3.1k
+
+## Warnings
+
+None.
+
+## Questions for a person
+
+None.
+
+## Left to do
+
+- review and merge https://github.com/seed/alpha/pull/1
+
+Reports: 1.1, 1.2, batch-1

@@ -1,0 +1,22 @@
+# prefix: todo1
+# title: Example to-do app: lists, items, due dates and a small web page
+# base: main
+# model: claude-sonnet-5-5
+# effort: medium
+# integrate-model: claude-opus-5-5
+# batch: 0.1
+# batch: 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.10
+# batch: 2.1
+# An invented plan for the tests: a small to-do app in one Go module. Ids 1.8 and 1.9 were dropped while
+# planning and 1.10 kept its number, so the plan has 1.1 beside 1.10. 1.7 is held until its question is answered.
+# package	tickets	title	hold	model	effort
+0.1	-	Baseline: the module, the store interface, the failing tests	-	claude-opus-5-5	high
+1.1	#1	Lists: create, rename and delete a list	-	-	-
+1.2	#2	Items: add, edit, tick and remove an item	-	-	-
+1.3	#3,#4	Due dates: parse, store and sort by due date	-	-	low
+1.4	#5	Search: find items by words in their text	-	-	-
+1.5	-	Storage: the SQLite store behind the interface	-	claude-opus-5-5	-
+1.6	#6	Export: lists as Markdown and as JSON	-	-	-
+1.7	#7	Reminders: a mail a day before an item is due	hold	-	-
+1.10	#8	Web page: one page that shows and edits the lists	-	-	high
+2.1	#1,#2,#8	Wiring: the main, the routes, an end-to-end test	-	claude-opus-5-5	high

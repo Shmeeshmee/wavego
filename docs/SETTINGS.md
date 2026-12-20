@@ -1,0 +1,151 @@
+# Where things live, settings, cost
+
+Nothing wavego writes lives in the checkout. Every run has a folder in the store, `$WAVEGO_HOME` (default
+`~/.local/share/wavego`), under `projects/<project>/runs/<run-id>/`: the run's events, every brief, prompt,
+transcript and report, check logs and memory samples. The store is plain files (`history.jsonl`,
+`projects.json`, the run folders, the stored plans under `projects/<project>/plans/`, the saved views in
+`views.json`, one locked `queue.json` shared by every run on the machine); there is no database. A run that had
+triage keeps `triage.md`, with its brief and transcript, in its folder.
+
+When a run finishes with every batch integrated, wavego purges at once (step 1 only for a repository plan
+folder):
+
+1. With `purge.plan = "finish"` (and no `# purge: keep` in RUN.tsv) the plan folder is copied to `plan/` in the
+   run folder and removed from the feature branch in one commit, before the final push and pull request.
+2. With `purge.branches = true` every `wt/<prefix>/<pkg>` branch the feature branch contains is deleted.
+3. The session files of the run folder go (transcripts, briefs, prompts, memory samples, logs of passed checks);
+   reports, failed check logs, events and the run report stay until retention removes the folder. With
+   `purge.claude_transcripts = true` the transcripts Claude Code itself kept for these sessions go too, found by
+   session id, and only those.
+
+A stopped run is never purged. `wavego purge [--dry-run]` cleans up after every finished run of a repository;
+`wavego gc` removes whole run folders by age, and old stored plans (`retention.plans`).
+
+## Settings
+
+`~/.config/wavego/config.toml` (or `$WAVEGO_CONFIG`). Every key is optional; these are the defaults:
+
+```toml
+[run]
+max = 3                       # sessions of one run at once
+timeout = "4h"                # the ceiling per session in total, 10m to 24h
+stall_timeout = "15m"         # a session with no output, no CPU and no file change this long is stopped, 1m to 2h
+                              # (idle_timeout and idle_tool_limit are old names, read as aliases with a warning)
+model = ""                    # empty: the plan decides, else the claude command's default
+effort = ""                   # low, medium, high, xhigh, max; empty: the same
+mcp = "none"                  # none: sessions start without your MCP servers; inherit: with them
+brief_warn = "24K"            # a package brief above this size gives a warning
+budget = 0                    # dollars a run may spend before it drains; 0: no cap
+inline_file = "12K"           # a file a package reads up to this size goes into its brief whole; 0: none
+inline_total = "60K"          # all the files put in one brief together; past it, outlines
+path = []                     # folders put in front of the PATH of sessions, checks and integrations
+
+[memory]
+reserve = "6G"                # kept free for the machine
+default_estimate = "6G"       # per session until estimates are learned
+max_sessions = 4              # sessions of every run on this machine at once
+cap = true                    # a hard memory cap per session (systemd user scope)
+floor = "2G"                  # below this much available memory the youngest session on the machine is stopped
+require_cap = false           # true: refuse to start a session that cannot get the cap
+bare_estimate = "2G"          # per session of a package with services "none" until learned
+
+[limits]
+backoff = "15m"               # queue pause after a rate limit without a reset time
+backoff_max = "1h"            # the pause doubles on each repeat up to this
+
+[serve]
+addr = "127.0.0.1:7878"
+refresh_live = "3s"           # how often the page refreshes while something runs
+refresh_idle = "15s"          # and otherwise
+
+[check]
+max = 2                       # checks of wavego check at once on this machine
+nice = 10                     # niceness of a check's command; 0: unchanged
+procs = 0                     # cores of a check's Go commands; 0: half the machine's, at least 2
+memory = "4G"                 # memory cap of a check's command, in its own systemd scope; "off": none
+
+[retention]
+read_days = 7                 # run folders that were read are removed after this
+unread_days = 30
+plans = "720h"                # a stored plan is removed this long after its last run ended; "0": never
+questions = "336h"            # how far back wavego questions lists defaults and stopped runs; --all: older too
+
+[mcp]
+allow_repos = []              # absolute paths of the repositories the MCP server may run in
+allow_parents = []            # folders: every git repository directly inside one is allowed
+
+[purge]
+transcripts = "finish"        # finish, read (once the run is marked read) or keep: session files of a run
+plan = "finish"               # finish: archive the plan folder and remove it from the feature branch; keep
+branches = true               # delete the merged wt/ branches of a finished run
+claude_transcripts = true     # delete the transcripts Claude Code kept for the run's sessions
+
+[land]
+reviewers = []                # logins whose word lands a pull request; empty: the signed-in user
+merge = "squash"              # squash, merge or rebase
+delete_branch = true          # delete the head branch after the merge, unless something is stacked on it
+ci_timeout = "30m"            # how long a land waits for the checks of a pull request
+keep_going_billing = true     # CI that cannot start (billing) is replaced by local checks; a Copilot blocked by billing is not waited for
+copilot_wait = "15m"          # how long a land waits for Copilot's review of a pull request that requested it; 0: no wait
+ci_blocked = "local"          # the older form of keep_going_billing (local or wait); read only when that is not set
+local_timeout = "30m"         # how long one local check command may take, 1m to 4h
+rounds = 2                    # fix sessions per pull request per land
+bot_comments = true           # give review bots' comments to a fix session as suggestions
+
+[triage]
+mode = "on"                   # on or off: one read-only session when a run ends stopped or interrupted
+timeout = "10m"               # how long that session may take
+max_turns = 25                # its most turns, 1 to 200
+
+[tickets]
+repos = []                    # absolute paths (each also in mcp.allow_repos) whose labelled issues are tickets; empty: off
+label = "wavego"              # the label that asks for a ticket
+merge_label = "wavego:merge"  # the label that also lets wavego land its pull request
+trusted = []                  # logins whose label counts; empty: the login gh is signed in as
+max_lines = 400               # the most changed lines a pull request may have to be landed under merge_label
+sensitive = [...]             # globs no file of such a pull request may match; the default list is in "Tickets"
+plan_model = ""               # the planning session's model; empty: run.model
+plan_effort = ""              # its effort; empty: run.effort
+max_runs = 3                  # ticket runs at once per repository
+start_retries = 3             # polls that try again to start a ticket's stored plan whose run did not start; 0: none
+
+[notify]
+desktop = true                # a desktop notification (notify-send) when a run ends or needs you
+command = ""                  # also run this command through the shell; "" for none
+questions = true              # also notify through both when a package or a ticket asks you a question
+```
+
+`land.keep_going_billing` (page: "Keep going when GitHub billing is down", group Land) replaces `land.ci_blocked` on
+the page. `land.ci_blocked` stays readable: `wait` with no `keep_going_billing` set means off, and the new key wins
+when both are set. See [Landing](LANDING.md#copilot-and-billing).
+
+wavego has no built-in model or effort: without a setting in the package row, the plan header or the config it
+passes neither, and the `claude` command uses its own default. The config file is read by wavego's own parser:
+`[section]` lines, `key = value` with a string, an integer, a boolean or an array of strings, and `#` comments.
+Anything else is an error that names the line.
+
+Environment: `WAVEGO_HOME` (the store; flows are under `flows/`, billing marks under `billing/`), `WAVEGO_CONFIG` (the config file), `WAVE_CLAUDE` (the command used in
+place of `claude`), `WAVEGO_CHECK_MEM` (the memory cap of `wavego check`, over `check.memory`).
+
+## Cost and rate limits
+
+Every session uses your Claude account. A plan of ten packages is ten sessions plus one integration session per
+batch, each reading its brief and the code it touches; resumed sessions add to that. The run report shows tokens
+and cost per package and per model, and `wavego run --dry-run` shows what would start before anything does. Use
+`--max` and `memory.max_sessions` to limit how many sessions run at once.
+
+A session that is killed (a timeout, the memory guard, a crash) keeps the usage it had reached: wavego adds up
+what the session reported before it died, counts its turns and prices them like a full result. That figure is
+marked partial: reports and the page show the cost as "$1.50 (partial)", and a total says how many partial
+figures it includes. A session that reported no usage at all stays at $0.00 and says "no usage recorded".
+
+A budget caps what a run spends: `--budget 25` (or `$25`), else the plan's `# budget: 25`, else `run.budget`;
+zero means none. It is checked whenever a session ends. When the run's cost reaches it, the run drains: running
+sessions finish, nothing new starts, no integration starts, and the run ends `stopped` with the reason. Continue
+it with `wavego resume <run-id> --budget <more>`. `wavego status` shows the cost against the budget.
+
+When a session hits a rate limit, the whole machine's queue pauses until the limit resets (or for
+`limits.backoff`, doubling up to `limits.backoff_max`, when the CLI gives no reset time). Running sessions are
+left alone; no new session starts. The sessions the limit stopped are resumed once, by themselves, when the
+pause ends; a second limit on the same package is a real failure. `wavego queue` shows the pause and when it
+ends.

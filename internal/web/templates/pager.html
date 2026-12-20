@@ -1,0 +1,11 @@
+{{/* pager: the links under a paged table (a Pager NewPager built, pager.go; v2.4 SPEC §3): "Rows: 10 · 25 ·
+     50 · 100" with the current size marked, "1–25 of 37", the page links; nothing when every row fits the
+     smallest size. static/pager.js, which layout.html loads, applies the size the browser remembers when the
+     address has none. */}}
+{{define "pager"}}{{if .Shown}}{{template "pager-sized" .}}{{end}}{{end}}
+
+{{define "pager-sized"}}<nav class="pager" aria-label="Pages of the table" data-table="{{.Table}}" data-per-param="{{.PerParam}}" data-page-param="{{.Param}}" data-per="{{.Per}}" data-from="{{.From}}">
+<span>Rows: {{range $i, $l := .SizeLinks}}{{if $i}} · {{end}}{{if $l.Current}}<strong aria-current="true">{{$l.Text}}</strong>{{else}}<a href="{{$l.Href}}" data-size="{{$l.Text}}">{{$l.Text}}</a>{{end}}{{end}}</span>
+<span>{{int (add .From 1)}}–{{int .To}} of {{int .Total}}</span>
+{{with .PageLinks}}<span>{{if $.Prev}}<a href="{{$.Prev}}" rel="prev">&larr; previous</a> {{end}}{{range .}}{{if .Current}}<strong aria-current="page">{{.Text}}</strong>{{else if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}} {{end}}{{if $.Next}}<a href="{{$.Next}}" rel="next">next &rarr;</a>{{end}}</span>
+{{end}}</nav>{{end}}

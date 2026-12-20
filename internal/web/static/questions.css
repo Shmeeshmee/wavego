@@ -1,0 +1,11 @@
+/* wavego page: the questions to the owner (v2.12 SPEC Q9): the Questions view and the questions of the run page and the Tickets page. */
+.questions { list-style: none; margin: 0; padding: 0; }
+.question { margin: 0 0 1.2em; padding: .6em .8em; border-left: 3px solid var(--muted-bg); }
+.question.q-package, .question.q-ticket, .question.q-stopped { border-left-color: var(--waiting); }
+.question:target { background: var(--muted-bg); }
+.q-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .4em 0; }
+.q-default { margin: .4em 0; }
+.q-box { display: flex; flex-wrap: wrap; gap: .4em; align-items: flex-start; margin-top: .5em; }
+.q-box .q-input { flex: 1 1 28em; min-height: 3em; font: inherit; }
+.q-box .q-result { flex-basis: 100%; margin: 0; }
+.q-answered .q-input, .q-answered .q-send { opacity: .5; }

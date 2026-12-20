@@ -1,0 +1,46 @@
+{{/* The Tickets page (tickets.go): a filter form that works with the script off, the table of tickets with its
+     totals row, and the pager. */}}
+{{define "head"}}<link rel="stylesheet" href="/static/pages.css">
+<link rel="stylesheet" href="/static/questions.css">{{end}}
+
+{{define "content"}}
+<section id="tickets">
+<h1>Tickets</h1>
+{{if .Error}}<p class="error">Tickets: {{.Error}}</p>{{end}}
+{{if .All}}<form class="filter" method="get" action="/tickets">
+<label>Repository <select class="field" name="repo" aria-label="filter the tickets by repository">
+<option value="">all</option>
+{{range .Repos}}<option value="{{.Value}}" title="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>
+{{end}}</select></label>
+<label>State <select class="field" name="state" aria-label="filter the tickets by state">
+<option value="">all</option>
+{{range .States}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>
+{{end}}</select></label>
+<button class="btn" type="submit">Filter</button>{{if or .Repo .State}} <a class="btn-quiet" href="/tickets">Clear</a> <span class="meta">{{.Matched}} of {{.All}} match</span>{{end}}
+</form>{{end}}
+<div class="questions-part" id="ticket-questions" data-questions="kind" data-kind="ticket" hidden></div>
+{{if .Rows}}<table class="table data-table tickets">
+<thead><tr><th>Issue</th><th>Title</th><th>Repository</th><th>State</th><th>Merge</th><th>Run</th><th>Pull request</th><th class="num">Cost</th><th>Updated</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr class="{{.State}}">
+<td>{{if .IssueURL}}<a href="{{.IssueURL}}">#{{.Number}}</a>{{else}}#{{.Number}}{{end}}</td>
+<td>{{.Title}}</td>
+<td title="{{.Repo}}">{{dash .RepoName}}</td>
+<td>{{.State}}{{if .Reason}} <span class="why">{{.Reason}}</span>{{end}}</td>
+<td>{{if .Merge}}yes{{else}}no{{end}}</td>
+<td>{{if .Run}}<span class="cut" title="{{.Run}}"><a href="{{.RunURL}}">{{.Run}}</a></span>{{else}}-{{end}}</td>
+<td>{{if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{else}}-{{end}}</td>
+<td class="num">{{cost .CostUSD}}</td>
+<td>{{dash .Updated}}</td>
+</tr>{{end}}
+</tbody>
+{{template "total" .Total}}
+</table>
+{{else}}<p class="empty">{{.Empty}}</p>
+{{end}}
+{{template "pager" .Pager}}
+</section>
+{{end}}
+
+{{/* total: as in queue.html, the row that ends a table; nothing for nil. */}}
+{{define "total"}}{{with .}}<tfoot><tr><td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}><strong>{{.Label}}</strong>{{with .Page}} <span class="why">({{.}})</span>{{end}}</td>{{range .Cells}}<td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}{{if .Num}} class="num"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{with .Text}}<strong>{{.}}</strong>{{end}}</td>{{end}}</tr></tfoot>{{end}}{{end}}

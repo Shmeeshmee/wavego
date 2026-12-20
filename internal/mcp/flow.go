@@ -1,0 +1,335 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/flow"
+)
+
+// wave_flow (v2.14 SPEC F1, F3, F4): make, follow, stop and resume flows.
+
+// FlowIn is the input of wave_flow.
+type FlowIn struct {
+	Action string   `json:"action"` // create | status | list | stop | resume
+	Repo   string   `json:"repo"`
+	Plans  []string `json:"plans"`
+	Name   string   `json:"name"`
+	Branch bool     `json:"branch"`
+	DryRun bool     `json:"dry_run"`
+	Flow   string   `json:"flow"`
+}
+
+// FlowDeps builds the flow.Deps of a repository (an allowed, normalized path) with the server's run store;
+// repo "" gives deps with the flow store and the config alone. The command line sets it (cli). Nil: wave_flow
+// says flows are not available in this server.
+var FlowDeps func(repo string, runs core.Store) (flow.Deps, error)
+
+// FlowFuncs are the flow functions wave_flow and `wavego flow` call. Tests replace them with fakes.
+type FlowFuncs struct {
+	Create    func(ctx context.Context, d flow.Deps, in flow.CreateIn) (flow.CreateOut, error)
+	Supervise func(ctx context.Context, d flow.Deps, project, id string) error
+	Stop      func(d flow.Deps, project, id string) error
+	Resume    func(ctx context.Context, d flow.Deps, project, id string) error
+	Open      func(st flow.Store, project, id string) (flow.State, error)
+	List      func(st flow.Store, repo string) ([]flow.State, error)
+	Find      func(st flow.Store, id string) (project string, err error)
+	Answer    func(st flow.Store, project, id, plan, text, verdict, by string) error
+}
+
+// NewFlowFuncs returns the flow package's functions.
+func NewFlowFuncs() FlowFuncs {
+	return FlowFuncs{
+		Create:    flow.Create,
+		Supervise: flow.Supervise,
+		Stop:      flow.Stop,
+		Resume:    flow.Resume,
+		Open:      flow.Store.Open,
+		List:      flow.Store.List,
+		Find:      flow.Store.Find,
+		Answer:    flow.Store.Answer,
+	}
+}
+
+// flows are the flow functions wave_flow calls; tests replace them.
+var flows = NewFlowFuncs()
+
+// FlowActions are the actions of wave_flow.
+var FlowActions = []string{"create", "status", "list", "stop", "resume"}
+
+// FlowPlanOut is one plan of a flow as create (its lane and what it waits for) and status (its state) give it.
+type FlowPlanOut struct {
+	Plan     string   `json:"plan"`
+	Lane     int      `json:"lane,omitempty"` // create: 1-based
+	WaitsFor []string `json:"waits_for,omitempty"`
+	Why      []string `json:"why,omitempty"` // one reason per plan waited for
+	State    string   `json:"state,omitempty"`
+	Run      string   `json:"run,omitempty"`
+	Land     string   `json:"land,omitempty"`
+	PR       int      `json:"pr,omitempty"`
+	PRURL    string   `json:"pr_url,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+	Todo     string   `json:"todo,omitempty"`
+	Question string   `json:"question,omitempty"`
+}
+
+// FlowCreateOut is the answer of create.
+type FlowCreateOut struct {
+	Flow   string        `json:"flow,omitempty"`
+	Repo   string        `json:"repo"`
+	Target string        `json:"target,omitempty"`
+	DryRun bool          `json:"dry_run,omitempty"`
+	Lanes  [][]string    `json:"lanes"`
+	Plans  []FlowPlanOut `json:"plans"`
+	Next   string        `json:"next"`
+}
+
+// FlowStatusOut is the answer of status, stop and resume.
+type FlowStatusOut struct {
+	Flow    string        `json:"flow"`
+	Name    string        `json:"name,omitempty"`
+	Repo    string        `json:"repo"`
+	Status  string        `json:"status"`
+	Target  string        `json:"target,omitempty"`
+	Branch  bool          `json:"branch,omitempty"`
+	Created time.Time     `json:"created"`
+	Plans   []FlowPlanOut `json:"plans"`
+	PRURL   string        `json:"pr_url,omitempty"` // the flow branch's closing pull request
+	Note    string        `json:"note,omitempty"`
+	Next    string        `json:"next,omitempty"`
+}
+
+// FlowListItem is one flow of list.
+type FlowListItem struct {
+	Flow    string         `json:"flow"`
+	Name    string         `json:"name,omitempty"`
+	Repo    string         `json:"repo"`
+	Status  string         `json:"status"`
+	Created time.Time      `json:"created"`
+	Plans   int            `json:"plans"`
+	States  map[string]int `json:"states,omitempty"` // plans per state
+	PRURL   string         `json:"pr_url,omitempty"`
+}
+
+type FlowListOut struct {
+	Flows []FlowListItem `json:"flows"`
+}
+
+// flow runs one action of wave_flow, in allowed repositories only.
+func (s *server) flow(ctx context.Context, in FlowIn) (string, error) {
+	action := strings.TrimSpace(in.Action)
+	switch action {
+	case "create":
+		return s.flowCreate(ctx, in)
+	case "list":
+		return s.flowList(in)
+	case "status", "stop", "resume":
+		return s.flowByID(ctx, action, in)
+	}
+	return "", fmt.Errorf("wave_flow: action %q: give one of %s", in.Action, strings.Join(FlowActions, ", "))
+}
+
+// flowDeps builds the deps of an allowed repository.
+func (s *server) flowDeps(repo string) (flow.Deps, error) {
+	if FlowDeps == nil {
+		return flow.Deps{}, errors.New("wave_flow: flows are not available in this server")
+	}
+	return FlowDeps(repo, s.d.Store)
+}
+
+func (s *server) flowCreate(ctx context.Context, in FlowIn) (string, error) {
+	repo, err := s.allowed(in.Repo)
+	if err != nil {
+		return "", err
+	}
+	var plans []string
+	for _, p := range in.Plans {
+		if p = strings.TrimSpace(p); p != "" {
+			plans = append(plans, strings.TrimPrefix(p, StorePrefix))
+		}
+	}
+	if len(plans) == 0 {
+		return "", errors.New("wave_flow create: give plans, the stored plans' names (wave_plan list), in the order they should land")
+	}
+	d, err := s.flowDeps(repo)
+	if err != nil {
+		return "", err
+	}
+	out, err := flows.Create(ctx, d, flow.CreateIn{Repo: repo, Plans: plans, Name: strings.TrimSpace(in.Name),
+		Branch: in.Branch, DryRun: in.DryRun})
+	if err != nil {
+		return "", err
+	}
+	if len(out.Problems) > 0 {
+		return "", fmt.Errorf("wave_flow create refused; nothing was written:\n- %s", strings.Join(out.Problems, "\n- "))
+	}
+	res := CreateResult(repo, plans, out, in.DryRun)
+	return jsonResult(res)
+}
+
+// CreateResult is the answer of create for the plans asked, in their order.
+func CreateResult(repo string, plans []string, out flow.CreateOut, dryRun bool) FlowCreateOut {
+	res := FlowCreateOut{Flow: out.ID, Repo: repo, Target: out.Target, DryRun: dryRun, Lanes: out.Lanes.Lanes}
+	if res.Lanes == nil {
+		res.Lanes = [][]string{}
+	}
+	lane := map[string]int{}
+	for i, l := range out.Lanes.Lanes {
+		for _, p := range l {
+			lane[p] = i + 1
+		}
+	}
+	for _, p := range plans {
+		res.Plans = append(res.Plans, FlowPlanOut{Plan: p, Lane: lane[p], WaitsFor: out.Lanes.Deps[p], Why: out.Lanes.Why[p]})
+	}
+	if dryRun {
+		res.Next = "wave_flow create without dry_run makes the flow and starts it"
+	} else {
+		res.Next = "wave_flow status"
+	}
+	return res
+}
+
+func (s *server) flowList(in FlowIn) (string, error) {
+	repo := ""
+	if strings.TrimSpace(in.Repo) != "" {
+		n, err := s.allowed(in.Repo)
+		if err != nil {
+			return "", err
+		}
+		repo = n
+	}
+	st, err := s.flowStore(repo)
+	if err != nil {
+		return "", err
+	}
+	all, err := flows.List(st, repo)
+	if err != nil {
+		return "", err
+	}
+	res := FlowListOut{Flows: []FlowListItem{}}
+	for _, f := range all {
+		if repo == "" && !s.ok(normRepo(f.Repo)) {
+			continue
+		}
+		res.Flows = append(res.Flows, ListItem(f))
+	}
+	return jsonResult(res)
+}
+
+// flowStore is the flow store of the deps of repo; with repo "", of the deps without a repository (every
+// flow is under the same wavego home).
+func (s *server) flowStore(repo string) (flow.Store, error) {
+	d, err := s.flowDeps(repo)
+	if err != nil {
+		return flow.Store{}, err
+	}
+	return d.Store, nil
+}
+
+// ListItem is one flow as list gives it.
+func ListItem(f flow.State) FlowListItem {
+	it := FlowListItem{Flow: f.ID, Name: f.Name, Repo: f.Repo, Status: f.Status, Created: f.Created,
+		Plans: len(f.Meta.Plans), PRURL: f.PRURL}
+	for _, p := range f.Plans {
+		if p.State == "" {
+			continue
+		}
+		if it.States == nil {
+			it.States = map[string]int{}
+		}
+		it.States[p.State]++
+	}
+	return it
+}
+
+// flowByID runs status, stop or resume on the flow in.Flow, after checking its repository is allowed.
+func (s *server) flowByID(ctx context.Context, action string, in FlowIn) (string, error) {
+	id := strings.TrimSpace(in.Flow)
+	if id == "" {
+		return "", fmt.Errorf("wave_flow %s: give flow, the flow id (wave_flow list gives them)", action)
+	}
+	st, err := s.flowStore("")
+	if err != nil {
+		return "", err
+	}
+	project, err := flows.Find(st, id)
+	if err != nil {
+		return "", err
+	}
+	state, err := flows.Open(st, project, id)
+	if err != nil {
+		return "", err
+	}
+	repo, err := s.allowed(state.Repo)
+	if err != nil {
+		return "", err
+	}
+	if in.Repo != "" {
+		if r, err := s.allowed(in.Repo); err != nil {
+			return "", err
+		} else if r != repo {
+			return "", fmt.Errorf("wave_flow %s: flow %s is of %s, not of %s", action, id, state.Repo, in.Repo)
+		}
+	}
+	note, next := "", ""
+	switch action {
+	case "stop", "resume":
+		d, err := s.flowDeps(repo)
+		if err != nil {
+			return "", err
+		}
+		if action == "stop" {
+			err = flows.Stop(d, project, id)
+			note = "no new run or land starts; the runs and lands already going carry on to their end"
+		} else {
+			err = flows.Resume(ctx, d, project, id)
+			note = "the flow's supervisor was started again"
+		}
+		if err != nil {
+			return "", err
+		}
+		next = "wave_flow status"
+		if again, err := flows.Open(d.Store, project, id); err == nil {
+			state = again
+		}
+	}
+	res := StatusResult(state)
+	res.Note, res.Next = note, next
+	return jsonResult(res)
+}
+
+// StatusResult is a flow as status gives it: per plan its state, run, pull request and reason, and the flow's
+// pull request.
+func StatusResult(f flow.State) FlowStatusOut {
+	res := FlowStatusOut{Flow: f.ID, Name: f.Name, Repo: f.Repo, Status: f.Status, Target: f.Target,
+		Branch: f.Branch, Created: f.Created, PRURL: f.PRURL, Plans: []FlowPlanOut{}}
+	for _, p := range f.Plans {
+		res.Plans = append(res.Plans, FlowPlanOut{Plan: p.Name, State: p.State, Run: p.Run, Land: p.Land, PR: p.PR,
+			PRURL: p.PRURL, Reason: p.Reason, Todo: p.Todo, Question: p.Question})
+	}
+	return res
+}
+
+// StateCounts are the counts of a flow's plans per state, in a stable order, as "2 merged, 1 stuck".
+func StateCounts(f flow.State) string {
+	n := map[string]int{}
+	for _, p := range f.Plans {
+		n[p.State]++
+	}
+	keys := make([]string, 0, len(n))
+	for k := range n {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var parts []string
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%d %s", n[k], k))
+	}
+	return strings.Join(parts, ", ")
+}

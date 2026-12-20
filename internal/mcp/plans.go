@@ -1,0 +1,415 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/config"
+	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/planstore"
+)
+
+// The plan store as the tools see it (v1.9 SPEC §5, INTERFACES §6).
+
+// ToolPlan is the tool that stores, reads, lists and removes stored plans.
+const ToolPlan = "wave_plan"
+
+// StorePrefix forces a plan argument to name a stored plan: "store:<name>".
+const StorePrefix = "store:"
+
+// PlanStore is what the tools need of the plan store; *planstore.Store has it, tests use a fake.
+type PlanStore interface {
+	Put(project, name string, files map[string][]byte, check func(core.PlanSource) []planstore.Problem) (planstore.Info, []planstore.Problem, error)
+	Get(project, name string) (core.PlanSource, planstore.Info, error)
+	List(project string) ([]planstore.Info, error)
+	Remove(project, name string) error
+}
+
+// PlanIn is the input of wave_plan.
+type PlanIn struct {
+	Action string            `json:"action"`
+	Repo   string            `json:"repo"`
+	Name   string            `json:"name,omitempty"`
+	Files  map[string]string `json:"files,omitempty"`
+	File   string            `json:"file,omitempty"`
+}
+
+// planDef is wave_plan as tools/list gives it.
+var planDef = toolDef{ToolPlan, "Store, read, list or remove a plan kept outside the repository, in wavego's plan store. " +
+	"put checks the files and stores them (nothing is written into the repository) and answers with the packages, " +
+	"the batches and any warnings, or every problem and stores nothing; get lists a stored plan's files, or with " +
+	"file returns one file's text; list gives the stored plans with their last run; remove deletes one that no run " +
+	"is using. Start a stored plan with wave_start and its name.",
+	[]byte(`{"type":"object","properties":{` +
+		`"action":{"type":"string","enum":["put","get","list","remove"],"description":"put, get, list or remove"},` +
+		`"repo":{"type":"string","description":"the repository the plan belongs to, an absolute path listed in mcp.allow_repos"},` +
+		`"name":{"type":"string","description":"the plan's name: lowercase letters, digits, '.', '-' and '_', such as v1.9; not for list"},` +
+		`"files":{"type":"object","additionalProperties":{"type":"string"},"description":"put: file name to text, such as RUN.tsv, IMPLEMENTATION_PLAN.md, SPEC.md"},` +
+		`"file":{"type":"string","description":"get: one file of the plan to return"}` +
+		`},"required":["action","repo"],"additionalProperties":false}`)}
+
+// CheckPlan checks a plan before it is stored: the errors that stop it from running, and warnings that do
+// not (a package section that makes its brief bigger than the size warning, a package off the plan's own model or effort).
+func CheckPlan(src core.PlanSource) (problems []planstore.Problem, warnings []string) {
+	p, err := plan.Load(src)
+	if err != nil {
+		msg := err.Error()
+		// Name the file, not the place the store reads it from.
+		if i := strings.Index(msg, plan.RunFile+": "); i >= 0 {
+			msg = msg[i+len(plan.RunFile)+2:]
+		}
+		return []planstore.Problem{{File: plan.RunFile, Message: msg}}, nil
+	}
+	const impl = "IMPLEMENTATION_PLAN.md"
+	md, err := src.ReadFile(impl)
+	if err != nil {
+		return []planstore.Problem{{File: impl, Message: "missing; every plan needs one, with a section for each package"}}, nil
+	}
+	warn := config.Default().Run.BriefWarn
+	for _, pk := range p.Packages {
+		sec, err := plan.Section(md, pk.ID)
+		if err != nil || strings.TrimSpace(sec) == "" {
+			problems = append(problems, planstore.Problem{File: impl,
+				Message: fmt.Sprintf("package %s has no section; add a heading that starts with %q", pk.ID, string(pk.ID)+" ")})
+			continue
+		}
+		if int64(len(sec)) > warn {
+			warnings = append(warnings, fmt.Sprintf("package %s: its section alone is %d KB, so its brief will be over "+
+				"the %d KB size warning", pk.ID, (len(sec)+1023)/1024, warn>>10))
+		}
+		// Compared with the plan's own "# model:" and "# effort:" (v2.3 SPEC §4): an empty column never warns.
+		if m := pk.Model; m != "" && m != p.Defaults.Model {
+			warnings = append(warnings, fmt.Sprintf("package %s runs on the model %s, not the plan's %s", pk.ID, m, orNone(p.Defaults.Model)))
+		}
+		if e := pk.Effort; e != "" && e != p.Defaults.Effort {
+			warnings = append(warnings, fmt.Sprintf("package %s runs at the effort %s, not the plan's %s", pk.ID, e, orNone(p.Defaults.Effort)))
+		}
+	}
+	return problems, warnings
+}
+
+// orNone names a plan header's value, or says the plan has none.
+func orNone(v string) string {
+	if v == "" {
+		return "(none)"
+	}
+	return v
+}
+
+// planFileName checks the name of a file of a plan: relative, in slash form, inside the plan.
+func planFileName(name string) error {
+	if strings.TrimSpace(name) == "" {
+		return errors.New("a file needs a name, such as RUN.tsv")
+	}
+	clean := path.Clean(name)
+	if strings.Contains(name, "\\") || path.IsAbs(name) || clean != name || clean == "." || clean == ".." ||
+		strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("the file name %q is not a file inside the plan; use a relative name such as RUN.tsv or notes/a.md", name)
+	}
+	return nil
+}
+
+// project returns the project of a normalized repository: Deps.Project, else the store's name for it.
+func (s *server) project(repo string) (string, error) {
+	if s.d.Project != nil {
+		return s.d.Project(repo)
+	}
+	if p, ok := s.d.Store.(interface {
+		ProjectName(string) (string, error)
+	}); ok {
+		return p.ProjectName(repo)
+	}
+	return filepath.Base(repo), nil
+}
+
+// planResult types (INTERFACES §6).
+type putOut struct {
+	Name     string              `json:"name,omitempty"`
+	Packages int                 `json:"packages,omitempty"`
+	Batches  [][]string          `json:"batches,omitempty"`
+	Warnings []string            `json:"warnings,omitempty"`
+	Stored   bool                `json:"stored"`
+	Problems []planstore.Problem `json:"problems,omitempty"`
+}
+
+type fileOut struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+}
+
+type storedOut struct {
+	Name       string    `json:"name"`
+	Packages   int       `json:"packages"`
+	PutAt      time.Time `json:"put_at"`
+	LastRun    string    `json:"last_run,omitempty"`
+	LastStatus string    `json:"last_status,omitempty"`
+}
+
+func (s *server) plan(_ context.Context, in PlanIn) (string, error) {
+	repo, err := s.allowed(in.Repo)
+	if err != nil {
+		return "", err
+	}
+	switch in.Action {
+	case "put", "get", "list", "remove":
+	default:
+		return "", fmt.Errorf("action %q: give put, get, list or remove", in.Action)
+	}
+	if s.d.Plans == nil {
+		return "", errors.New("the plan store is not available in this server; restart it with a wavego that has one")
+	}
+	project, err := s.project(repo)
+	if err != nil {
+		return "", err
+	}
+	if in.Action == "list" {
+		return s.planList(repo, project)
+	}
+	name := strings.TrimSpace(in.Name)
+	if err := planstore.ValidName(name); err != nil {
+		return "", err
+	}
+	switch in.Action {
+	case "put":
+		return s.planPut(repo, project, name, in.Files)
+	case "get":
+		return s.planGet(project, name, in.File)
+	default:
+		return s.planRemove(repo, project, name)
+	}
+}
+
+func (s *server) planPut(repo, project, name string, files map[string]string) (string, error) {
+	if len(files) == 0 {
+		return "", errors.New("give files: the plan's files by name, at least RUN.tsv and IMPLEMENTATION_PLAN.md")
+	}
+	var bad []planstore.Problem
+	data := map[string][]byte{}
+	for n, text := range files {
+		if err := planFileName(n); err != nil {
+			bad = append(bad, planstore.Problem{File: n, Message: err.Error()})
+			continue
+		}
+		data[n] = []byte(text)
+	}
+	if len(bad) > 0 {
+		sort.Slice(bad, func(i, j int) bool { return bad[i].File < bad[j].File })
+		return jsonResult(putOut{Stored: false, Problems: bad})
+	}
+	var warnings []string
+	check := func(src core.PlanSource) []planstore.Problem {
+		p, w := CheckPlan(src)
+		warnings = w
+		return p
+	}
+	info, problems, err := s.d.Plans.Put(project, name, data, check)
+	if err != nil {
+		return "", err
+	}
+	if len(problems) > 0 {
+		return jsonResult(putOut{Stored: false, Problems: problems})
+	}
+	if id := s.activeOfStored(repo, project, name); id != "" {
+		warnings = append(warnings, fmt.Sprintf("run %s of this plan is active; it keeps the version it started with", id))
+	}
+	return jsonResult(putOut{Name: name, Packages: info.Packages, Batches: info.Batches, Warnings: warnings, Stored: true})
+}
+
+func (s *server) planGet(project, name, file string) (string, error) {
+	src, info, err := s.d.Plans.Get(project, name)
+	if err != nil {
+		return "", storeErr(err, project, name)
+	}
+	if file == "" {
+		out := struct {
+			Name  string    `json:"name"`
+			Files []fileOut `json:"files"`
+		}{Name: name, Files: []fileOut{}}
+		for _, f := range info.Files {
+			out.Files = append(out.Files, fileOut{Name: f.Name, Bytes: f.Bytes})
+		}
+		return jsonResult(out)
+	}
+	if err := planFileName(file); err != nil {
+		return "", err
+	}
+	names, err := src.Files()
+	if err != nil {
+		return "", err
+	}
+	if !containsString(names, file) {
+		return "", fmt.Errorf("the stored plan %s has no file %s; get without file lists its files", name, file)
+	}
+	b, err := src.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	return jsonResult(map[string]string{"name": name, "file": file, "text": string(b)})
+}
+
+func (s *server) planList(repo, project string) (string, error) {
+	infos, err := s.d.Plans.List(project)
+	if err != nil {
+		return "", err
+	}
+	out := struct {
+		Plans []storedOut `json:"plans"`
+		Note  string      `json:"note,omitempty"`
+	}{Plans: []storedOut{}}
+	for _, in := range infos {
+		o := storedOut{Name: in.Name, Packages: in.Packages, PutAt: in.PutAt}
+		if r, ok := s.lastRunOf(repo, project, in.Name); ok {
+			o.LastRun, o.LastStatus = r.ID, r.Status
+		}
+		out.Plans = append(out.Plans, o)
+	}
+	if len(out.Plans) == 0 {
+		out.Note = "no plan is stored for " + repo + "; wave_plan with action put stores one"
+	}
+	return jsonResult(out)
+}
+
+func (s *server) planRemove(repo, project, name string) (string, error) {
+	if _, _, err := s.d.Plans.Get(project, name); err != nil {
+		return "", storeErr(err, project, name)
+	}
+	if id := s.activeOfStored(repo, project, name); id != "" {
+		return "", fmt.Errorf("refused: run %s of the stored plan %s is active or waiting; stop it first (wave_stop)", id, name)
+	}
+	if err := s.d.Plans.Remove(project, name); err != nil {
+		return "", storeErr(err, project, name)
+	}
+	return jsonResult(map[string]bool{"removed": true})
+}
+
+// storeErr says what a store error means to the chat.
+func storeErr(err error, project, name string) error {
+	switch {
+	case errors.Is(err, planstore.ErrNotFound):
+		return fmt.Errorf("no stored plan %s in project %s; wave_plan with action list lists them", name, project)
+	case errors.Is(err, planstore.ErrInUse):
+		return fmt.Errorf("refused: a run of the stored plan %s is active or waiting; stop it first (wave_stop)", name)
+	}
+	return err
+}
+
+// prefixOf returns the prefix of a stored plan, "" when it cannot be read.
+func (s *server) prefixOf(project, name string) string {
+	src, _, err := s.d.Plans.Get(project, name)
+	if err != nil {
+		return ""
+	}
+	p, err := plan.Load(src)
+	if err != nil {
+		return ""
+	}
+	return p.Prefix
+}
+
+// activeOfStored returns the active or waiting run of a stored plan's prefix in repo, "" when there is none.
+func (s *server) activeOfStored(repo, project, name string) string {
+	prefix := s.prefixOf(project, name)
+	if prefix == "" {
+		return ""
+	}
+	if r, ok, _ := s.d.Store.Active(repo, prefix); ok {
+		return r.ID()
+	}
+	if w := s.waitingRuns(repo, prefix); len(w) > 0 {
+		return w[len(w)-1].ID
+	}
+	return ""
+}
+
+// lastRunOf returns the newest run of a stored plan in repo: a run that names the plan, else one of its
+// prefix.
+func (s *server) lastRunOf(repo, project, name string) (core.RunSummary, bool) {
+	runs, err := s.d.Store.Runs(core.RunFilter{})
+	if err != nil {
+		return core.RunSummary{}, false
+	}
+	prefix := s.prefixOf(project, name)
+	var best core.RunSummary
+	found := false
+	for _, r := range runs {
+		if normRepo(r.Repo) != repo {
+			continue
+		}
+		if r.Plan != name && r.Plan != StorePrefix+name && (prefix == "" || r.Prefix != prefix) {
+			continue
+		}
+		if !found || r.Started.After(best.Started) {
+			best, found = r, true
+		}
+	}
+	return best, found
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// storedPlans returns the stored plans of a repository as wave_projects lists them, each marked stored.
+func (s *server) storedPlans(repo string) ([]planOut, error) {
+	if s.d.Plans == nil {
+		return nil, nil
+	}
+	project, err := s.project(repo)
+	if err != nil {
+		return nil, err
+	}
+	infos, err := s.d.Plans.List(project)
+	if err != nil {
+		return nil, err
+	}
+	var out []planOut
+	for _, in := range infos {
+		po := planOut{Dir: in.Name, Packages: in.Packages, Stored: true}
+		src, _, err := s.d.Plans.Get(project, in.Name)
+		var pl *core.Plan
+		if err == nil {
+			pl, err = plan.Load(src)
+		}
+		if err != nil {
+			po.Error = oneLine(err.Error(), 200)
+		} else {
+			po.Prefix, po.Title, po.Packages = pl.Prefix, pl.Title, len(pl.Packages)
+			if r, ok, _ := s.d.Store.Active(repo, pl.Prefix); ok {
+				po.Active = r.ID()
+			}
+			for _, st := range s.waitingRuns(repo, pl.Prefix) {
+				po.Waiting = append(po.Waiting, waitOut{Run: st.ID, After: st.After, Branch: st.AfterBranch})
+			}
+		}
+		out = append(out, po)
+	}
+	return out, nil
+}
+
+// resolve finds the plan wave_start names (SPEC §5): through Deps.ResolvePlan when it is set, else as a
+// folder of the repository, as before v1.9.
+func (s *server) resolve(repo, arg string) (core.PlanSource, error) {
+	if s.d.ResolvePlan != nil && s.d.Plans != nil {
+		project, err := s.project(repo)
+		if err != nil {
+			return nil, err
+		}
+		return s.d.ResolvePlan(repo, project, arg)
+	}
+	if strings.HasPrefix(arg, StorePrefix) {
+		return nil, errors.New("the plan store is not available in this server; give the plan folder relative to the repository")
+	}
+	return plan.RepoDir(repo, arg), nil
+}

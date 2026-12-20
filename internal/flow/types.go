@@ -1,0 +1,117 @@
+// Package flow runs an ordered list of stored plans of one repository on its own: each plan's run starts
+// when the plans it overlaps have merged, and is landed when it finishes (v2.14 SPEC F1-F5).
+package flow
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/config"
+	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/detach"
+	"github.com/Shmeeshmee/wavego/internal/notify"
+)
+
+// Plan states and flow states (SPEC F3).
+const (
+	PlanWaiting = "waiting"
+	PlanRunning = "running"
+	PlanLanding = "landing"
+	PlanMerged  = "merged"
+	PlanStuck   = "stuck"
+	PlanSkipped = "skipped"
+
+	FlowRunning  = "running"
+	FlowStopping = "stopping"
+	FlowStopped  = "stopped"
+	FlowFinished = "finished"
+)
+
+// Meta is a flow as it was made: flow.json.
+type Meta struct {
+	ID, Name, Project, Repo string
+	Plans                   []string // stored plan names, in order
+	Target                  string   // the branch runs and lands aim at
+	Branch                  bool     // the flow branch flag; Target is then flow/<Name>
+	Default                 string   // the repository's default branch
+	Created                 time.Time
+}
+
+// Footprint is what a plan may touch: paths and services (SPEC F2).
+type Footprint struct {
+	Everything bool
+	Why        string   // when Everything: why
+	Paths      []string // cleaned, folders end in "/"
+	Services   []string // "all" for the whole stack
+}
+
+// Lanes are the plans' dependencies and their display in lanes (SPEC F2).
+type Lanes struct {
+	Deps  map[string][]string // plan -> earlier plans it waits for
+	Why   map[string][]string // plan -> one reason per dependency, same order
+	Lanes [][]string          // for display (SPEC F2)
+}
+
+// Event is one line of a flow's events.jsonl.
+type Event struct {
+	Type string          `json:"type"` // flow.created | plan.started | plan.run_ended | plan.landing | plan.merged | plan.stuck | plan.skipped | plan.answered | flow.stopping | flow.stopped | flow.finished | flow.pr | supervisor.started
+	Time time.Time       `json:"time"`
+	Plan string          `json:"plan,omitempty"`
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// PlanState is one plan of a flow, as its events leave it.
+type PlanState struct {
+	Name, State, Run, Land, Reason, Todo string
+	PR                                   int
+	PRURL                                string
+	Question                             string // the open flow question's id, "" when none
+}
+
+// State is a flow: its Meta with the fold of its events.
+type State struct {
+	Meta
+	Status  string
+	Plans   []PlanState // in Meta.Plans order
+	PRURL   string      // the flow branch's closing pull request
+	PID     int         // the supervisor's, from supervisor.started
+	Started time.Time
+}
+
+// Store keeps the flows under Home/flows/<project>/<id>/.
+type Store struct{ Home string }
+
+// CreateIn is what Create is asked to make.
+type CreateIn struct {
+	Repo           string
+	Plans          []string
+	Name           string
+	Branch, DryRun bool
+}
+
+// CreateOut is what Create made, or would make, or why it refused.
+type CreateOut struct {
+	ID       string
+	Lanes    Lanes
+	Target   string
+	Problems []string // refusals; nothing is written when any
+}
+
+// Deps are what the flow functions use; tests fake each.
+type Deps struct {
+	Store  Store
+	Cfg    config.Config
+	Repo   core.Repo
+	Plans  func(repo, name string) (core.PlanSource, error) // a stored plan
+	Runs   core.Store                                       // wavego's run store
+	Forge  core.Forge
+	Pub    core.Publisher
+	Runner core.Runner
+	Exec   func(ctx context.Context, dir string, args ...string) (stdout string, err error) // runs wavego; tests fake it
+	Detach func(o detach.Options) (how, warning string, err error)
+	Notify func(m notify.Message)
+	Clock  core.Clock
+	Out    io.Writer
+}

@@ -1,0 +1,60 @@
+# Run report: s1-20261203-090000
+
+- Status: **stopped (1.2 failed)**
+- Project: alpha (/seed/alpha)
+- Plan: docs/s1, prefix s1, feature branch feat/s1
+- Started: 2026-12-03 09:00:00Z, ended 2026-12-03 09:00:19Z, took 19s
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 2
+- Pull request: none
+
+## Packages
+
+| Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.1 | contracts | done | 11111111 | claude-opus-5-5 | high | 15s | 1s | 4.0k | 800 | 40.0k | 4.0k | $2.00 | 3.0G | - |
+| 1 | 1.2 | feature | failed | - | claude-opus-5-5 | medium | 14s | 5s | 2.0k | 600 | 20.0k | 2.0k | $1.00 | - | verify: go vet failed |
+| 1 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 2 | 2.1 | feature | pending | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 2 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+
+## Totals per model
+
+| Model | Tokens in | Tokens out | Cache read | Cache write | Cost |
+|---|---|---|---|---|---|
+| claude-haiku-4-5 | 1.0k | 300 | 10.0k | 1.0k | $0.50 |
+| claude-opus-5-5 | 5.0k | 1.1k | 50.0k | 5.0k | $2.50 |
+| **all** | 6.0k | 1.4k | 60.0k | 6.0k | $3.00 |
+
+## Reports
+
+### 1.1 (batch 1, done)
+
+PACKAGE: 1.1 First
+STATUS: done
+
+### 1.2 (batch 1, failed)
+
+PACKAGE: 1.2 Second
+STATUS: stopped
+STOP REASON: go vet
+
+### 2.1 (batch 2, pending)
+
+(no report)
+
+## Warnings
+
+- the effort of 1.2 was not passed
+
+## Left to do
+
+- 1.2 failed at verify: go vet failed: read `wavego logs s1-20261203-090000 1.2` and packages/1.2/report.md, then fix it
+- not done yet: 2.1
+- continue the run with `wavego resume s1-20261203-090000`

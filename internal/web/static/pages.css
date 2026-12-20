@@ -1,0 +1,25 @@
+/* The other pages (v2.2 SPEC §5): Queue, run, package, Compare and Settings. Built from the tokens of style.css
+   only; the table look itself is .data-table there. */
+
+/* the first column of a table is the wider one */
+.data-table > thead > tr > :first-child, .data-table > tbody > tr > :first-child { min-width: 9em; }
+
+/* a long id stays on one line, cut with an ellipsis; the whole of it is in its title */
+.cut, .cut-id > a:first-child { display: inline-block; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.cut-wide { max-width: 40em; }
+
+/* the run page's header and the package page's numbers: a row of small cards */
+.run-cards, .numbers { margin: var(--space-3) 0; }
+.run-cards .card, .numbers .card { padding: var(--space-2) var(--space-4); min-width: 0; }
+.run-cards dt, .numbers dt { color: var(--muted); font-size: var(--text-sm); }
+.run-cards dd, .numbers dd { margin: var(--space-1) 0 0; font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; text-align: left; overflow-wrap: anywhere; }
+.run-cards dd .why, .run-cards dd .cap { font-size: var(--text-sm); font-weight: 400; }
+
+/* the package's report in a readable column */
+.report-column { max-width: 100ch; }
+
+/* Queue: the memory estimates, one closed section per project (v2.6 SPEC §1 V9) */
+.est-group { margin: 0 0 var(--space-1); }
+.est-group > summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; }
+.est-group > summary .meta { color: var(--muted); font-size: var(--text-sm); }
+.est-group > .data-table { margin: var(--space-1) 0 var(--space-3); }

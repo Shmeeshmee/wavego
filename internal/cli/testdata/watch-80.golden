@@ -1,0 +1,15 @@
+run 20260105-100000-demo  example-app  feat/demo
+status running  batch 2 of 3  cost $6.93 of $25.00 cap  running for 1h15m
+forecast: done about 12:05Z (11:50Z to 12:35Z), $11.40 in all ($9.80 to $14.20)…
+
+BATCH  PACKAGE  STATE    TIME    TOOL
+1      1.1      done     21m00s  -
+1      1.2      done     34m05s  -
+1      batch-1  done     4m00s   -
+2      2.1      running  12m00s  Bash: go test -short ./internal/sched/.…
+2      2.2      running  3m00s   Edit: internal/term/term.go
+2      2.3      queued   -       -
+3      3.1      pending  -       -
+
+queue: 1 session waits:
+  example-app 2.3 of run 20260105-100000-demo: needs 4096M, 2150M free (for 3m0…

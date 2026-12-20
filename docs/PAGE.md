@@ -1,0 +1,185 @@
+# The web page
+
+`wavego serve` answers a page on `127.0.0.1:7878` (loopback only, no sign-in). Navigation: Queue, Overview,
+Settings, Tickets, Flows, Questions (with a badge of how many wait on you), and a "live" mark while something runs. The header shows the build after the name (the full line
+`wavego <version> (<revision>, <commit time>)` is its tooltip, and the Settings page shows it). When the
+installed binary is newer than the running server, a notice says "A newer wavego is installed; restart
+`wavego serve`." Every page refreshes itself, every `serve.refresh_live` (3
+seconds) while something runs and every `serve.refresh_idle` (15 seconds) otherwise; `wavego doctor` prints the
+address and both periods on its `page` line. Nothing is loaded from another host.
+
+- **Queue** (`/`): what runs, what waits and why, and the recent runs, 25 a page, with a filter box in the
+  language below. The memory estimates are grouped by project, 10 a page, with their own filter box. "Stored plans" lists each project's: name, packages, last run and status, and when it was put.
+- **Tickets** (`/tickets`, the data at `/api/tickets`): one row per ticket with its issue (linked), title,
+  repository, state, whether the merge label counts, its run and pull request (linked), cost and when it changed,
+  filters by repository and state, a totals row, 50 a page. With no ticket it says how to turn tickets on
+  ([Tickets](tickets.md)).
+- **Flows** (`/flows`, the data at `/api/flows`): "Start a flow" takes a repository, its stored plans without an
+  unfinished run in the order chosen, a name and the flow-branch box; **Preview lanes** shows what each plan waits
+  for and why and writes nothing, **Start** is the owner's blessing and is asked once. Below, each flow of the
+  allowed repositories, newest first, with each plan's state, run, pull request and reason, and **Stop** or
+  **Resume**. See [Flows](FLOWS.md). Without flows wired in, the page says they are not available.
+- **Questions** (`/questions`, the data at `/api/questions`): the open questions in two groups, "Waiting on you"
+  (package, ticket and stopped-run questions) and "To review" (defaults from reports), each with its project, its
+  run or issue (linked), package, when it was asked, the text (shown as text, never as HTML), the default where
+  there is one and, for a stopped run, triage's cause and next step. Each has an answer box: **Send** for a package
+  or a ticket, **Resume with this note** for a stopped run, **Confirm** and **Overrule** (with text) for a default.
+  Ctrl+Enter sends (on a default it overrules). `?run=<id>` and `?kind=<kind>` narrow the list, `?all=1` adds older
+  ones, `?part=list` answers only the two groups as a fragment. The run page shows its run's questions with the same
+  boxes, and so does the Tickets page for ticket questions. An answer posts `{text, verdict}` to
+  `/api/questions/<id>/answer` with the page's token, accepted only from the page itself; the line under the box is
+  what answering did, or the refusal. The kinds and what answering each does: [Commands](COMMANDS.md#questions).
+- **Run** and **package** pages: batches and packages with model, effort, services and memory class (sortable by
+  cost and duration), each package's report, tool calls, checks with their logs, memory estimate and peak, and
+  transcript. The run page has a "Plan" section (where the plan came from, its files as text, a link from each
+  package to its section) and shows carried notes under the batch they came from. After a run that had triage, a
+  "Triage" block gives its diagnosis.
+- **Stop and resume**, on the run page: an active run has **Drain** (running sessions finish, nothing new starts)
+  and **Stop now**; a stopped or interrupted plan run has **Resume**; a waiting run has **Cancel**. Each asks once,
+  in the page, saying what will happen, and does nothing without the second click. The answer is the new status,
+  or the reason it was refused (for example a run at its budget, or a dirty checkout). They post to
+  `/api/runs/<id>/stop`, `/api/runs/<id>/resume` and `/api/runs/<id>/cancel`, accepted only from the page itself,
+  and run the same `wavego stop` and `wavego resume --detach` as the chat tools. Besides these and answering
+  questions, the page starts nothing: it never offers a
+  rollback, a land, a start of a plan or a change of the allow list.
+- **Timeline**, on the run page above the packages: one row per package and integration in batch order, with
+  bars for queued, running, checking (each `wavego check` with its slot wait, over the running bar; a failed
+  check in the failed colour) and paused time; each bar's title gives its state, start and duration. Above it:
+  wall time, session time, the speed-up (session time over wall time) and the most sessions at once. Drawn by
+  the server as SVG (`/runs/<id>/timeline`; the data at `/api/runs/<id>/timeline`). Older runs show what their
+  events give and say what is missing.
+- **Forecast**, beside the timeline while a run is active: the expected finish and cost, each with a low and a
+  high value, from the medians and quartiles of ended packages of the same project (same model, effort and
+  memory class in the last 90 days, else any), laid over the run's lanes batch by batch. It is recomputed at
+  every request from what is left now: ended packages count as they ended, a running package counts its median
+  minus the time it has run (past its median: its third quartile minus the time run), and the finish is now plus
+  that, never a time in the past; when the sum gives one, the finish is now plus one minute and it says "overdue". It says how many past
+  packages it rests on, and says why when it has fewer than 3.
+- **Compare** (`/compare?a=<run>&b=<run>`, linked from the run page): two pickers of recent runs with a filter
+  box, the totals side by side with the difference (status, wall and session time, cost, tokens, cache share,
+  packages done and not, resumes, highest peak), then the packages matched by id with model, effort, duration,
+  cost and result, and those only in one run.
+- **Overview** (`/overview`): what the runs of a time range cost and where the time went. Summary cards (runs,
+  packages finished, failure rate, cost, tokens, session hours, cost per merged pull request, queue wait,
+  memory peak), each against the period before; charts of cost by project, packages finished and not, tokens
+  by model, time by tool and in checks, the slowest and most failing checks, the most expensive packages,
+  estimated against measured memory, queue wait and outcomes; the insights: forecast against actual cost and
+  duration (a card with the median error), why runs stop (count, cost and time by cause), the cost of rework
+  (sessions that did not end their package), how parallel runs were (a card with the mean speed-up) and the
+  share of input tokens read from cache; models by type and context per turn (below); and the runs of the
+  range. Every chart has its
+  numbers in a table ("Chart | Table" in its card) and, where it ranks, a "Top 5 | 10 | 25". Clicking a time bucket narrows the range to it;
+  clicking a project, model or package adds it to the filter; the trail at the top leads back. The old
+  `/graphs` and `/weekly` addresses lead here (a `project=` becomes a filter term).
+- **Total rows**: every table of runs or packages (Queue, Overview, run page, a land's pull requests, Compare's
+  "only in" tables) ends with a bold "Total" row: the sums of its cost, tokens and time and the counts of what
+  was done (the run page's peak is the highest, not a sum). It counts every row the filter matches, not only
+  the page shown: "Total of 37 runs (this page: 25)". A cost with partial figures says "$41.20 (2 partial)".
+- **Page size**: under every paged table, "Rows: 10 · 25 · 50 · 100" with the current one marked, then
+  "1–25 of 37" and the page links. The size is in the address (`per`, or `per_<table>` where a page has
+  several, such as `/?per_recent=10`) and the browser remembers it per table; the address wins. They are plain
+  links, so they work with the script off. A table smaller than 10 rows shows no pager.
+- **Settings** (`/settings`): every setting with its value, its default and what it means. The tuning values
+  can be changed there; the rest is shown with the command or file that changes it (see below).
+- **Containers**, on run and package pages: the containers of a package's worktree with state, health,
+  restarts, exit code and memory, and a container's last 300 lines of log (up to 2,000) with the error lines
+  marked and an "errors only" view. Read only: nothing is started, stopped or removed from the page. When a
+  package ends left, failed or interrupted, the last 500 lines of each of its containers' logs are saved in
+  the package folder before the containers are stopped, so the panel still shows them, marked "saved when the
+  package stopped". Without Docker the panel says so.
+
+### The Overview's layout
+
+- **Filter bar**: one row under the title, sticking to the top when the page scrolls, with the trail (all
+  time › last 7 days) above it. Each term of the filter is a chip in the field (`not status: stopped` for a
+  left-out one); typing suggests the keys, then after a key and a colon its values with their counts. Enter
+  or a click adds a chip, Backspace in an empty field removes the last one, a click on a chip leaves it out or
+  removes it, and a term the server does not understand shows as a red chip with the reason as its title.
+  Then the range as a segmented control (24h, 7d, 30d, 90d, All, and Custom with two dates and "Show"), the
+  steps (Auto, Hours, Days, Weeks), "Views" (the saved views, × to remove one, and "Save current view…" at the
+  bottom) and "?" for the syntax below.
+- **Side panel**: 280 px wide beside the charts, with its own scroll; a button in the bar shows or hides it,
+  and the browser remembers which. Below 1100 px it opens over the page as a drawer. At its top the active
+  filters as chips and "Clear all"; then one section per key (project, model, type, status, kind, memory
+  class, pull request, outcome) that opens and closes, each value with its count in the range and the other
+  filters, a colour dot for a project and an "only" link that keeps just that value. A key with more than 8
+  values shows 8 and "Show all" with a search field; values with no runs are dimmed and last.
+- **Chart cards**: the summary cards five to a row on a wide screen, each with its value large, the change
+  as a small pill (red when worse, green when better, grey without a direction) and the details in its title.
+  The charts are cards three to a row from 1400 px, two from 900 px and one below, each with its legend at
+  the top right and "Chart | Table" in its head (the browser remembers the choice per chart). Count axes have
+  whole-number ticks; money, time and tokens name their unit once in the axis title.
+
+Every control has a label and works with the keyboard. The address stays the one source of truth: every
+control only rewrites `q`, `range`, `from`, `to` and `bucket`, and with the script off the page shows a plain
+filter field, the range and step links, the saved views' links and the chips as links, which all still work.
+Tables share one style on every page: a sticky header, a faint stripe, numbers right-aligned, long ids cut
+with … and their full text as a title.
+
+### Models by type, context per turn
+
+Two insights say whether a plan chose its models and sizes well. Both need packages run by this version: older
+history has no turns or type, and is counted as unknown in the chart's note.
+
+- **Models by type**: per model and package type (the `type` column of RUN.tsv), the packages, the share
+  finished on the first session (no resume, no failed check, report `done`), the mean and median cost, the mean
+  duration and the mean turns. A row with fewer than 5 packages is marked "few": read it with care. A smaller
+  model is worth it for a type where it finishes first time about as often as the default for less money; when
+  its first-time share is clearly lower, the resumes and fixes cost more than it saved.
+- **Context per turn**: for the most expensive packages of the range, their turns, context per turn (cache read
+  plus input tokens, divided by turns) and cost; cards give the median context per turn (tokens) and the median
+  turns. A session costs its turns times the context it carries: many turns mean a package too big or a brief
+  that left it searching; a large context per turn means it read or was given too much.
+
+### Range and filter
+
+The Overview obeys one range and one filter, both in the address, so a view can be bookmarked and shared:
+`range=24h|7d|30d|90d|all` (default `7d`) or `from=` and `to=` dates, and `bucket=auto|hour|day|week`. The
+filter (`q=`) can be typed or clicked together in the side panel; both only rewrite the address. It is
+space-separated terms:
+
+| Term | Meaning |
+|---|---|
+| `project:example-app` | runs of that project; `project:example-app,other-app` either of them |
+| `-status:finished` | a leading `-` leaves those out |
+| `model:opus` | a part of the model name is enough |
+| `effort:high`, `plan:docs/demo`, `pkg:1.2` | effort, plan folder, package |
+| `type:docs` | the package's type from RUN.tsv; `type:none` for packages without one |
+| `status:stopped` | `finished`, `stopped`, `interrupted`, `cancelled` or `running` |
+| `kind:land` | `plan`, `land`, or `integration`: the runs that have an integration session (`type:integration`, its old form, still reads) |
+| `class:bare` | memory class: `bare`, `stack` or `svc` |
+| `pr:merged` | `merged`, `open` or `none` |
+| `outcome:resumed` | `resumed`, `pressure`, `uncapped` or `ratelimited` |
+| `demo` | a word without a key matches the run id, the plan folder and the plan title; quotes keep spaces |
+
+For example `/overview?range=30d&q=project:example-app model:opus -status:finished` shows the last 30 days of
+`example-app` runs with an Opus model that did not finish. An unknown key or value shows as a red chip (and under the plain field) and
+that term is ignored; the rest still applies. Switching a project off in a legend adds `-project:` to the filter.
+
+### Saved views
+
+Views › "Save current view…", in the filter bar of the Overview, keeps what the page shows (filter, range and bucket)
+under a name of up to 40 characters. The saved views are listed under "Views" in the bar, the current one
+marked, each with × to remove it. Saving under an existing name asks first ("Replace it" or "Keep it"), then
+replaces that view. At most 50 are kept, in
+`$WAVEGO_HOME/views.json`. A view's link is an ordinary Overview address, so it also works as a bookmark. The
+`/api/views` lists them; saving posts to the same address and removing to `/api/views/remove`, both accepted only
+from the page itself.
+
+### Settings from the page
+
+Changeable on the Settings page: `memory.max_sessions`, `run.max`, `memory.reserve`, `memory.default_estimate`,
+`memory.bare_estimate`, `memory.floor`, `memory.require_cap`, `run.timeout`, `run.stall_timeout`, `run.budget`,
+`run.inline_file`, `run.inline_total`, `notify.desktop`, `notify.questions`, `serve.refresh_live`, `serve.refresh_idle`, `check.max`, `check.nice`, `check.procs`, `land.merge`, `land.rounds`, `land.ci_timeout`,
+`land.keep_going_billing`, `land.copilot_wait`, `land.local_timeout`, `land.delete_branch`, `triage.mode` and `triage.timeout`. A value outside its bounds is refused with the reason. A change rewrites only that key in
+the config file, every other line and comment kept, and is checked to load before it replaces the file. Only
+the page `wavego serve` served can write: each write carries a token made when serve starts.
+
+A running run picks a change up without a restart: before each admission and each memory sample its supervisor
+looks at the config file, and applies the memory values and `max_sessions` at once, `run.max` when the run got
+no `--max`, the timeouts to sessions that start later, and `run.budget` when neither `--budget` nor the plan set
+one. The run's events show one `settings.changed` with the keys.
+
+What stays in the terminal or the config file: `mcp.allow_repos` and `mcp.allow_parents` (`wavego allow`),
+`notify.command`, `triage.max_turns`, `purge.*`, `retention.*`, `run.model`, `run.effort`, `run.path` (`wavego path`), `land.reviewers` and
+`serve.addr` (`--addr`).

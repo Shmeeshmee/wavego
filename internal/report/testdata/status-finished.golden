@@ -1,0 +1,9 @@
+run a1-20261123-090000  alpha  docs/a1  feat/a1
+status finished  started 2026-11-23 09:00:00Z  took 32s
+tokens in 3.1k  out 650  cache read 31.0k  cache write 3.1k  cost $4.10
+pull request https://github.com/seed/alpha/pull/1
+
+BATCH  PACKAGE  STATUS  MODEL            EFFORT  TIME   WAIT  TOKENS  COST   PEAK  NOTE
+1      1.1      done    claude-opus-5-5  medium  1m00s  1s    12.2k   $1.50  3.0G  c0ffee1., uncapped
+1      1.2      done    claude-opus-5-5  medium  1m00s  3s    24.4k   $2.50  5.0G  c0ffee1., uncapped
+1      batch-1  done    claude-opus-5-5  medium  30s    -     1.2k    $0.10  -     bbbb

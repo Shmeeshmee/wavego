@@ -1,0 +1,118 @@
+# Landing pull requests
+
+Once a person has reviewed the pull requests wavego opened, `wavego land` does what the reviews asked. Run it in
+the repository's main checkout; it needs a remote and a signed-in `gh` (`wavego doctor` shows both on its `land`
+line). Without `--pr` it takes the open pull requests wavego's history records for the repository; `--all`
+takes every open pull request of the signed-in user; others must be named with `--pr`.
+
+The reviewers are the logins in `land.reviewers`, or the signed-in user when that is empty. Their newest word
+on a pull request is its answer, given as a review or, since GitHub does not let you approve your own pull
+request, as a comment holding the word on its own line:
+
+| Answer | Comment word | wavego does |
+|---|---|---|
+| approve | `/land` | fixes the open comments, if any, pushes, waits for CI and merges |
+| comments only | (none) | fixes them, pushes, replies under each, waits for CI and merges |
+| request changes | `/hold` | fixes them, pushes, replies, asks the reviewer for a new review, does not merge |
+
+A pull request with no word and no comment from a reviewer is skipped as "not reviewed". Open comments are the
+reviewers' comments newer than the last push and not in a resolved thread; comments of review bots are passed
+on as suggestions. Each fix is one session in a worktree of the pull request's branch
+(`../<repo>-land-<number>`), through the queue like any session. The worktree is detached at the pull request's
+head and pushes to the branch by name, so the branch does not have to be free: it may be checked out in the main
+checkout, which a land never switches or changes. When it is, the report says that folder's copy is now behind
+the remote and gives `git pull --ff-only` to bring it up; it replies `fixed`, `answered` or `disagree`
+per comment, and a disagreement makes the pull request wait for the reviewer instead of merging. Failing
+checks are fixed in the same session, at most `land.rounds` sessions per pull request; a conflict with the base
+is brought in first. A pull request stacked on another waits for it and is skipped when it is not merged; the
+lower one is merged with `merge` so the stack stays valid. A pull request that conflicts with its base just
+before the merge, or whose merge the forge refuses for a conflict (for example because a sibling merged first),
+gets another round: the base is brought in, a session resolves it, CI is awaited and the merge is tried again,
+within `land.rounds`. When the rounds are used up it is left, at stage `conflict`, with the files that conflict. Once the lower one is merged (in this land or
+before it), an upper one that still targets the lower one's branch is re-pointed to the branch the lower one
+went into, brought up to date and its CI awaited again before it is merged (`land.retargeted` in the events).
+
+**By say-so.** `wavego land --reviewed` (and `wave_land` with `reviewed: true`) is for when the owner reviewed
+the pull requests but left no answer on GitHub: each chosen pull request with no answer counts as answered
+"reviewed", which acts like `/land`. Comments of review bots then count as comments to fix, each fixed or
+answered with a reason and its thread resolved before the merge. An answer on GitHub still wins: `/hold` or a
+change request means fix, push and wait; an approval or `/land` is what it was. Nothing else is loosened. The dry
+run and the report say `answer: reviewed (say-so)`, so it is plain where the approval came from.
+
+`--dry-run` shows per pull request what was read and what would be done, and changes nothing. A land is a run
+like any other: its packages are `pr-<number>`, with the results `merged`, `waiting`, `skipped`, `left` or
+`failed` and a reason; `status`, `report`, the page, the budget and notifications work as for a run.
+
+**When CI cannot run.** A check is *blocked* when it ended without running a step and the forge's own annotation
+gives an account reason (payments failed, spending limit, billing, minutes exhausted, runners disabled for the
+account). Any other reason is not blocked, and a check that ran and failed is a failure, whatever a local run
+says. Checks still pending are waited for. When no check failed and every one that did not pass is blocked, and
+`land.keep_going_billing` is on (the default; `land.ci_blocked = "wait"` with no `keep_going_billing` set means off), wavego runs the checks on this machine
+instead, and a pass counts as CI:
+
+- The commands are the lines of `.wavego/checks` **as it is on the base branch**, never the pull request's own
+  copy (one command per line, `#` lines ignored). Without that file, `make check` when the base branch's
+  Makefile has a `check` target. Without either, the pull request waits on you.
+- Each command runs in the land worktree through the same code as `wavego check`, in order, stopping at the
+  first failure, for at most `land.local_timeout` each. A failure goes to a fix session like a failed CI check,
+  then the commands run again, within `land.rounds`.
+- Before the merge a comment is posted once on the pull request: "Merged on local checks. CI could not start:
+  <reason>. Passed locally on <commit>: <commands>." The report has the same line.
+- `wavego doctor` in a repository with a remote shows, on its `ci` line, what a land would run there (read
+  from the remote's default branch) or how to add `.wavego/checks` when there is nothing to run.
+
+### Copilot and billing
+
+**Land waits for Copilot (C1).** Before a pull request's first decision is acted on: when Copilot
+(`copilot-pull-request-reviewer[bot]` or `Copilot`) is among its requested reviewers and has not reviewed yet, the
+land reads its reviews and requested reviewers every minute for up to `land.copilot_wait` (default 15m; 0 does not
+wait). As soon as the review is there (or Copilot is no longer requested) the pull request is read and decided
+again, so all of Copilot's comments are fixed in one session (with `reviewed` they are comments to fix). At the
+ceiling the land goes on without it; the report and the result's reason say "Copilot had not reviewed after 15m;
+landed on CI alone". A pull request with no Copilot request does not wait. The wait holds no session slot and no
+queue place, and a drain or stop ends it. The dry run says "would wait for Copilot's review, at most 15m". Event
+`land.copilot` has `waited` and `outcome` (`reviewed`, `timeout`, `blocked`, `not_requested`).
+
+**Keep going when billing is down (B1).** `land.keep_going_billing` (default on; Settings page: "Keep going when
+GitHub billing is down") replaces `land.ci_blocked` on the page, which stays readable in the config file. On: CI
+that cannot start is replaced by the local checks, as above, and a Copilot blocked by billing is not waited for.
+Off: a pull request with blocked CI waits on you at stage `ci_blocked`, and Copilot is waited for up to the
+ceiling. A real CI failure still blocks, and a merge the forge refuses for required checks still waits on you
+(stage `protected`).
+
+**Copilot blocked (B2).** Copilot counts as blocked when the repository is marked blocked (B3) while the setting
+is on, or when a review or comment by Copilot names a billing or limit reason (`billing`, `spending limit`,
+`quota`, `premium requests`, `usage limit`, `payment`; case ignored). The land then does not wait, the outcome is
+`blocked` and the report says "Copilot is blocked by billing; not waited for".
+
+**Telling you (B3).** Per repository, `$WAVEGO_HOME/billing/<project>.json` holds `blocked_since`, `reason`,
+`link`, `notified` and `merged_local` (number, URL, time). The first land that finds CI blocked by billing marks
+the repository and notifies once, not per pull request, titled `wavego · <project> · billing`: "GitHub billing is
+blocking CI on <repo>. wavego is running the checks locally and carrying on; pull requests merged this way are
+marked merged on local checks. Add funds or raise the limit when you can; nothing is waiting on you. <link>".
+With the setting off, or after a merge refused for required checks, the same opening and then "<repo>'s pull
+requests are waiting on you until CI runs again. <link>". Every merge on local checks is appended to
+`merged_local`. When a later land reads a check that ran (passed or failed), it notifies "CI runs again on <repo>.
+Merged on local checks while billing was blocked: #12 <url>, #15 <url>." and clears the mark. The link is
+`https://github.com/organizations/<owner>/settings/billing` for an organization's repository, else
+`https://github.com/settings/billing`. Events `billing.blocked` and `billing.cleared` are in the land run.
+
+**Waiting on you.** A pull request that is fine but cannot go on without the owner ends as *waiting on you*,
+not as failed, and the report's "Left to do" says what to do for each. By stage: `review`: it waits for its
+reviewer to look again; `ci_blocked`: CI cannot start and no local commands are known (or `land.keep_going_billing` is
+off), so clear the account's block and re-run the checks, or add `.wavego/checks` to the base branch;
+`protected`: the forge refused the merge because required checks did not run, so clear the account's block and
+re-run the checks, or change the base branch's rule on required checks. Either way, run `wavego land` again.
+The status line counts them apart: `finished (4 pull requests: 2 merged, 1 waiting on you, 1 left)`. *Failed*
+is for what broke: a session that crashed, a push that was refused, a worktree that could not be made.
+
+It never merges without a reviewer's word or the owner's say-so, with a failing or pending check, a conflict or an unanswered
+comment; it never forces a push, never uses administrator rights, never switches or changes the main checkout,
+and never reviews code itself.
+
+**A land and memory.** A fix session takes a place in the machine's queue as kind `land`, with its own learned
+estimate, runs in a capped scope when one can be made, and its memory is sampled; a pull request's local check
+commands run inside the same place. A land can also answer a stop by the memory guard: the first time, the
+worktree goes back to where it stood (nothing of the stopped work was pushed) and the session runs once more;
+the second time the pull request is `left`, stage `oom`, with the advice to land fewer at once. The machine-wide
+pressure guard (below) can send that stop: a land's session is one of the sessions it may choose.

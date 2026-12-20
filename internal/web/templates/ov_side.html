@@ -1,0 +1,19 @@
+{{define "ov_side"}}<aside id="ov-panel" class="panel ov-side" aria-label="Filter panel">
+<div class="side-head"><h2>Filters</h2> <button class="btn btn-quiet side-close" type="button" id="ov-side-close" aria-label="Close the filter panel" hidden>×</button></div>
+{{if .Side.Chips}}<p class="side-chips">{{range .Side.Chips}}<a class="chip{{if .Neg}} chip-neg{{end}}" href="{{.Link}}" title="remove this term" aria-label="remove {{.Label}}">{{.Label}} ×</a> {{end}}<a class="side-clear" href="{{.Side.Clear}}">Clear all</a></p>
+{{end}}{{range .Panel}}<div class="pickers" data-key="{{.Key}}">
+<details class="facet" open><summary><h3>{{.Title}}</h3>{{if .Active}} <span class="facet-count" title="active values">{{.Active}}</span>{{end}}</summary>
+{{if .More}}<input class="field facet-search" type="search" aria-label="Search the {{.Title}} values" placeholder="Search {{len .Picks}} values" autocomplete="off" hidden>
+{{end}}<ul class="facet-values">
+{{range .First}}{{template "ov_side_value" .}}{{end}}</ul>
+{{if .More}}<details class="facet-more"><summary>Show all {{len .Picks}}</summary>
+<ul class="facet-values">
+{{range .More}}{{template "ov_side_value" .}}{{end}}</ul>
+</details>
+{{end}}{{if not .Picks}}<p class="empty">None in this range.</p>
+{{end}}</details>
+</div>
+{{end}}</aside>{{end}}
+
+{{define "ov_side_value"}}<li class="facet-value{{if .Active}} is-active{{end}}{{if .Excluded}} is-negated{{end}}{{if not .Count}} is-zero{{end}}"><a class="pick" href="{{.Link}}" data-value="{{.Value}}"><input type="checkbox" tabindex="-1" aria-hidden="true"{{if .Checked}} checked{{end}}> {{if .Color}}<span class="dot {{dotClass .Color}}"></span> {{end}}<span class="facet-name">{{.Label}}</span>{{if .Excluded}} <span class="meta">(left out)</span>{{end}}</a> <span class="facet-count">{{.Count}}</span> <a class="facet-only" href="{{.Only}}" aria-label="only {{.Label}}">only</a></li>
+{{end}}

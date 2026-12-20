@@ -1,0 +1,13 @@
+title: Fix the export (batch 2) (#12)
+
+Closes #12
+
+Make the export keep the column order.
+
+## Fix the export
+
+Run `r1` of `plans/x`.
+
+| Batch | Package |
+|---|---|
+| 1 | 1.1 |

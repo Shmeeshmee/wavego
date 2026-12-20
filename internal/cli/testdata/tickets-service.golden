@@ -1,0 +1,12 @@
+# Written by `wavego tickets timer install`; `wavego tickets timer remove` deletes it.
+[Unit]
+Description=wavego: poll the GitHub issues labelled for wavego
+
+[Service]
+Type=oneshot
+Nice=10
+KillMode=process
+Environment="PATH=/opt/tools/bin:/usr/bin:/bin"
+Environment="WAVEGO_HOME=/var/lib/wavego"
+Environment="WAVEGO_CONFIG=/etc/wavego/config.toml"
+ExecStart="/usr/local/bin/wavego" tickets poll

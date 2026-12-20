@@ -1,0 +1,9 @@
+run 20260105-110000-other  other-app  feat/other
+status waiting (waits for run 20260105-100000-demo to finish)  batch 1 of 1  cost $0.00  running for 1h15m
+waits for run 20260105-100000-demo, then branch feat/other
+forecast: none while the run waits
+
+BATCH  PACKAGE  STATE    TIME  TOOL  TOKENS  MEMORY
+1      1.1      pending  -     -     0       -
+
+queue: no session waits for memory.

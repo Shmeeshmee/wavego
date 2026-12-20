@@ -1,0 +1,71 @@
+{{/* The filter bar (v2.2 SPEC §2): the title and the trail, then one sticky row of chips, range, steps, views
+and help. The title and the trail sit in their own part, ov-head, so every child of main has an id and a
+refresh replaces only the parts that changed (app.js), never the whole page. Parts marked ov-js are hidden
+until filterbar.js shows them; the plain field and links in ov-plain are what the page shows with the script
+off, and the .js .nojs rule of style.css hides them whenever the script runs. The three panels (custom dates,
+views, help) are plain forms and text without the script and popovers with it; filterbar.css keeps them shut
+while the script runs and the bar is not wired yet, so the help is never inline then. When a refresh brings
+new html for the bar, filterbar.js wires it again through wavego.onRefresh. */}}
+{{define "ov_bar"}}<div id="ov-head" class="ov-head"><h1>Overview</h1>
+<p class="trail">{{range $i, $t := .Trail}}{{if $i}} › {{end}}{{if $t.Here}}<strong>{{$t.Label}}</strong>{{else}}<a href="{{$t.Link}}">{{$t.Label}}</a>{{end}}{{end}}</p></div>
+<section id="ov-bar" class="toolbar ov-bar" aria-label="Filter bar">
+<div class="ov-chips ov-js" hidden>
+<label class="ov-chips-label" for="ov-chip-input">Filter</label>
+<div class="chipfield" id="ov-chipfield" data-q="{{.Q}}">
+<input id="ov-chip-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ov-suggest" aria-describedby="ov-filter-help" autocomplete="off" spellcheck="false" placeholder="project:, status:, or a word">
+</div>
+<ul class="popover ov-suggest" id="ov-suggest" role="listbox" aria-label="Suggestions" hidden></ul>
+<script type="application/json" id="ov-facets">{{.Core.Facets}}</script>
+<script type="application/json" id="ov-problems">{{.Problems}}</script>
+</div>
+<div class="ov-pop ov-js" hidden>
+{{- $custom := true}}{{range .Presets}}{{if .Here}}{{$custom = false}}{{end}}{{end}}
+<span class="seg ov-range" id="ov-range" role="group" aria-label="Range">
+{{- range $i, $p := .Presets}}{{$k := "all"}}{{if eq $i 0}}{{$k = "24h"}}{{else if eq $i 1}}{{$k = "7d"}}{{else if eq $i 2}}{{$k = "30d"}}{{else if eq $i 3}}{{$k = "90d"}}{{end}}<a href="{{$p.Link}}" data-value="{{$k}}" title="{{$p.Label}}"{{if $p.Here}} aria-current="true"{{end}}>{{if eq $k "all"}}All{{else}}{{$k}}{{end}}</a>{{end -}}
+<button type="button" id="ov-custom-btn" data-value="custom" aria-controls="ov-custom" aria-pressed="{{$custom}}" title="choose the days">Custom</button></span>
+<div class="popover ov-custom" id="ov-custom" role="group" aria-label="Custom range">
+<form class="ov-dates" method="get" action="/overview">
+<label for="ov-from">From</label><input class="field" id="ov-from" type="date" name="from" value="{{.FromDate}}">
+<label for="ov-to">to</label><input class="field" id="ov-to" type="date" name="to" value="{{.ToDate}}">
+{{range .BoxKeep}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<button class="btn" type="submit">Show</button>
+</form>
+</div>
+</div>
+<div class="ov-steps ov-js" hidden><label for="ov-bucket">Steps</label>
+<select class="field" id="ov-bucket">
+{{- range $i, $b := .Buckets}}{{$k := "week"}}{{if eq $i 0}}{{$k = "auto"}}{{else if eq $i 1}}{{$k = "hour"}}{{else if eq $i 2}}{{$k = "day"}}{{end}}<option value="{{$k}}"{{if $b.Here}} selected{{end}}>{{if eq $k "auto"}}Auto{{else if eq $k "hour"}}Hours{{else if eq $k "day"}}Days{{else}}Weeks{{end}}</option>{{end -}}
+</select></div>
+<button class="btn btn-quiet" type="button" id="ov-panel-toggle" aria-controls="ov-panel" hidden>Filter panel</button>
+<div class="ov-pop ov-pop-end">
+<button class="btn btn-quiet ov-js" type="button" id="ov-views-btn" aria-controls="ov-views" title="saved views" hidden>Views</button>
+<div class="popover ov-views" id="ov-views" role="group" aria-label="Saved views">
+<span class="meta ov-views-head">Saved views</span>
+{{if .ViewsNote}}<span class="why">{{.ViewsNote}}</span>{{else}}<ul class="ov-views-list">{{range .Views}}<li class="ov-view">{{if .Here}}<strong aria-current="page">{{.Name}}</strong>{{else}}<a href="{{.Link}}">{{.Name}}</a>{{end}} <button class="btn-quiet ov-view-remove" type="button" data-name="{{.Name}}" title="remove this saved view" aria-label="remove the saved view {{.Name}}">×</button></li>{{else}}<li class="empty">none yet; name what this page shows under "Save current view…".</li>{{end}}</ul>{{end}}
+<form class="ov-save" id="ov-save" action="/api/views" method="post">
+<label for="ov-view-name">Save current view…</label>
+<input class="field" id="ov-view-name" type="text" name="name" maxlength="40" required autocomplete="off" placeholder="a name, up to 40 characters">
+{{range .Save}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<button class="btn btn-quiet" type="submit">Save</button>
+<span class="meta ov-views-status" role="status"></span>
+</form>
+</div>
+</div>
+<div class="ov-pop ov-pop-end">
+<button class="btn btn-quiet ov-js" type="button" id="ov-help-btn" aria-controls="ov-filter-help" aria-label="Help with the filter syntax" title="filter syntax" hidden>?</button>
+<div class="popover ov-help meta" id="ov-filter-help" role="note">Terms such as <code>project:example-app model:opus -status:stopped</code>: a key, a colon and a value; a leading <code>-</code> leaves those runs out, and <code>status:stopped,cancelled</code> takes either value. The keys are project, model, effort, status, kind, type, pkg, class, pr and outcome. A word without a key looks in the run, the plan folder and the plan title.</div>
+</div>
+<div class="ov-plain ov-nojs nojs">
+<form class="ov-filter" method="get" action="/overview">
+<label for="ov-q">Filter</label>
+<input class="field" id="ov-q" type="search" name="q" value="{{.Q}}" autocomplete="off" spellcheck="false" aria-describedby="ov-filter-help">
+{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<button class="btn" type="submit">Apply</button>
+</form>
+{{if .Problems}}<ul class="problems">{{range .Problems}}<li class="log-error"><code>{{.Term}}</code>: {{.Message}}</li>{{end}}</ul>{{end}}
+{{if .Chips}}<p class="chips">{{range .Chips}}<a class="chip" href="{{.Link}}" title="remove this term">{{.Label}} ×</a> {{end}}</p>{{end}}
+<p class="tabs ranges">Range: {{range $i, $p := .Presets}}{{if $i}} · {{end}}{{if $p.Here}}<strong>{{$p.Label}}</strong>{{else}}<a href="{{$p.Link}}">{{$p.Label}}</a>{{end}}{{end}}</p>
+<p class="tabs buckets">Steps of the time charts: {{range $i, $b := .Buckets}}{{if $i}} · {{end}}{{if $b.Here}}<strong>{{$b.Label}}</strong>{{else}}<a href="{{$b.Link}}">{{$b.Label}}</a>{{end}}{{end}}
+(now in {{.Bucket}}s)</p>
+</div>
+</section>{{end}}

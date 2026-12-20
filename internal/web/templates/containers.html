@@ -1,0 +1,35 @@
+{{if and (not .Containers) (not .Saved) (not .Log)}}<p class="empty">{{.Message}}</p>
+{{else}}<div class="panel containers-panel">
+<h2>Containers</h2>
+{{if .Containers}}
+{{range .Saved}}<p class="containers-saved"><span class="badge badge-muted">saved</span> {{if $.All}}Package {{.Pkg}}: saved{{else}}Saved{{end}} when the package stopped, at {{.At}}. These containers are gone.</p>
+{{end}}
+<table class="table data-table containers">
+<thead><tr>{{if .All}}<th>Package</th>{{end}}<th>Service</th><th>Name</th><th>Image</th><th>State</th><th>Health</th><th class="num">Restarts</th><th class="num">Exit code</th><th class="num">Memory</th><th>Started</th><th>Log</th></tr></thead>
+<tbody>
+{{range .Containers}}<tr>{{if $.All}}<td><a href="/runs/{{$.Run}}/{{.Pkg}}">{{.Pkg}}</a></td>{{end}}<td>{{.Service}}</td><td><span class="cut" title="{{.Name}}">{{.Name}}</span></td><td><code class="cut" title="{{.Image}}">{{.Image}}</code></td><td><span class="badge {{.Badge}}">{{.State}}</span></td><td>{{if .Health}}{{.Health}}{{else}}no health check{{end}}</td><td class="num">{{.Restarts}}</td><td class="num">{{if .Exit}}{{.Exit}}{{else}}still running{{end}}</td><td class="num">{{.Mem}}</td><td>{{.Started}}</td><td><a class="btn btn-quiet" href="{{.LogURL}}" data-containers-url="{{.LogURL}}">Show log</a></td></tr>
+{{end}}
+</tbody>
+</table>
+{{else}}
+<p class="empty">{{.Message}}</p>
+{{end}}
+{{with .Log}}
+<div class="containers-log" data-service="{{.Service}}">
+<h3>Log of {{.Service}}{{if $.All}} (package {{.Pkg}}){{end}}{{if .Name}} <small><code>{{.Name}}</code></small>{{end}}</h3>
+{{if .SavedAt}}<p class="containers-saved"><span class="badge badge-muted">saved</span> Saved when the package stopped, at {{.SavedAt}}.</p>{{end}}
+<div class="tabs">
+<a class="btn{{if .ErrorsOnly}} btn-quiet{{end}}" href="{{.AllURL}}" data-containers-url="{{.AllURL}}">All lines</a>
+<a class="btn{{if not .ErrorsOnly}} btn-quiet{{end}}" href="{{.ErrorsURL}}" data-containers-url="{{.ErrorsURL}}">Errors only ({{.Errors}})</a>
+{{if lt .Tail 2000}}<a class="btn btn-quiet" href="{{.MoreURL}}" data-containers-url="{{.MoreURL}}">Last 2,000 lines</a>{{end}}
+<a class="btn btn-quiet" href="{{.CloseURL}}" data-containers-url="{{.CloseURL}}">Close the log</a>
+</div>
+{{if .Message}}<p class="empty">{{.Message}}</p>{{else}}
+<p class="containers-count">{{.Shown}} of the last {{.Total}} lines shown{{if .Truncated}}; older lines are left out{{end}}.</p>
+<pre class="log">{{range .Lines}}<span class="log-line{{if .Error}} log-error{{end}}" data-n="{{.N}}"><span class="log-n">{{.N}}</span> {{.Text}}</span>
+{{end}}</pre>
+{{end}}
+</div>
+{{end}}
+</div>
+{{end}}

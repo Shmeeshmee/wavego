@@ -1,0 +1,83 @@
+{{/* total: the row that ends a table (a *TotalRow, data.go), apart from the rows by a top border and bold;
+     nothing for nil. */}}
+{{define "total"}}{{with .}}<tfoot><tr><td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}><strong>{{.Label}}</strong>{{with .Page}} <span class="why">({{.}})</span>{{end}}</td>{{range .Cells}}<td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}{{if .Num}} class="num"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{with .Text}}<strong>{{.}}</strong>{{end}}</td>{{end}}</tr></tfoot>{{end}}{{end}}
+
+{{define "picker"}}<label for="cmp-{{.Name}}">{{.Label}}</label>
+<select class="field" id="cmp-{{.Name}}" name="{{.Name}}">
+<option value=""{{if not .Chosen}} selected{{end}}>choose a run</option>
+{{range .Options}}<option value="{{.ID}}"{{if eq .ID $.Chosen}} selected{{end}}>{{.Label}}</option>
+{{end}}</select>{{end}}
+
+{{define "pkgcells"}}{{if .S}}{{with .S}}{{if $.Titles}}<td class="cmp-title">{{dash .Title}}</td>{{end}}{{if .Started}}<td>{{dash .Model}}</td><td>{{dash .Effort}}</td><td class="num">{{.Duration}}</td><td class="num">{{cost .CostUSD}}</td>{{else}}<td colspan="4" class="meta cmp-never">never started</td>{{end}}<td><a class="cmp-open" href="{{.Link}}"><span class="{{badge .Result}}"{{with statusTitle .Result}} title="{{.}}"{{end}}>{{.Result}}</span></a></td>{{end}}{{else}}<td colspan="{{if .Titles}}6{{else}}5{{end}}" class="meta">not in this run</td>{{end}}{{end}}
+
+{{define "diffcell"}}<td class="num cmp-diff{{with .Mark}} {{.}}{{end}}">{{.Diff}}{{with .Pct}} <span class="cmp-pct">({{.}})</span>{{end}}{{with .Mark}} <span class="cmp-mark">{{.}}</span>{{end}}</td>{{end}}
+
+{{define "sidecols"}}{{if .}}<th scope="col">Title</th>{{end}}<th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Duration</th><th scope="col">Cost</th><th scope="col">Result</th>{{end}}
+
+{{define "head"}}<link rel="stylesheet" href="/static/compare.css">
+<link rel="stylesheet" href="/static/pages.css">{{end}}
+
+{{define "content"}}
+<section id="cmp-bar">
+<h1>Compare runs</h1>
+<form class="cmp-pick" method="get" action="/compare">
+<p class="cmp-filter"><label for="cmp-q">Filter</label>
+<input class="field" id="cmp-q" type="search" name="q" value="{{.Q}}" autocomplete="off" spellcheck="false" aria-describedby="cmp-filter-help"></p>
+<p class="meta" id="cmp-filter-help">Narrows both lists with the language of the Overview, such as <code>project:example-app -status:stopped</code>.</p>
+{{if .Problems}}<ul class="problems">{{range .Problems}}<li class="log-error"><code>{{.Term}}</code>: {{.Message}}</li>{{end}}</ul>{{end}}
+<p class="cmp-pickers">
+<span class="cmp-picker">{{template "picker" (pickerOf "a" "First run" .A .Options)}}</span>
+<span class="cmp-picker">{{template "picker" (pickerOf "b" "Second run" .B .Options)}}</span>
+<button class="btn" type="submit">Compare</button>
+</p>
+{{if .NoRuns}}<p class="empty">{{.NoRuns}}</p>{{end}}
+</form>
+</section>
+
+<section id="cmp-body">
+{{if .Message}}<p class="empty cmp-message">{{.Message}}</p>{{end}}
+{{if .Totals}}
+<h2>Totals</h2>
+<p class="meta">The older run is first; each difference is the newer run against it, with its per cent and, where less is better, whether it is better or worse.</p>
+<table class="table data-table cmp-table cmp-totals">
+<thead><tr><th scope="col">Total</th><th scope="col"><a href="{{.A.Link}}">{{.A.ID}}</a></th><th scope="col"><a href="{{.B.Link}}">{{.B.ID}}</a></th><th scope="col">Difference</th></tr></thead>
+<tbody>
+{{range .Totals}}<tr data-key="{{.Key}}"><th scope="row">{{.Label}}</th><td class="num"{{with .ATitle}} title="{{.}}"{{end}}>{{.A}}</td><td class="num"{{with .BTitle}} title="{{.}}"{{end}}>{{.B}}</td>{{template "diffcell" (diffOf .Diff .Pct .Mark)}}</tr>
+{{end}}</tbody>
+</table>
+
+<h2>{{if eq .Noun "pull request"}}Pull requests{{else}}Packages{{end}} in both runs</h2>
+{{if .DifferentPlans}}<p class="cmp-plans">{{.DifferentPlans}}</p>{{end}}
+{{if .Matched}}
+<div class="cmp-scroll">
+<table class="table data-table cmp-table cmp-packages">
+<thead>
+<tr><th scope="col" rowspan="2">{{if eq .Noun "pull request"}}Pull request{{else}}Package{{end}}</th><th scope="colgroup" colspan="{{if .Titles}}6{{else}}5{{end}}"><a href="{{.A.Link}}">{{.A.ID}}</a></th><th scope="colgroup" colspan="{{if .Titles}}6{{else}}5{{end}}"><a href="{{.B.Link}}">{{.B.ID}}</a></th><th scope="colgroup" colspan="2">Difference</th></tr>
+<tr>{{template "sidecols" .Titles}}
+{{template "sidecols" .Titles}}
+<th scope="col">Duration</th><th scope="col">Cost</th></tr>
+</thead>
+<tbody>
+{{range .Matched}}<tr data-pkg="{{.ID}}"><th scope="row">{{.ID}}</th>
+{{template "pkgcells" (cellsOf .A $.Titles)}}{{template "pkgcells" (cellsOf .B $.Titles)}}{{template "diffcell" (diffOf .DurationDiff .DurationPct .DurationMark)}}{{template "diffcell" (diffOf .CostDiff .CostPct .CostMark)}}</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="empty">No {{.Noun}} id is in both runs.</p>{{end}}
+
+{{template "only" (onlyOf . .A .OnlyA)}}
+{{template "only" (onlyOf . .B .OnlyB)}}
+{{end}}
+</section>
+{{end}}
+
+{{define "only"}}<h2>Only in <a href="{{.Run.Link}}">{{.Run.ID}}</a></h2>
+{{if .Pkgs}}<table class="table data-table cmp-table cmp-only" data-run="{{.Run.ID}}">
+<thead><tr><th scope="col">{{if eq .Noun "pull request"}}Pull request{{else}}Package{{end}}</th>{{template "sidecols" .Titles}}</tr></thead>
+<tbody>
+{{range .Pkgs}}{{$s := or .A .B}}<tr data-pkg="{{.ID}}"><th scope="row"><a href="{{$s.Link}}">{{.ID}}</a></th>{{template "pkgcells" (cellsOf $s $.Titles)}}</tr>
+{{end}}</tbody>
+{{template "total" .Total}}
+</table>{{else}}<p class="empty">Every {{.Noun}} of this run is also in the other one.</p>{{end}}{{end}}
+
+{{define "scripts"}}<script src="/static/compare.js"></script>{{end}}

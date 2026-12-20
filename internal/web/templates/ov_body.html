@@ -1,0 +1,97 @@
+{{/* total: the row that ends a table (a *TotalRow, data.go), in bold; nothing for nil. The Overview has no
+     style attribute, so its top border is left to the shared style sheet. */}}
+{{define "total"}}{{with .}}<tfoot><tr><td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}><strong>{{.Label}}</strong>{{with .Page}} <span class="why">({{.}})</span>{{end}}</td>{{range .Cells}}<td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}{{if .Num}} class="num"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{with .Text}}<strong>{{.}}</strong>{{end}}</td>{{end}}</tr></tfoot>{{end}}{{end}}
+
+{{/* ovcard: the label, the value large, the change as a pill and the details in the card's title, shown on
+hover (and kept as text for a screen reader). The pill points up or down with the number and says whether that
+is better or worse: growing is better only for the runs, the packages finished, the speed-up and the cache
+share; it is grey with no direction, and grey without an arrow ("new in this range") when the period before has
+nothing to compare against. A large count is short (994.5M) with the exact figure as its title. */}}
+{{define "ovcard"}}<div class="card" id="card-{{.ID}}"{{if or .Note .Delta}} title="{{.Note}}{{if and .Note .Delta}}; {{end}}{{.Delta}}"{{end}}>
+<div class="card-label">{{.Label}}</div>
+<div class="card-value"{{with .Exact}} title="{{.}}"{{end}}>{{.Value}}</div>
+{{if .Delta}}{{$n := len .Delta}}{{$cut := and (gt $n 26) (eq (slice .Delta (add $n -26)) " against the period before")}}{{$grows := or (eq .ID "runs") (eq .ID "packages") (eq .ID "speedup") (eq .ID "cache")}}{{$dir := or (eq .Trend "up") (eq .Trend "down")}}{{$new := eq .Trend "new"}}{{$good := or (and (eq .Trend "up") $grows) (and (eq .Trend "down") (not $grows))}}<div class="card-pill card-delta {{.Trend}}{{if $new}}{{else if not $dir}} flat{{else if $good}} good{{else}} bad{{end}}" aria-hidden="true">{{if eq .Trend "up"}}▲ {{else if eq .Trend "down"}}▼ {{end}}{{if $cut}}{{slice .Delta 0 (add $n -26)}}{{if $dir}} {{if $good}}better{{else}}worse{{end}}{{end}}{{else}}{{.Delta}}{{end}}</div>{{end}}
+{{if or .Note .Delta}}<div class="ov-sr">{{.Note}}{{if and .Note .Delta}}; {{end}}{{.Delta}}</div>{{end}}
+</div>
+{{end}}
+
+{{/* ovchart: one chart's head (the card's title when the chart is alone in its card, else its own title;
+"Chart | Table", the top and the rank controls) and its body, 360 px tall: the chart, or its table in the same
+room, scrolling past 12 rows. The head always comes first, so it sits at the top of the card. Without the script
+the table is the details under the chart, as before; the script turns it into the Table view. */}}
+{{define "ovchart"}}<div class="ov-chart" id="chart-{{.ID}}">
+<div class="chart-head{{if .Card}} card-head{{end}}">{{if .Card}}{{if .Deep}}<h3>{{.Card}}</h3>{{else}}<h2>{{.Card}}</h2>{{end}}{{else if .Sub}}{{if .Deep}}<h4>{{.Title}}</h4>{{else}}<h3>{{.Title}}</h3>{{end}}{{end}}{{if not .Empty}}<div class="chart-tools">
+<div class="seg ov-view" role="group" aria-label="Show {{.Title}} as" data-ov-view="{{.ID}}" hidden><button type="button" data-value="chart" aria-pressed="true">Chart</button><button type="button" data-value="table" aria-pressed="false">Table</button></div>
+{{if .Tops}}<span class="ov-seg-label" id="top-label-{{.ID}}">Top</span><nav class="seg ov-top" aria-labelledby="top-label-{{.ID}}" data-param="top_{{.ID}}">{{range .Tops}}<a href="{{.Link}}" data-value="{{.Label}}" aria-label="top {{.Label}}"{{if .Here}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
+{{if .Modes}}<nav class="seg ov-by" aria-label="Rank {{.Title}}">{{range .Modes}}<a href="{{.Link}}"{{if .Here}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
+</div>{{end}}</div>
+{{if .Empty}}<div class="chart chart-empty"><p class="empty">{{.Empty}}</p></div>{{if .Note}}<p class="meta ov-note">{{.Note}}</p>{{end}}
+{{else}}
+<div class="chart"><canvas data-ov-chart="{{.ID}}" role="img" aria-label="{{.Title}}"></canvas></div>
+<details id="table-{{.ID}}" class="ov-table"{{if .Table.Open}} open{{end}}>
+<summary>table</summary>
+<div class="ov-table-wrap">
+<table class="table data-table">
+<thead><tr>{{range .Table.Head}}<th{{if .Num}} class="num"{{end}}>{{if .Color}}<span class="dot {{dotClass .Color}}"></span> {{end}}{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Table.Rows}}<tr>{{range .}}<td{{if .Num}} class="num"{{end}}>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</td>{{end}}</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{template "pager" .Table.Pager}}
+</details>
+{{if .Note}}<p class="meta ov-note">{{.Note}}</p>{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "ov_body"}}<div class="ov-main">
+{{if .Empty}}<p class="empty" id="ov-empty">{{.Empty}}</p>{{end}}
+<div class="grid-cards ov-cards">
+{{range .Cards}}{{template "ovcard" .}}{{end}}</div>
+
+<div class="grid-charts ov-charts">
+{{range .Panels}}<div class="panel chart-panel chart-card" id="panel-{{.ID}}">
+{{if gt (len .Charts) 1}}<div class="chart-head card-head"><h2>{{.Title}}</h2></div>
+{{end}}{{range .Charts}}{{template "ovchart" .}}{{end}}
+</div>
+{{end}}</div>
+
+<section id="ov-insights">
+<h2>Insights</h2>
+{{with .Insights}}{{if .Empty}}<p class="empty" id="ov-insights-empty">{{.Empty}}</p>
+{{else}}<div class="grid-cards ov-cards">
+{{range .Cards}}{{template "ovcard" .}}{{end}}</div>
+<div class="grid-charts ov-charts">
+{{range .Panels}}<div class="panel ins-panel chart-card" id="panel-{{.ID}}">
+{{if gt (len .Charts) 1}}<div class="chart-head card-head"><h3>{{.Title}}</h3></div>
+{{end}}{{range .Charts}}{{template "ovchart" .}}{{end}}</div>
+{{end}}</div>
+{{end}}{{end}}</section>
+
+<div class="panel" id="ov-runs">
+<h2>Runs</h2>
+{{if .Runs.Empty}}<p class="empty">{{.Runs.Empty}}</p>
+{{else}}
+<div class="ov-runs-wrap">
+<table class="table data-table runs">
+<thead><tr>{{range .Runs.Head}}<th>{{if .Link}}<a href="{{.Link}}"{{if .Here}} class="here"{{end}}>{{.Label}}</a>{{else}}{{.Label}}{{end}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Runs.Rows}}<tr>
+<td><a href="{{.Link}}">{{.ID}}</a></td>
+<td><a href="{{.ProjectLink}}"><span class="dot {{dotClass .Color}}"></span> {{.Project}}</a></td>
+<td>{{.Plan}}</td>
+<td><span class="badge {{.Badge}}">{{.Status}}</span></td>
+<td>{{.Started}}</td>
+<td class="num">{{.Duration}}</td>
+<td class="num">{{.Packages}}</td>
+<td class="num">{{.Cost}}</td>
+</tr>
+{{end}}</tbody>
+{{template "total" .Runs.Total}}
+</table>
+</div>
+{{template "pager" .Runs.Pager}}
+{{end}}
+</div>
+</div>{{end}}
