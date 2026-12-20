@@ -15,6 +15,8 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/pair"
+	"github.com/Shmeeshmee/wavego/internal/qr"
 	"github.com/Shmeeshmee/wavego/internal/web"
 )
 
@@ -26,6 +28,40 @@ var (
 	// qrEncode draws text as a QR code (qr.Encode); nil: the address is shown as text only.
 	qrEncode func(text string) (qrImage, error)
 )
+
+func init() {
+	qrEncode = func(text string) (qrImage, error) {
+		c, err := qr.Encode(text)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
+	openPairing = func(path string) web.Pairing {
+		return pairAdapter{&pair.Store{Path: path, Now: time.Now}}
+	}
+}
+
+// pairAdapter is a pair.Store seen as a web.Pairing: it turns pair.Device into web.Device.
+type pairAdapter struct{ *pair.Store }
+
+func webDevice(d pair.Device) web.Device {
+	return web.Device{Name: d.Name, Paired: d.Paired, LastSeen: d.LastSeen}
+}
+
+func (a pairAdapter) Check(token, from string) (web.Device, bool) {
+	d, ok := a.Store.Check(token, from)
+	return webDevice(d), ok
+}
+
+func (a pairAdapter) Devices() ([]web.Device, error) {
+	ds, err := a.Store.Devices()
+	out := make([]web.Device, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, webDevice(d))
+	}
+	return out, err
+}
 
 // qrImage is a QR code drawn for the terminal and for the page (*qr.Code).
 type qrImage interface {

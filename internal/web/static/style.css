@@ -105,6 +105,7 @@ nav.top a:hover { color: var(--fg); }
 nav.top .nav-end { margin-left: auto; display: flex; gap: var(--space-3); align-items: baseline; }
 nav.top a.here { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
 nav.top .live { color: var(--running); font-size: var(--fs-s); }
+nav.top .remote { font-size: var(--fs-s); }
 nav.top .live::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .4em; border-radius: 50%; background: var(--running); animation: pulse 2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 
