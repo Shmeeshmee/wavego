@@ -23,14 +23,18 @@
 <h2>Session numbers</h2>
 {{with .Numbers}}{{if .Known}}<dl class="grid-cards numbers">
 <div class="card"><dt>Turns</dt><dd class="turns">{{if .Turns}}{{count .Turns "turn" "turns"}}{{else}}no session has ended yet{{end}}</dd></div>
-<div class="card"><dt>Context per turn</dt><dd class="per-turn">{{if .ContextPerTurn}}{{int .ContextPerTurn}} tokens{{else}}-{{end}}</dd></div>
+{{if .TurnBudget}}<div class="card"><dt>Turn budget</dt><dd class="turn-budget{{if .OverBudget}} error{{end}}">{{count .TurnBudget "turn" "turns"}}{{with .BudgetSource}} <span class="why">({{.}})</span>{{end}}</dd></div>
+{{end}}{{with .WrapUp}}<div class="card"><dt>Wrapped up</dt><dd class="wrap-up">{{.}}</dd></div>
+{{end}}<div class="card"><dt>Context per turn</dt><dd class="per-turn">{{if .ContextPerTurn}}{{int .ContextPerTurn}} tokens{{else}}-{{end}}</dd></div>
 <div class="card"><dt>Brief</dt><dd class="brief-bytes">{{if .BriefBytes}}{{int .BriefBytes}} bytes{{else}}-{{end}}</dd></div>
 <div class="card"><dt>Brief with the inlined files</dt><dd class="brief-inlined-bytes">{{if .BriefInlinedBytes}}{{int .BriefInlinedBytes}} bytes{{else}}-{{end}}</dd></div>
 </dl>
 <div class="numbers-files">
 <h3>Inlined files ({{len .Inlined}})</h3>
 {{if .Inlined}}<ul class="inlined">{{range .Inlined}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="empty">No file was put in the brief whole.</p>{{end}}
-<h3>Outlined files ({{len .Outlined}})</h3>
+{{if .UnusedKnown}}<h3>Inlined and never used ({{len .Unused}})</h3>
+{{if .Unused}}<ul class="inlined-unused">{{range .Unused}}<li><code>{{.Path}}</code> <span class="why">{{.SizeText}}</span></li>{{end}}</ul>{{else}}<p class="empty">The sessions used every inlined file.</p>{{end}}
+{{end}}<h3>Outlined files ({{len .Outlined}})</h3>
 {{if .Outlined}}<ul class="outlined">{{range .Outlined}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="empty">No file was given as an outline.</p>{{end}}
 </div>
 {{else}}<p class="empty numbers-none">{{.Note}}</p>{{end}}{{end}}
