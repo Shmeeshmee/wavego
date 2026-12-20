@@ -1,6 +1,7 @@
 # The web page
 
-`wavego serve` answers a page on `127.0.0.1:7878` (loopback only, no sign-in). Navigation: Queue, Overview,
+`wavego serve` answers a page on `127.0.0.1:7878` (loopback, no sign-in); with `--remote` it also answers paired
+phones over TLS ([REMOTE](REMOTE.md)). Navigation: Queue, Overview,
 Settings, Tickets, Flows, Questions (with a badge of how many wait on you), and a "live" mark while something runs. The header shows the build after the name (the full line
 `wavego <version> (<revision>, <commit time>)` is its tooltip, and the Settings page shows it). When the
 installed binary is newer than the running server, a notice says "A newer wavego is installed; restart
@@ -194,3 +195,21 @@ one. The run's events show one `settings.changed` with the keys.
 What stays in the terminal or the config file: `mcp.allow_repos` and `mcp.allow_parents` (`wavego allow`),
 `notify.command`, `triage.max_turns`, `purge.*`, `retention.*`, `run.model`, `run.effort`, `run.path` (`wavego path`), `land.reviewers` and
 `serve.addr` (`--addr`).
+
+### On a phone
+
+Below 700 px the page fits a phone: the navigation becomes a row that scrolls sideways; tables show their first
+columns and scroll sideways; the Overview's side panel opens as the existing drawer; charts take the full width;
+buttons and fields are at least 44 px high. Queue, run, package, Questions, Flows and Overview are checked at 390 px.
+While the remote listener is on, the header shows "remote on" on both listeners.
+
+### Pair a phone and the paired devices (Settings)
+
+On the loopback page only, Settings has a "Pair a phone" box: **Pair** makes a code (single use, 10 minutes) and
+shows the QR code of `https://<public>/pair#<code>`, the address as text and the certificate's SHA-256 fingerprint
+to compare. The fingerprint and expiry are shown there too. Under it the paired devices are listed with name,
+paired, last seen and **Remove**, which ends that device at once. The data: `POST /api/pair` answers `url`, `qr`,
+`fingerprint`, `expires` and `expires_text`; `POST /api/devices/remove` takes `name`; both are accepted only from
+the page itself. The phone's listener never serves these boxes. From a phone the page can stop and resume runs and
+answer questions, but never start a plan, land, roll back or change the allow list, on either listener. See
+[REMOTE](REMOTE.md).
