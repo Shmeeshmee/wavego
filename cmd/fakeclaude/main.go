@@ -12,7 +12,8 @@
 // empty transcript file is made per session where Claude Code keeps its own. `claude mcp get|add|remove` keeps
 // its servers in $FAKECLAUDE_DIR/mcp.json (mcp.go). {"ask": [questions], "default": text} ends a package with a
 // STATUS: question report; a resumed package, by default, records its prompt in $FAKECLAUDE_DIR/<name>.resumed.md
-// and reports done ({"record_prompt": file} does the same in any script).
+// and reports done ({"record_prompt": file} does the same in any script). {"turns": n, "files": [...], "ms": m}
+// takes n turns, each a tool call (Read, or "tool") on the next file, pausing m ms at each turn boundary.
 package main
 
 import (
