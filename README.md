@@ -153,6 +153,9 @@ make build && make install                                                      
 `wavego doctor` prints one line per item (`ok`, `warning` or `failed`, and what to do) for the build, the config,
 git, the `claude` command, `gh`, Docker, systemd memory caps, notifications, the page and the current repository.
 
+After merging a plan into main, tag it (`git tag v1.1.0`), then `make install`: the version that
+`wavego version` and the page's header show comes from that tag (a commit later it reads `v1.1.0+1`).
+
 ## Quick start
 
 ```
