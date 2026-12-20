@@ -39,9 +39,6 @@ func TestWrapUpPrompt(t *testing.T) {
 
 // TestStubs: the functions later packages write compile with their contract signatures and return zero values.
 func TestStubs(t *testing.T) {
-	if u := Used([]string{"a.go"}, "/w", "/r", []ToolInput{{Name: "Read"}}, ""); u.Used != nil || u.Unused != nil {
-		t.Errorf("Used = %+v", u)
-	}
 	if m := UnusedReads("p", nil, map[core.PackageID][]string{"1.1": {"a.go"}}); m != nil {
 		t.Errorf("UnusedReads = %v", m)
 	}

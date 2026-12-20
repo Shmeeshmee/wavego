@@ -650,7 +650,9 @@ func (r *runner) finalizeOnly(n int, id core.PackageID, baseHead string) {
 // finalize records the verdict and cleans up: a done package's worktree and compose projects are removed,
 // any other package's containers are stopped and its worktree stays.
 func (r *runner) finalize(ev evFn, n int, id core.PackageID, wt, verdict, stage, reason, commit string) {
-	ev(core.EvPkgFinalized, core.PkgFinalizedData{Verdict: verdict, Stage: stage, Reason: reason, Commit: commit})
+	use := r.inlinedUse(id, wt)
+	ev(core.EvPkgFinalized, core.PkgFinalizedData{Verdict: verdict, Stage: stage, Reason: reason, Commit: commit,
+		InlinedUsed: use.Used, InlinedUnused: use.Unused})
 	line := fmt.Sprintf("%s: %s", id, verdict)
 	if reason != "" {
 		line += " (" + reason + ")"
