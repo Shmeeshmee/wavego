@@ -284,3 +284,36 @@ func TestWrapUpTurnsAddUpOverResumes(t *testing.T) {
 		t.Fatal("a package with no budget is watched")
 	}
 }
+
+// TestTurnBudgetOnPkgQueued: pkg.queued records the package's turn budget and its source, also with the
+// wrap-up off (v2.20 SPEC B1); the integration's pkg.queued carries none.
+func TestTurnBudgetOnPkgQueued(t *testing.T) {
+	w, _ := wrapWorld(t, 25, 0)
+	ch := w.start(w.opts())
+	sessionStarted(t, w, 1)
+	last(w)
+	if err := w.wait(ch); err != nil {
+		t.Fatalf("run: %v\n%s", err, w.out.String())
+	}
+	var pkg, other int
+	for _, e := range eventsOf(t, w.store.only(t), core.EvPkgQueued) {
+		var d core.PkgQueuedData
+		if err := e.Decode(&d); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case e.Pkg == "1.1":
+			if d.TurnBudget != 25 || d.TurnBudgetSource != budget.SourceColumn {
+				t.Fatalf("pkg.queued of 1.1: budget %d source %q", d.TurnBudget, d.TurnBudgetSource)
+			}
+			pkg++
+		case d.TurnBudget != 0:
+			t.Fatalf("pkg.queued of %s carries a turn budget %d", e.Pkg, d.TurnBudget)
+		default:
+			other++
+		}
+	}
+	if pkg != 1 || other == 0 {
+		t.Fatalf("pkg.queued: %d of 1.1, %d others", pkg, other)
+	}
+}

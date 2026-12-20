@@ -16,8 +16,17 @@ var wrapPoll = time.Second
 // estimateTurns gives a package its turn budget; tests replace it.
 var estimateTurns = budget.Estimate
 
-// turnSamples is the history the turn estimate learns from: the earlier packages of the run's project.
-var turnSamples = func(r *runner) []budget.Sample { return nil }
+// turnSamples is the history the turn estimate learns from: the earlier packages of the run's project, read
+// as the dry run reads them, so that the run's budget equals the dry-run estimate.
+var turnSamples = func(r *runner) []budget.Sample {
+	s, _ := budget.ReadHistory(r.d.Cfg.Home)
+	return s
+}
+
+// turnBudget is the turn budget of package pk with brief out, the same estimate the dry run prints.
+func (r *runner) turnBudget(pk core.Package, out brief.Output) budget.Budget {
+	return estimateTurns(pk, r.plan, r.historyProject(r.project), max(out.BytesWithInlined, out.Bytes), turnSamples(r))
+}
 
 // wrapUp watches the sessions of one package for its turn budget (v2.20 SPEC B2): once their main-thread
 // turns pass budget × run.turn_budget_margin, the running session is stopped at a turn boundary and resumed
@@ -36,17 +45,22 @@ type wrapUp struct {
 // newWrapUp is the wrap-up watch of package pk with brief out; nil when run.turn_budget_margin is 0 or the
 // package has no turn budget.
 func (r *runner) newWrapUp(pk core.Package, out brief.Output) *wrapUp {
+	return r.wrapUpWith(func() budget.Budget { return r.turnBudget(pk, out) })
+}
+
+// wrapUpWith is newWrapUp with the budget given by b, called only when run.turn_budget_margin is set.
+func (r *runner) wrapUpWith(b func() budget.Budget) *wrapUp {
 	r.cfgMu.Lock()
 	margin := r.d.Cfg.Run.TurnBudgetMargin
 	r.cfgMu.Unlock()
 	if margin <= 0 {
 		return nil
 	}
-	b := estimateTurns(pk, r.plan, r.project, out.BytesWithInlined, turnSamples(r))
-	if b.Turns <= 0 {
+	tb := b()
+	if tb.Turns <= 0 {
 		return nil
 	}
-	return &wrapUp{b: b, margin: margin}
+	return &wrapUp{b: tb, margin: margin}
 }
 
 // watcher returns the function startSession runs beside a session of the package, or nil for no watch.

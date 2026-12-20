@@ -144,6 +144,8 @@ func TestZeroPeakIsNotEmitted(t *testing.T) {
 func TestFirstSampleAfterOneSecond(t *testing.T) {
 	w := newWorld(t, "1.1")
 	w.launc.gate = true
+	// The wrap-up watch (v2.20) is off: its poll would be a second clock waiter.
+	w.tune = func(d *Deps) { d.Cfg.Run.TurnBudgetMargin = 0 }
 	ch := w.start(w.opts())
 	until(t, "the start sample", func() bool { return w.mem.treeCalls() == 1 && w.clock.Waiters() == 1 })
 	w.clock.Advance(999 * time.Millisecond)

@@ -59,8 +59,9 @@ func (r *runner) integrationServices() services {
 
 // acquire queues a session in the machine-wide queue and waits until it is admitted. ok false: drained
 // (nothing to record) when reason is empty, else the reason it can never run. A package passes its brief so
-// that pkg.queued records the brief's sizes (v1.7); an integration passes nil.
-func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services, b *brief.Output) (lease string, est int64, ok bool, reason string) {
+// that pkg.queued records the brief's sizes (v1.7), and its turn budget tb (v2.20); an integration passes nil
+// and a zero budget.
+func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services, b *brief.Output, tb budget.Budget) (lease string, est int64, ok bool, reason string) {
 	est = r.d.Queue.Estimate(r.project, kind, svc.class, r.plan.MemEstimate)
 	req := core.LeaseRequest{RunID: r.id, Project: r.project, Pkg: pkg, Kind: kind, Estimate: est, RunMax: r.runMax(),
 		Force: r.o.Force, Class: svc.class}
@@ -72,6 +73,9 @@ func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services,
 	if b != nil {
 		q.BriefBytes, q.BriefInlinedBytes = b.Bytes, b.BytesWithInlined
 		q.Inlined, q.Outlined = b.Inlined, b.Outlined
+	}
+	if tb.Turns > 0 {
+		q.TurnBudget, q.TurnBudgetSource = tb.Turns, tb.Source
 	}
 	if svc.set {
 		q.Class, q.Services = svc.class, svc.names
@@ -430,7 +434,8 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), Carried: carried, NoProgress: r.stored(),
 		NoteFromOwner: r.resumeNote()})
 
-	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out)
+	tb := r.turnBudget(pk, out)
+	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)
 	if !ok {
 		if why != "" {
 			r.finalize(ev, n, id, "", core.VerdictFailed, core.StageQueue, why, "")
@@ -489,7 +494,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	if svc.class == core.ClassBare {
 		dockerDir = ""
 	}
-	wrap := r.newWrapUp(pk, out)
+	wrap := r.wrapUpWith(func() budget.Budget { return tb })
 	watch := wrap.watcher(r, ev, id)
 	wait := r.startSession(sessionRun{n: n, pkg: id, span: span, spec: spec, lease: lease, est: est, dockerDir: dockerDir,
 		dir: dir, briefBytes: len(out.Brief), watch: watch})
@@ -530,7 +535,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 			if wrap.active() {
 				note = budget.WrapUpPrompt // a resume during the wrap-up keeps its prompt
 			}
-			lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out)
+			lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)
 			if !ok {
 				if why != "" {
 					r.finalize(ev, n, id, wt, core.VerdictFailed, core.StageQueue, why, "")

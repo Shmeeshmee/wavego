@@ -173,6 +173,9 @@ func planFileName(name string) error {
 // when the store keeps no history file it can name).
 func (s *server) planHistory(repo, project string) PlanHistory {
 	h := PlanHistory{Project: project, Repo: repo}
+	if s.d.TurnTooBig != nil {
+		h.TooBig = s.d.TurnTooBig()
+	}
 	if st, ok := s.d.Store.(interface{ Home() string }); ok {
 		h.Samples, _ = budget.ReadHistory(st.Home())
 	}

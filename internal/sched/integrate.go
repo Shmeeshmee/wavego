@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/pr"
@@ -67,7 +68,7 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 		return fail(core.StageIntegration, err.Error(), false)
 	}
 
-	lease, est, admitted, why := r.acquire(ev, pkg, core.KindIntegration, r.integrationServices(), nil)
+	lease, est, admitted, why := r.acquire(ev, pkg, core.KindIntegration, r.integrationServices(), nil, budget.Budget{})
 	if !admitted {
 		if why == "" {
 			return fail(core.StageQueue, "drained while queued", true)
@@ -113,7 +114,7 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 		if note == "" {
 			break
 		}
-		lease, est, admitted, why = r.acquire(ev, pkg, core.KindIntegration, r.integrationServices(), nil)
+		lease, est, admitted, why = r.acquire(ev, pkg, core.KindIntegration, r.integrationServices(), nil, budget.Budget{})
 		if !admitted {
 			if why == "" {
 				return fail(core.StageQueue, "drained while queued", true)

@@ -82,3 +82,19 @@ func TestPlanPutTurns(t *testing.T) {
 		t.Errorf("warnings %q", res.Warnings)
 	}
 }
+
+// v2.20 SPEC B1: a plan check takes run.turn_too_big from Deps.TurnTooBig, read at every check; nil: the default.
+func TestPlanHistoryTooBig(t *testing.T) {
+	n := 120
+	s := &server{d: Deps{TurnTooBig: func() int { return n }}}
+	if h := s.planHistory("/r", "p"); h.TooBig != 120 {
+		t.Fatalf("TooBig %d, want 120", h.TooBig)
+	}
+	n = 80
+	if h := s.planHistory("/r", "p"); h.TooBig != 80 {
+		t.Fatalf("TooBig %d after a config change, want 80", h.TooBig)
+	}
+	if h := (&server{}).planHistory("/r", "p"); h.TooBig != 0 {
+		t.Fatalf("TooBig %d with no reader, want 0 (the default)", h.TooBig)
+	}
+}
