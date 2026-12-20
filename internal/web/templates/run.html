@@ -5,7 +5,7 @@
 {{define "pkgrow"}}
 <tr class="{{.Row.Status}}">
 <td><a href="{{.Link}}">{{.Row.ID}}</a>{{with .Row.Section}} <a class="plan-section" href="{{.}}" title="the package's section of the plan">plan</a>{{end}}</td>
-<td><span class="{{badge .Row.Status}}"{{with statusTitle .Row.Status}} title="{{.}}"{{end}}>{{.Row.Status}}</span>{{if .Row.RateLimited}} <span class="why">rate limited{{if eq .Row.Status "queued"}}, resumes after the pause{{end}}</span>{{end}}{{if .Row.Pressure}} <span class="mark pressure">stopped by the memory guard{{if gt .Row.Pressure 1}} {{.Row.Pressure}} times{{end}}{{if eq .Row.Status "queued"}}, resumes when memory frees{{end}}</span>{{end}}{{if .Row.Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}</td>
+<td><span class="{{badge .Row.Status}}"{{with statusTitle .Row.Status}} title="{{.}}"{{end}}>{{.Row.Status}}</span>{{if .Row.RateLimited}} <span class="why">rate limited{{if eq .Row.Status "queued"}}, resumes after the pause{{end}}</span>{{end}}{{if .Row.Pressure}} <span class="mark pressure">stopped by the memory guard{{if gt .Row.Pressure 1}} {{.Row.Pressure}} times{{end}}{{if eq .Row.Status "queued"}}, resumes when memory frees{{end}}</span>{{end}}{{if .Row.Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}{{if .Row.TurnBudget}} <span class="turns {{if .Row.OverBudget}}error{{else}}why{{end}}"{{if .Row.OverBudget}} title="past the budget times run.turn_budget_margin"{{end}}>turns {{.Row.Turns}} / budget {{.Row.TurnBudget}}</span>{{end}}{{if .Row.WrappedUp}} <span class="mark wrapped-up" title="past its turn budget, wavego asked the session to wrap up">wrapped up</span>{{end}}</td>
 <td class="model">{{dash .Row.Model}}</td><td class="effort">{{dash .Row.Effort}}</td><td class="services">{{dash .Row.Services}}</td><td class="class">{{dash .Row.Class}}</td>
 <td class="num">{{.Row.Duration}}</td><td class="num">{{int .Row.Tokens}}</td><td class="num">{{cost .Row.CostUSD}}</td>
 <td class="num">{{bytes .Row.Peak}}</td>
@@ -40,7 +40,8 @@
 <div class="card run-card" data-card="cost"><dt>Cost</dt><dd class="num">{{cost .Run.CostUSD}}{{if .Run.Budget}} <span class="cap">of {{cost .Run.Budget}} budget</span>{{end}}</dd></div>
 <div class="card run-card" data-card="wall"><dt>Wall time</dt><dd class="num">{{.Run.Duration}}</dd></div>
 <div class="card run-card" data-card="done"><dt>{{if eq .Run.Kind "land"}}Pull requests merged{{else}}Packages done{{end}}</dt><dd class="num">{{.Run.Done}} of {{.Run.Packages}}</dd></div>
-</dl>
+{{if .UnusedKnown}}<div class="card run-card" data-card="unused-inlined"><dt>Inlined and never used</dt><dd class="num">{{.UnusedInlinedText}} <span class="cap">in {{count .UnusedInlinedFiles "file" "files"}}</span></dd></div>
+{{end}}</dl>
 <p class="meta">{{if .Run.After}}{{if eq .Run.Status "waiting"}}waits for{{else}}waited for{{end}} <a href="/runs/{{.Run.After}}">{{.Run.After}}</a>{{if .Run.Branch}}, then {{.Run.Branch}}{{end}} &middot; {{end}}{{.Run.Project}}{{if .RepoName}} &middot; <span class="repo" title="{{.Repo}}">{{.RepoName}}</span>{{end}}{{if ne .Run.Kind "land"}} &middot; plan {{.Plan}} &middot; {{.Run.Feature}}{{end}}{{with .Checkout}}{{if .Path}}
  &middot; works in <code class="checkout" title="{{if .Shared}}the main checkout, shared with you{{else}}the run's own checkout{{end}}">{{.Path}}</code> <span class="why">({{if .Shared}}your folder, shared{{else}}run checkout{{end}})</span>{{end}}{{end}}
  &middot; started {{.Run.Started}} &middot; {{int .Run.Tokens}} tokens
@@ -95,7 +96,7 @@
 {{template "plansection" .PlanView}}
 <section id="batches">
 {{range .Batches}}
-<h2>Batch {{.N}} <span class="{{badge .Status}}">{{.Status}}</span></h2>
+<h2>Batch {{.N}} <span class="{{badge .Status}}">{{.Status}}</span>{{with .CacheShare}} <span class="why cache-share" title="cache read input tokens over all input tokens of the batch's package sessions">cache share {{.}}</span>{{end}}</h2>
 <table class="table data-table packages">
 <thead><tr><th>Package</th><th>State</th><th>Model</th><th>Effort</th><th>Services</th><th>Class</th><th class="num"><a href="{{sortHref $sort "duration"}}" title="sort by duration">Duration{{sortMark $sort "duration"}}</a></th><th class="num">Tokens</th><th class="num"><a href="{{sortHref $sort "cost"}}" title="sort by cost">Cost{{sortMark $sort "cost"}}</a></th><th class="num">Peak memory</th><th>Failure stage</th><th>Reason</th><th>Commit</th></tr></thead>
 <tbody>

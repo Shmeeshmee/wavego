@@ -161,6 +161,13 @@ type PkgRow struct {
 	// Progress is, for a running package, its last progress: "last progress 2 min ago (CPU)" (v2.5 SPEC §2);
 	// empty when none is known.
 	Progress string `json:"progress,omitempty"`
+	// Turns is the package's main-thread turns, its running session's included, and TurnBudget its turn
+	// budget (0: none); OverBudget is true past the budget times run.turn_budget_margin, WrappedUp when wavego
+	// wrapped the package up (v2.20 SPEC B3).
+	Turns      int  `json:"turns,omitempty"`
+	TurnBudget int  `json:"turn_budget,omitempty"`
+	OverBudget bool `json:"over_budget,omitempty"`
+	WrappedUp  bool `json:"wrapped_up,omitempty"`
 }
 
 // BatchRow is one batch of a run.
@@ -176,6 +183,9 @@ type BatchRow struct {
 	// Carried are the notes carried from this batch to the later ones: the wiring lines of its package reports,
 	// each "<pkg>: <text>" (v1.9).
 	Carried []string `json:"carried,omitempty"`
+	// CacheShare is the cache read input tokens over all input tokens of the batch's package sessions, as a
+	// percentage ("73.5%"); "" when they had no input (v2.20 SPEC C1).
+	CacheShare string `json:"cache_share,omitempty"`
 }
 
 // EventRow is one event of the run.
@@ -234,6 +244,14 @@ type RunPage struct {
 	Actions []RunAction `json:"actions,omitempty"`
 	// Triage is the triage of the run's last end; nil when it had none (v2.0 SPEC §4).
 	Triage *TriageView `json:"triage,omitempty"`
+	// UnusedInlined is the size of the inlined files the run's package sessions never used, summed, and
+	// UnusedInlinedFiles how many they are; UnusedKnown is false when no package of the run counted them
+	// (v2.20 SPEC U1).
+	UnusedInlined      int64 `json:"unused_inlined_bytes"`
+	UnusedInlinedFiles int   `json:"unused_inlined_files"`
+	UnusedKnown        bool  `json:"unused_known"`
+	// UnusedInlinedText is UnusedInlined for a person: "12.5 KB".
+	UnusedInlinedText string `json:"-"`
 }
 
 // CheckoutView is the folder a run works in and whether it is the main checkout (the owner's folder).
@@ -453,6 +471,17 @@ type PkgNumbers struct {
 	Inlined           []string `json:"inlined"`
 	Outlined          []string `json:"outlined"`
 	Note              string   `json:"note,omitempty"` // the sentence when Known is false
+	// TurnBudget is the package's turn budget (0: none), BudgetSource where it came from, WrapUp the time
+	// wavego wrapped it up ("" when it did not), OverBudget whether its turns passed the budget times the
+	// margin (v2.20 SPEC B3).
+	TurnBudget   int    `json:"turn_budget,omitempty"`
+	BudgetSource string `json:"budget_source,omitempty"`
+	WrapUp       string `json:"wrap_up,omitempty"`
+	OverBudget   bool   `json:"over_budget,omitempty"`
+	// Unused are the inlined files the package's sessions never used, with their sizes; UnusedKnown is false
+	// when the package did not count them (v2.20 SPEC U1).
+	Unused      []UnusedFile `json:"unused"`
+	UnusedKnown bool         `json:"unused_known"`
 }
 
 // noteOlder is the sentence of the numbers block for a package older than the numbers.
@@ -461,7 +490,7 @@ const noteOlder = "This package ran before wavego kept its turns and the sizes o
 // pkgNumbers sums the package's session.exited events and reads its last pkg.queued that gave the brief's
 // sizes; the file lists come from that event when it carries them, else from the brief in the package folder.
 func pkgNumbers(evs []core.Event, pkg core.PackageID, dir string) PkgNumbers {
-	n := PkgNumbers{Inlined: []string{}, Outlined: []string{}}
+	n := PkgNumbers{Inlined: []string{}, Outlined: []string{}, Unused: []UnusedFile{}}
 	var context int64
 	var listed bool
 	for _, e := range evs {
@@ -960,13 +989,24 @@ func (s *Server) runData(r *http.Request) (any, error) {
 		planMD, _ = readPlanFile(filepath.Join(run.Dir(), PlanDirName), implementationPlan)
 	}
 	carried := carriedByBatch(evs)
+	budgets, margin := s.budgetsOf(evs), s.turnMargin()
 	var all pkgSum
 	for _, b := range st.Batches {
 		br := BatchRow{N: b.N, Status: b.Status, Packages: []PkgRow{}, Carried: carried[b.N]}
 		var sum pkgSum
+		var use core.Usage
 		for _, ps := range b.Packages {
 			row := s.pkgRow(ps)
 			row.noteQueued(queued)
+			row.noteBudget(budgets[ps.ID], ps, margin)
+			use = use.Add(ps.Session.Usage)
+			if pb := budgets[ps.ID]; pb != nil && pb.counted {
+				p.UnusedKnown = true
+				for _, f := range unusedFiles(pb.unused, readBrief(run.Dir(), ps.ID), st.Repo) {
+					p.UnusedInlined += f.Size
+					p.UnusedInlinedFiles++
+				}
+			}
 			row.Section = sectionLink(p.Run.ID, planMD, row.ID)
 			br.Packages = append(br.Packages, row)
 			sum.addPkg(ps, row)
@@ -977,6 +1017,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 			sum.integrations++
 			sum.addSession(*b.Integration, ir)
 		}
+		br.CacheShare = cacheShareText(use)
 		sortPkgs(br.Packages, order)
 		br.Pager = NewPager(r, "b"+strconv.Itoa(b.N), TablePage, len(br.Packages))
 		if len(br.Packages) > 0 || br.Integration != nil {
@@ -985,6 +1026,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 		all.merge(sum)
 		p.Batches = append(p.Batches, br)
 	}
+	p.UnusedInlinedText = fmtKB(p.UnusedInlined)
 	if len(st.Batches) > 1 && all.pkgs > 0 {
 		p.RunTotal = all.row(all.pkgs)
 	}
@@ -1057,6 +1099,19 @@ func (s *Server) pkgData(r *http.Request) (any, error) {
 	p.noteQueued(evs, pkg)
 	p.Pkg.noteQueued(queuedOf(evs))
 	p.Numbers = pkgNumbers(evs, pkg, dir)
+	if b := s.budgetsOf(evs)[pkg]; b != nil {
+		n := &p.Numbers
+		n.TurnBudget, n.BudgetSource, n.WrapUp = b.budget, b.source, b.wrapUpAt
+		if ps := st.Pkg(pkg); ps != nil {
+			p.Pkg.noteBudget(b, *ps, s.turnMargin())
+			n.OverBudget = p.Pkg.OverBudget
+		}
+		if b.counted {
+			n.UnusedKnown = true
+			brief, _ := os.ReadFile(filepath.Join(dir, "brief.md"))
+			n.Unused = unusedFiles(b.unused, string(brief), st.Repo)
+		}
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, "report.md")); err == nil {
 		p.Report = string(b)
 	}

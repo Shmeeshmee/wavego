@@ -16,6 +16,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/filterq"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // The filter language and the range come from filterq; tests put fakes in their place.
@@ -1371,14 +1372,22 @@ func (o *ovReq) insights(q core.Query, diff bool) ovInsights {
 		empty = "No run finished in this range with this filter, so there is nothing to learn from yet. " +
 			"Choose a longer range or remove a filter term."
 	}
+	bs, budgets := budgetsOf(q, o.f)
+	contextCharts := []*ovChart{o.contextChart(in)}
+	if budgets {
+		contextCharts = append(contextCharts, o.budgetChart(bs))
+	}
 	out := ovInsights{Empty: empty, Panels: []ovPanel{
 		{ID: "accuracy", Title: "Forecast against actual", Charts: []*ovChart{o.accuracyCostChart(in), o.accuracyDurationChart(in)}},
 		{ID: "causes", Title: "Why packages stop", Charts: []*ovChart{o.causesChart(in)}},
 		{ID: "rework", Title: "Cost of rework, by project", Charts: []*ovChart{o.reworkChart(in)}},
 		{ID: "parallel", Title: "How parallel the runs were", Charts: []*ovChart{o.parallelChart(in)}},
 		{ID: "models", Title: "Models by type", Charts: []*ovChart{o.modelsChart(in)}},
-		{ID: "context", Title: "Context per turn", Charts: []*ovChart{o.contextChart(in)}},
+		{ID: "context", Title: "Context per turn", Charts: contextCharts},
 	}}
+	if budgets {
+		out.Panels = append(out.Panels, ovPanel{ID: "inlined", Title: "Inlined and never used", Charts: []*ovChart{o.inlinedChart(bs)}})
+	}
 	for _, m := range in.Models {
 		o.types = append(o.types, m.Type)
 	}
@@ -1409,6 +1418,9 @@ func (o *ovReq) insights(q core.Query, diff bool) ovInsights {
 		}
 	}
 	out.Cards = append(insightCards(in, prev, diff), contextCards(in, prev, diff)...)
+	if budgets {
+		out.Cards = append(out.Cards, budgetCard(bs))
+	}
 	return out
 }
 
@@ -1853,4 +1865,95 @@ func badgeOf(status string) string {
 		return "badge-muted"
 	}
 	return "badge-failed"
+}
+
+// ---- turn budgets and inlined reads (v2.20 SPEC B3, U1)
+
+// budgetQuery is the store's query of the turn budgets and inlined reads; a query without it (a fake) leaves the
+// chart, card and table out.
+type budgetQuery interface {
+	Budgets(f core.RunFilter) (store.Budgets, error)
+}
+
+// budgetsOf asks q for the budgets of the filter's range; false when it cannot tell.
+func budgetsOf(q core.Query, f core.RunFilter) (store.Budgets, bool) {
+	bq, ok := q.(budgetQuery)
+	if !ok {
+		return store.Budgets{}, false
+	}
+	b, err := bq.Budgets(f)
+	if err != nil {
+		return store.Budgets{}, false
+	}
+	return b, true
+}
+
+// budgetChart is "Turns against budget": the packages of the range most over their turn budget, their turns and
+// their budget side by side.
+func (o *ovReq) budgetChart(b store.Budgets) *ovChart {
+	c := &ovChart{ID: "budget", Title: "Turns against budget", Kind: "hbar", Unit: "count", Axis: "Package",
+		Empty: "No package of this range went past its turn budget."}
+	turns, budget := ovSeries{Name: "turns"}, ovSeries{Name: "budget"}
+	over, wrapped := ovExtra{Name: "over by"}, ovExtra{Name: "wrapped up"}
+	c.Open = []string{}
+	for _, r := range b.Over {
+		c.Labels = append(c.Labels, string(r.Pkg)+" of "+r.Run)
+		c.Links = append(c.Links, o.toggle("pkg", string(r.Pkg), false))
+		c.Open = append(c.Open, "/runs/"+url.PathEscape(r.Run)+"/"+url.PathEscape(string(r.Pkg)))
+		turns.Data = append(turns.Data, float64(r.Turns))
+		budget.Data = append(budget.Data, float64(r.Budget))
+		over.Cells = append(over.Cells, fmtPct(float64(r.Turns-r.Budget)/float64(r.Budget)))
+		w := "no"
+		if r.WrappedUp {
+			w = "yes"
+		}
+		wrapped.Cells = append(wrapped.Cells, w)
+	}
+	c.Series = []ovSeries{turns, budget}
+	c.Extra = []ovExtra{over, wrapped}
+	if len(b.Over) > 0 {
+		c.Note = fmt.Sprintf("The %s most over their turn budget, of %s with a budget.",
+			plural(len(b.Over), "package"), plural(b.Budgeted, "package"))
+	}
+	return c
+}
+
+// budgetCard is "Packages over budget": how many packages of the range went past their turn budget, and their
+// share of those with a budget.
+func budgetCard(b store.Budgets) ovCard {
+	c := ovCard{ID: "over-budget", Label: "Packages over budget", Value: "no budget yet",
+		Note: "No package of this range has a turn budget."}
+	if b.Budgeted > 0 {
+		c.Value = plural(b.OverCount, "package")
+		c.Note = fmtPct(float64(b.OverCount)/float64(b.Budgeted)) + " of the " + plural(b.Budgeted, "package") +
+			" with a turn budget"
+	}
+	return c
+}
+
+// inlinedChart is "Inlined and never used": per project, the files of the briefs most often inlined and never
+// used, how many times inlined and how many unused. With more than one project the file names its project.
+func (o *ovReq) inlinedChart(b store.Budgets) *ovChart {
+	c := &ovChart{ID: "inlined", Title: "Inlined and never used", Kind: "hbar", Unit: "count", Axis: "File",
+		Empty: "No inlined file of this range went unused."}
+	projects := map[string]bool{}
+	for _, r := range b.Inlined {
+		projects[r.Project] = true
+	}
+	inlined, unused := ovSeries{Name: "times inlined"}, ovSeries{Name: "times unused"}
+	for _, r := range b.Inlined {
+		label, link := r.File, ""
+		if len(projects) > 1 {
+			label, link = r.Project+": "+r.File, o.toggle("project", r.Project, false)
+		}
+		c.Labels = append(c.Labels, label)
+		c.Links = append(c.Links, link)
+		inlined.Data = append(inlined.Data, float64(r.Inlined))
+		unused.Data = append(unused.Data, float64(r.Unused))
+	}
+	c.Series = []ovSeries{inlined, unused}
+	if len(b.Inlined) > 0 {
+		c.Note = "Files put in a brief whole that the package's sessions never referred to; name a line range or drop them from the Reads line."
+	}
+	return c
 }
