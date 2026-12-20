@@ -76,12 +76,13 @@ type PollOptions struct {
 type PollAction struct {
 	Repo   string
 	Number int
+	Key    string           // the Jira key; "" for a GitHub issue (v2.15)
 	State  core.TicketState // the state the ticket is in after it
 	Text   string
 }
 
 func (a PollAction) String() string {
-	return fmt.Sprintf("%s #%d: %s", filepath.Base(a.Repo), a.Number, a.Text)
+	return fmt.Sprintf("%s %s: %s", filepath.Base(a.Repo), core.Ticket{Number: a.Number, Key: a.Key}.Ref(), a.Text)
 }
 
 // PollResult is what one poll did, in order.
@@ -134,6 +135,7 @@ type poller struct {
 	res           *PollResult
 	forge         core.IssueForge
 	trusted       []string
+	jira          bool // the repository takes its tickets from a Jira project (v2.15 J1)
 }
 
 func (p *poller) now() time.Time {
@@ -152,7 +154,7 @@ func (p *poller) act(t core.Ticket, done, would string) {
 	if p.dry {
 		text = would
 	}
-	p.res.Actions = append(p.res.Actions, PollAction{Repo: p.repo, Number: t.Number, State: t.State, Text: text})
+	p.res.Actions = append(p.res.Actions, PollAction{Repo: p.repo, Number: t.Number, Key: t.Key, State: t.State, Text: text})
 }
 
 // save stores the ticket and emits typ for it; a dry run does neither.
@@ -173,7 +175,7 @@ func (p *poller) save(t core.Ticket, typ string) error {
 		emit = func(e core.Event) error { return AppendEvent(p.d.Home, e) }
 	}
 	if err := emit(e); err != nil {
-		return p.errf("#%d: %w", t.Number, err)
+		return p.errf("%s: %w", t.Ref(), err)
 	}
 	return nil
 }
@@ -185,7 +187,8 @@ func (p *poller) run(ctx context.Context) []error {
 		return []error{p.errf("%w", err)}
 	}
 	p.forge = f
-	if p.trusted, err = TrustedLogins(f, cfg.Trusted); err != nil {
+	p.jira = cfg.JiraProject(p.repo) != ""
+	if p.trusted, err = TrustedFor(f, cfg, p.repo); err != nil {
 		return []error{p.errf("%w", err)}
 	}
 	issues := map[int]core.Issue{}
@@ -253,7 +256,8 @@ func (p *poller) labelled(iss core.Issue, known map[int]core.Ticket, hasLabel, h
 	if !hasLabel {
 		label = cfg.MergeLabel // merge_label implies label (L4)
 	}
-	by, ok, err := CheckLabel(p.forge, n, label, p.trusted)
+	ref := p.newTicket(iss).Ref()
+	by, ok, err := checkLabel(p.forge, n, ref, label, p.trusted)
 	if err != nil {
 		return core.Ticket{}, p.errf("%w", err)
 	}
@@ -261,8 +265,12 @@ func (p *poller) labelled(iss core.Issue, known map[int]core.Ticket, hasLabel, h
 		if isKnown {
 			return t, nil // ignored stays ignored, recorded once; dropped stays dropped
 		}
-		t = core.Ticket{Repo: p.repo, Number: n, Title: iss.Title, URL: iss.URL, LabeledBy: by, State: core.TicketIgnored,
-			Reason: untrustedReason(by, label, len(cfg.Trusted) > 0), Updated: p.now()}
+		listed := len(cfg.Trusted) > 0
+		if p.jira {
+			listed = len(cfg.JiraTrusted) > 0
+		}
+		t = p.newTicket(iss)
+		t.LabeledBy, t.State, t.Reason, t.Updated = by, core.TicketIgnored, untrustedReason(by, label, listed, p.jira), p.now()
 		if err := p.save(t, core.EventTicketIgnored); err != nil {
 			return core.Ticket{}, err
 		}
@@ -271,17 +279,17 @@ func (p *poller) labelled(iss core.Issue, known map[int]core.Ticket, hasLabel, h
 	}
 	merge := hasMerge
 	if hasMerge && label != cfg.MergeLabel {
-		if _, merge, err = CheckLabel(p.forge, n, cfg.MergeLabel, p.trusted); err != nil {
+		if _, merge, err = checkLabel(p.forge, n, ref, cfg.MergeLabel, p.trusted); err != nil {
 			return core.Ticket{}, p.errf("%w", err)
 		}
 	}
 	if !p.dry {
 		if err := p.forge.AddLabels(n, LabelWorking); err != nil {
-			return core.Ticket{}, p.errf("claim #%d: add %s: %w", n, LabelWorking, err)
+			return core.Ticket{}, p.errf("claim %s: add %s: %w", ref, LabelWorking, err)
 		}
 	}
-	t = core.Ticket{Repo: p.repo, Number: n, Title: iss.Title, URL: iss.URL, LabeledBy: by, Merge: merge,
-		State: core.TicketPicked, Updated: p.now()}
+	t = p.newTicket(iss)
+	t.LabeledBy, t.Merge, t.State, t.Updated = by, merge, core.TicketPicked, p.now()
 	if err := p.save(t, core.EventTicketPicked); err != nil {
 		return core.Ticket{}, err
 	}
@@ -296,20 +304,35 @@ func (p *poller) labelled(iss core.Issue, known map[int]core.Ticket, hasLabel, h
 	return t, nil
 }
 
-// keepInStep updates a ticket in the flow from its issue: the title, and whether merge_label counts (L4).
+// newTicket is the ticket of a new issue, before its state: the repository, the number, the title, the
+// address and, for a Jira project, the key and the source.
+func (p *poller) newTicket(iss core.Issue) core.Ticket {
+	t := core.Ticket{Repo: p.repo, Number: iss.Number, Title: iss.Title, URL: iss.URL}
+	if p.jira {
+		t.Key, t.Source = iss.Key, core.TicketSourceJira
+	}
+	return t
+}
+
+// keepInStep updates a ticket in the flow from its issue: the title, the Jira key (an issue moved to another
+// project gets a new one), and whether merge_label counts (L4).
 func (p *poller) keepInStep(t core.Ticket, iss core.Issue, hasMerge bool) (core.Ticket, error) {
 	merge := false
 	if hasMerge {
 		var err error
-		if _, merge, err = CheckLabel(p.forge, iss.Number, p.d.Config.MergeLabel, p.trusted); err != nil {
+		if _, merge, err = checkLabel(p.forge, iss.Number, t.Ref(), p.d.Config.MergeLabel, p.trusted); err != nil {
 			return t, p.errf("%w", err)
 		}
 	}
-	if merge == t.Merge && iss.Title == t.Title {
+	key, url := t.Key, t.URL
+	if p.jira && iss.Key != "" {
+		key, url = iss.Key, iss.URL
+	}
+	if merge == t.Merge && iss.Title == t.Title && key == t.Key && url == t.URL {
 		return t, nil
 	}
 	was := t.Merge
-	t.Merge, t.Title, t.Updated = merge, iss.Title, p.now()
+	t.Merge, t.Title, t.Key, t.URL, t.Updated = merge, iss.Title, key, url, p.now()
 	if err := p.save(t, ""); err != nil {
 		return t, err
 	}
@@ -324,7 +347,8 @@ func (p *poller) keepInStep(t core.Ticket, iss core.Issue, hasMerge bool) (core.
 
 // unlabelled handles a known ticket whose issue is not among the open labelled ones: closed, or its label
 // was removed (P4). It is dropped unless it is already done with, or being merged: the merge itself closes the
-// issue through `Closes #n`, and Advance still has to move the ticket to merged.
+// issue through `Closes #n`, and Advance still has to move the ticket to merged. A Jira issue whose status is
+// in the Done category is closed (the Jira forge reports it so, v2.15 J3).
 func (p *poller) unlabelled(t core.Ticket) (core.Ticket, error) {
 	switch t.State {
 	case core.TicketDropped, core.TicketIgnored, core.TicketMerged, core.TicketMerging:
@@ -332,10 +356,13 @@ func (p *poller) unlabelled(t core.Ticket) (core.Ticket, error) {
 	}
 	iss, err := p.forge.Issue(t.Number)
 	if err != nil {
-		return t, p.errf("#%d: %w", t.Number, err)
+		return t, p.errf("%s: %w", t.Ref(), err)
 	}
 	cfg := p.d.Config
 	reason := "the issue was closed"
+	if p.jira {
+		reason = "the issue's status is in the Done category"
+	}
 	if iss.State != core.IssueClosed {
 		if slices.Contains(iss.Labels, cfg.Label) || slices.Contains(iss.Labels, cfg.MergeLabel) {
 			return t, nil // labelled after the list was read: the next poll sees it
@@ -367,7 +394,7 @@ func (p *poller) advance(ctx context.Context, t core.Ticket) error {
 	}
 	nt, err := adv(ctx, p.d.Deps, t)
 	if err != nil {
-		return p.errf("#%d: move on from %s: %w", t.Number, t.State, err)
+		return p.errf("%s: move on from %s: %w", t.Ref(), t.State, err)
 	}
 	if reflect.DeepEqual(nt, t) {
 		return nil
@@ -381,12 +408,16 @@ func (p *poller) advance(ctx context.Context, t core.Ticket) error {
 	return nil
 }
 
-func untrustedReason(by, label string, listed bool) string {
+func untrustedReason(by, label string, listed, jira bool) string {
 	switch {
 	case by == "":
 		return "no labeled event found for " + label
+	case listed && jira:
+		return "labelled " + label + " by " + by + ", who is not in tickets.jira_trusted"
 	case listed:
 		return "labelled " + label + " by " + by + ", who is not in tickets.trusted"
+	case jira:
+		return "labelled " + label + " by " + by + ", not the account the Jira token belongs to"
 	default:
 		return "labelled " + label + " by " + by + ", not the login gh is signed in as"
 	}

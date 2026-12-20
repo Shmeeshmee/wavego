@@ -2,8 +2,10 @@ package tickets
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 )
 
@@ -19,6 +21,26 @@ func TrustedLogins(f core.IssueForge, trusted []string) ([]string, error) {
 	}
 	if me = strings.TrimSpace(me); me == "" {
 		return nil, fmt.Errorf("tickets: gh gave no login; run gh auth status, or set tickets.trusted")
+	}
+	return []string{me}, nil
+}
+
+// TrustedFor is the list of logins whose label counts on the tickets of repo: TrustedLogins for a GitHub
+// repository; for a repository of tickets.jira_projects, the Jira account ids of tickets.jira_trusted, or when it
+// is empty the account the token belongs to (v2.15 J1).
+func TrustedFor(f core.IssueForge, cfg config.Tickets, repo string) ([]string, error) {
+	if cfg.JiraProject(repo) == "" {
+		return TrustedLogins(f, cfg.Trusted)
+	}
+	if len(cfg.JiraTrusted) > 0 {
+		return cfg.JiraTrusted, nil
+	}
+	me, err := f.Me()
+	if err != nil {
+		return nil, fmt.Errorf("tickets: which Jira account the token belongs to: %w", err)
+	}
+	if me = strings.TrimSpace(me); me == "" {
+		return nil, fmt.Errorf("tickets: Jira gave no account id; run wavego tickets jira check, or set tickets.jira_trusted")
 	}
 	return []string{me}, nil
 }
@@ -40,9 +62,14 @@ func IsTrusted(login string, trusted []string) bool {
 // CheckLabel applies SPEC L3 to one label of issue number: by is who made the latest "labeled" event that put
 // it there ("" when there is none), ok whether by is trusted.
 func CheckLabel(f core.IssueForge, number int, label string, trusted []string) (by string, ok bool, err error) {
+	return checkLabel(f, number, "#"+strconv.Itoa(number), label, trusted)
+}
+
+// checkLabel is CheckLabel with the ticket's Ref for the error.
+func checkLabel(f core.IssueForge, number int, ref, label string, trusted []string) (by string, ok bool, err error) {
 	by, _, found, err := f.LabeledBy(number, label)
 	if err != nil {
-		return "", false, fmt.Errorf("tickets: who labelled #%d %s: %w", number, label, err)
+		return "", false, fmt.Errorf("tickets: who labelled %s %s: %w", ref, label, err)
 	}
 	if !found {
 		return "", false, nil
