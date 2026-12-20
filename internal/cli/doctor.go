@@ -96,6 +96,12 @@ type doctorEnv struct {
 	// DeployActions returns the GitHub Actions calls for a repository of deploy.targets (v2.18 D1); nil, or a
 	// nil answer: they cannot be made, and each deploy line fails.
 	DeployActions func(repo string) deploy.Actions
+	// RemoteState reads what a running `wavego serve --remote` keeps (readRemoteState); nil: it is off.
+	RemoteState func() (remoteState, bool)
+	// RemoteCert reads the remote listener's certificate (web.ReadCert); nil, or an error: there is none.
+	RemoteCert func() (fingerprint string, notAfter time.Time, err error)
+	// Devices lists the paired phones; nil: none are known.
+	Devices func() ([]web.Device, error)
 }
 
 // systemPath is the PATH a session is sure to have wherever its run was started from: the default PATH of
@@ -124,6 +130,24 @@ var newDoctorEnv = func() doctorEnv {
 		JiraCheck: jira.Check,
 		DeployActions: func(repo string) deploy.Actions {
 			return deployActions(newForge(repo))
+		},
+		RemoteState: func() (remoteState, bool) { return readRemoteState(cfg.Home) },
+		RemoteCert: func() (string, time.Time, error) {
+			dir, err := remoteDir()
+			if err != nil {
+				return "", time.Time{}, err
+			}
+			return web.ReadCert(dir)
+		},
+		Devices: func() ([]web.Device, error) {
+			if openPairing == nil {
+				return nil, nil
+			}
+			p, err := pairing(cfg.Home)
+			if err != nil {
+				return nil, err
+			}
+			return p.Devices()
 		},
 		Estimates: func() ([]core.EstimateRow, error) {
 			q, err := queue.Open(cfg.Home, cfg.Memory, mem.NewProbe())
@@ -215,6 +239,7 @@ func doctor(e doctorEnv) []doctorLine {
 	doctorNotify(e, add)
 	doctorTriage(e, add)
 	doctorPage(e, add)
+	doctorRemote(e, add)
 	doctorTickets(e, add)
 	doctorJira(e, add)
 	doctorDeploy(e, add)
@@ -531,6 +556,54 @@ func doctorPage(e doctorEnv, add addFn) {
 	}
 	add(levelOK, "page", "`wavego serve` answers at http://%s/; the page refreshes every %s while something runs and every %s otherwise "+
 		"(serve.refresh_live, serve.refresh_idle; changeable on its Settings page)", sv.Addr, live, idle)
+}
+
+// certWarn is how near its end the remote listener's certificate makes the remote line a warning.
+const certWarn = 30 * 24 * time.Hour
+
+// doctorRemote says whether the page's remote listener for paired phones is on (v2.19 P1): its address, the
+// certificate's fingerprint and expiry and the paired devices.
+func doctorRemote(e doctorEnv, add addFn) {
+	var parts []string
+	level := levelOK
+	st, on := remoteState{}, false
+	if e.RemoteState != nil {
+		st, on = e.RemoteState()
+	}
+	if on {
+		parts = append(parts, fmt.Sprintf("the page's remote listener is on at %s; phones open https://%s/", st.Addr, st.Public))
+	} else {
+		parts = append(parts, "the page's remote listener is off (`wavego serve --remote 0.0.0.0:7443` serves the page to paired phones)")
+	}
+	fp, notAfter := st.Fingerprint, st.NotAfter
+	if !on && e.RemoteCert != nil {
+		if f, na, err := e.RemoteCert(); err == nil {
+			fp, notAfter = f, na
+		}
+	}
+	if fp != "" {
+		parts = append(parts, fmt.Sprintf("certificate SHA-256 %s, expires %s", fp, notAfter.Local().Format("2006-01-02")))
+		if time.Until(notAfter) < certWarn {
+			level = levelWarning
+			parts = append(parts, "it is made again at the next `wavego serve --remote` once it is within a day of its end; phones then warn again")
+		}
+	}
+	if e.Devices != nil {
+		if ds, err := e.Devices(); err != nil {
+			level = levelWarning
+			parts = append(parts, fmt.Sprintf("the paired devices cannot be read: %v", err))
+		} else if len(ds) == 0 {
+			parts = append(parts, "no phone is paired")
+		} else {
+			names := make([]string, 0, len(ds))
+			for _, d := range ds {
+				names = append(names, d.Name)
+			}
+			sort.Strings(names)
+			parts = append(parts, fmt.Sprintf("%d paired device(s): %s (`wavego pair --remove <name>` ends one)", len(ds), strings.Join(names, ", ")))
+		}
+	}
+	add(level, "remote", "%s", strings.Join(parts, "; "))
 }
 
 // doctorTickets says which repositories' labelled issues wavego works on, the state of the timer that polls
