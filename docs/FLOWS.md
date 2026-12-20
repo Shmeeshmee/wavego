@@ -8,7 +8,7 @@ every land it starts is `--reviewed` ([Landing](LANDING.md)).
 wavego flow create <plan>... [--name N] [--branch] [--dry-run] [--json]
 wavego flow status <flow> [--json]      wavego flow list [--all] [--json]
 wavego flow stop <flow>                 wavego flow resume <flow>
-wavego flow answer <flow> <plan> <text>
+wavego flow answer <flow> <plan> <text>  (text: skip, retry, or a note for the fix session)
 ```
 
 The same is the tool `wave_flow` ([MCP](MCP.md#tools)) and the "Start a flow" button of the `/flows` page
@@ -80,7 +80,16 @@ A plan stuck after a land is a blocking question of kind `flow`, id `f:<flow>:<p
 request, the land's reason and to-do; default "retry". It is listed by `wavego questions`, the page and
 `wave_answer`, and notified when `notify.questions` is on. Answering `skip` (or verdict `overrule`) marks the
 plan `skipped`, leaves its pull request open and lets its dependents start; anything else (`confirm`, `answer`)
-queues the land again. The answer is an event of the flow. A plan stuck because its run stopped has no flow
+queues the land again. The answer is an event of the flow.
+
+The text of the answer is the owner's note for the fix session. `skip` (or verdict `overrule`) skips the plan, as
+above. `retry`, an empty text or verdict `confirm` lands again with no note. Any other text lands again with that
+text as the note: `wavego land --pr <n> --reviewed --detach --note <text>` ([Landing](LANDING.md)), at most 2000
+characters. `flow status` (and `wave_flow` status, `note` per plan) and the flow's page show the note next to the
+land it went to. On the Questions page the flow question's box has a text field, "Note for the fix session
+(optional)", beside Retry and Skip: Retry with text in the field sends it as the note, Skip ignores the field.
+
+A plan stuck because its run stopped has no flow
 question: the run's stopped question stands for it.
 
 ## F5 Target and the flow branch
