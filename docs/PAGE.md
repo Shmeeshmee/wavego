@@ -16,9 +16,17 @@ address and both periods on its `page` line. Nothing is loaded from another host
   ([Tickets](tickets.md)).
 - **Flows** (`/flows`, the data at `/api/flows`): "Start a flow" takes a repository, its stored plans without an
   unfinished run in the order chosen, a name and the flow-branch box; **Preview lanes** shows what each plan waits
-  for and why and writes nothing, **Start** is the owner's blessing and is asked once. Below, each flow of the
-  allowed repositories, newest first, with each plan's state, run, pull request and reason, and **Stop** or
-  **Resume**. See [Flows](FLOWS.md). Without flows wired in, the page says they are not available.
+  for and why and writes nothing, **Start** is the owner's blessing and is asked once. The preview, and each flow
+  below, is drawn as a tree: a graph the server draws in SVG inside the page (no script, no other host), one box
+  per plan in columns by depth, a line from each dependency to the plan that waits for it (its tooltip is the
+  reason, such as "shares internal/land/pr.go"). A box has the plan's name, its state as a coloured pill (waiting,
+  running, landing, merged, stuck, skipped) and, when known, its run and pull request as links. Above the graph
+  "N plans, M at once at most" (the widest column); below 900 px the graph scrolls sideways. Under it stays the
+  table of plans. Each flow of the allowed repositories, newest first, has each plan's state, run, pull request and
+  reason, and **Stop** or **Resume**; a running flow also has **Add plans**, which adds stored plans at the end of
+  the flow (the owner's blessing, as Start). The data of `/api/flows`: the rows have `at_once`, `can_add` and
+  `add_plans`; the preview answer has `graph` (the SVG) and `at_once`; `POST /api/flows` takes the action `add`
+  (`flow`, `plans`, `confirm`). See [Flows](FLOWS.md). Without flows wired in, the page says they are not available.
 - **Questions** (`/questions`, the data at `/api/questions`): the open questions in two groups, "Waiting on you"
   (package, ticket, stopped-run and flow questions) and "To review" (defaults from reports), each with its project, its
   run or issue (linked), package, when it was asked, the text (shown as text, never as HTML), the default where
@@ -136,7 +144,8 @@ history has no turns or type, and is counted as unknown in the chart's note.
 ### Range and filter
 
 The Overview obeys one range and one filter, both in the address, so a view can be bookmarked and shared:
-`range=24h|7d|30d|90d|all` (default `7d`) or `from=` and `to=` dates, and `bucket=auto|hour|day|week`. The
+`range=24h|7d|30d|90d|all` (default `7d`) or `from=` and `to=` dates, and `bucket=auto|hour|day|week` (the plural `hours|days|weeks` is read as the singular; the links the
+page writes keep the singular). The
 filter (`q=`) can be typed or clicked together in the side panel; both only rewrite the address. It is
 space-separated terms:
 
