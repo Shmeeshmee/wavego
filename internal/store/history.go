@@ -104,6 +104,13 @@ type HistoryPkg struct {
 	Type                          string `json:",omitempty"`
 	Turns                         int    `json:",omitempty"`
 	BriefBytes, BriefInlinedBytes int    `json:",omitempty"`
+	// What v2.20 keeps (lines written before have none): the package's turn budget (pkg.queued), whether a
+	// session of it was asked to wrap up (pkg.wrapup), and which of its brief's inlined reads its sessions
+	// referred to and which they never used (repository-relative paths; outlined reads are not counted).
+	TurnBudget    int      `json:",omitempty"`
+	WrappedUp     bool     `json:",omitempty"`
+	InlinedUsed   []string `json:",omitempty"`
+	InlinedUnused []string `json:",omitempty"`
 }
 
 const (
@@ -419,9 +426,19 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 				if d.BriefBytes != 0 || d.BriefInlinedBytes != 0 {
 					p.BriefBytes, p.BriefInlinedBytes = d.BriefBytes, d.BriefInlinedBytes
 				}
+				if d.TurnBudget != 0 {
+					p.TurnBudget = d.TurnBudget
+				}
 			}
+		case core.EvPkgWrapUp:
+			get(e.Pkg, e.Batch).WrappedUp = true
 		case core.EvPkgFinalized:
-			get(e.Pkg, e.Batch).Ended = e.Time
+			p := get(e.Pkg, e.Batch)
+			p.Ended = e.Time
+			var d core.PkgFinalizedData
+			if e.Decode(&d) == nil && (d.InlinedUsed != nil || d.InlinedUnused != nil) {
+				p.InlinedUsed, p.InlinedUnused = d.InlinedUsed, d.InlinedUnused
+			}
 		case core.EvPkgAdmitted:
 			var d core.PkgAdmittedData
 			if e.Decode(&d) == nil {

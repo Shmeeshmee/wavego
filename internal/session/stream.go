@@ -88,6 +88,12 @@ type parser struct {
 	resetsAt    time.Time                                // when it resets; zero when the stream did not say
 
 	seen seenMessages // the assistant messages so far, for the usage of a session that ends without a result
+
+	// turn, when set, is told the main-thread turns so far and whether the session is at a turn boundary
+	// (v2.20 SPEC B2) after every assistant line and every tool result of the main thread.
+	turn     func(turns int, boundary bool)
+	open     map[string]bool // the main-thread tool calls of the last assistant message not yet returned
+	boundary bool            // the last main-thread assistant message's tool calls have all returned
 }
 
 func newParser(emit func(core.Event), now func() time.Time, started func(model, sessionID string)) *parser {
@@ -129,9 +135,19 @@ func (p *parser) Line(b []byte) {
 			// Until a result arrives, the result is what the messages so far add up to (SPEC §4).
 			p.res.Usage, p.res.Turns = p.seen.usage(), p.seen.turns
 		}
+		main := l.ParentToolUseID == nil && l.Message != nil
+		if main {
+			p.boundary = false
+		}
 		for _, c := range p.content(l) {
 			if c.Type != "tool_use" || c.ID == "" {
 				continue
+			}
+			if main {
+				if p.open == nil {
+					p.open = map[string]bool{}
+				}
+				p.open[c.ID] = true
 			}
 			p.tools[c.ID] = p.now()
 			parent := ""
@@ -141,6 +157,9 @@ func (p *parser) Line(b []byte) {
 			p.emit(core.NewEvent(core.EvToolStarted, core.ToolStartedData{
 				ID: c.ID, Name: c.Name, Summary: Summary(c.Name, c.Input), ParentTool: parent, AgentID: l.AgentID,
 			}))
+		}
+		if main {
+			p.tellTurn()
 		}
 	case "user":
 		for _, c := range p.content(l) {
@@ -155,6 +174,13 @@ func (p *parser) Line(b []byte) {
 			p.emit(core.NewEvent(core.EvToolFinished, core.ToolFinishedData{
 				ID: c.ToolUseID, OK: c.IsError == nil || !*c.IsError, DurationMS: ms,
 			}))
+			if p.open[c.ToolUseID] {
+				delete(p.open, c.ToolUseID)
+				if len(p.open) == 0 {
+					p.boundary = true
+					p.tellTurn()
+				}
+			}
 		}
 	case "result":
 		r := streamResult{Seen: true, IsError: l.IsError, Text: l.Result, TerminalReason: l.TerminalReason,
@@ -173,6 +199,13 @@ func (p *parser) Line(b []byte) {
 		}
 		r.Usage.CostUSD = l.TotalCostUSD
 		p.res = r
+	}
+}
+
+// tellTurn tells turn the main-thread turns so far and whether the session is at a turn boundary.
+func (p *parser) tellTurn() {
+	if p.turn != nil {
+		p.turn(p.seen.turns, p.boundary)
 	}
 }
 

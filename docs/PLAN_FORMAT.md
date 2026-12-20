@@ -24,6 +24,10 @@ How wavego uses a plan is in [DESIGN.md](DESIGN.md).
 
 A repository can add rules for every session of every plan in `.wavego/RUNNER.md`.
 
+A brief starts with what is the same for every package of the run (the runner rules, `.wavego/RUNNER.md`, the
+plan's shared sections), so the model's cache is shared between packages; see "Briefs and prompts" in
+[DESIGN.md](DESIGN.md).
+
 ## Stored plans
 
 - A name is lowercase letters, digits, `.`, `-` and `_`, at most 64 characters, not starting with a dot. A
@@ -96,6 +100,7 @@ Lines `# key: value`. Unknown keys are ignored; a `#` line that is not a known k
 | `idle-timeout` | a session's stall time: how long it may make no progress (no output, no CPU, no file change), such as `20m`; sets `run.stall_timeout` for the plan. The key keeps its old name; there is no `stall-timeout` key |
 | `mem` | a fixed memory estimate per session, such as `4G`, in place of the learned one |
 | `check-mem` | the memory cap of every `wavego check` in the plan's package and integration sessions, such as `8G` or `off`; given to them as `WAVEGO_CHECK_MEM`, over the config's `check.memory` (default `4G`) |
+| `turns` | the turn budget of every package without a `turns` value, a whole number such as `40`; default: an estimate from history, else 40 |
 | `budget` | the dollars a run of the plan may spend before it drains, such as `25` or `$25`; `--budget` overrides it, and it overrides `run.budget` |
 | `pr` | `none`, `plan` (one pull request at the end) or `batch` (one stacked pull request per batch) |
 | `mcp` | `none` (sessions start without your MCP servers) or `inherit`; over the config's `run.mcp` |
@@ -121,10 +126,19 @@ are found by name, in any order; unknown names are ignored. Without that line th
 | `effort` | `low`, `medium`, `high`, `xhigh` or `max`, over the header's |
 | `services` | the containers this package may start: `none`, `all`, or compose service names separated by commas; empty or `-`: the plan's `# services:` |
 | `type` | what kind of work the package is, one lowercase word; empty or `-`: the plan's `# type:`, else none |
+| `turns` | the package's turn budget, a whole number; empty, `-` or 0: the header's `# turns:`, else an estimate |
 
 Every non-comment, non-empty line is a row. A field that is empty or `-` is unset. A session's model and effort
 are the row's, else the header's, else the config's `run.model` and `run.effort`; when none is set, wavego passes
 nothing and the `claude` command uses its own default. Values are passed unchanged.
+
+### Turn budgets
+
+A package finishes in about 40 turns. `wave_plan put` and `wavego run --dry-run` list each package's estimate and
+warn about each one over `run.turn_too_big` (default 60): split it. A package that passes its budget times
+`run.turn_budget_margin` is asked to wrap up; see [SETTINGS.md](SETTINGS.md#turn-budgets-and-the-wrap-up).
+The same commands warn about a Reads entry inlined and never used in each of the project's last three runs that
+inlined it: name a line range or drop it.
 
 ### Type
 

@@ -160,6 +160,22 @@ func (e *executor) do(st step, c sub) (code int, stop bool) {
 		_ = json.Unmarshal(st["ms"], &ms)
 		_ = json.Unmarshal(st["error"], &isErr)
 		e.tool(str(st["tool"]), str(st["summary"]), time.Duration(ms)*time.Millisecond, isErr, c)
+	case st["turns"] != nil:
+		// {"turns": 40, "files": ["a.go", "b.go"], "tool": "Read", "ms": 200}: the session takes that many
+		// main-thread turns, each one tool call (Read by default) on the next of the files in turn, and waits ms
+		// between turns with every call returned, at a turn boundary, so a turn budget can be passed and the
+		// session stopped between two turns. The files are named as given (relative to the worktree or not).
+		var n, ms int
+		var files []string
+		_ = json.Unmarshal(st["turns"], &n)
+		_ = json.Unmarshal(st["ms"], &ms)
+		if raw := st["files"]; raw != nil {
+			if err := json.Unmarshal(raw, &files); err != nil {
+				warn("fakeclaude: turns step: files: %v", err)
+				return 2, true
+			}
+		}
+		e.turnsOn(n, files, str(st["tool"]), time.Duration(ms)*time.Millisecond, c)
 	case st["report"] != nil:
 		e.report(str(st["report"]), c)
 	case st["ask"] != nil:
@@ -372,6 +388,24 @@ func (e *executor) tool(name, summary string, d time.Duration, isErr bool, c sub
 		out = "Exit code 1\nfakeclaude: " + summary + " failed"
 	}
 	e.s.toolResult(id, out, isErr, name, c)
+}
+
+// turnsOn takes n turns, each one call of tool (Read when "") on the next of files ("." without files), and
+// sleeps pause after each call returned.
+func (e *executor) turnsOn(n int, files []string, tool string, pause time.Duration, c sub) {
+	if tool == "" {
+		tool = "Read"
+	}
+	if len(files) == 0 {
+		files = []string{"."}
+	}
+	for i := 0; i < n; i++ {
+		if c.parentTool == "" {
+			e.turns++
+		}
+		e.tool(tool, files[i%len(files)], 0, false, c)
+		time.Sleep(pause)
+	}
 }
 
 func (e *executor) write(rel, text string, c sub) {

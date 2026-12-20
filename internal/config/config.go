@@ -67,7 +67,12 @@ type Run struct {
 	// InlineFile and InlineTotal are the bytes of a package's reads that go into its brief: per file and in
 	// all (v1.7). InlineFile 0 turns inlining off.
 	InlineFile, InlineTotal int64
-	Path                    []string // absolute folders put in front of the PATH of sessions
+	// TurnBudgetMargin is how far past its turn budget a package session may go before wavego wraps it up:
+	// the wrap-up starts when its turns pass budget × margin; 0 turns the wrap-up off (v2.20 SPEC B1, B2).
+	TurnBudgetMargin float64
+	// TurnTooBig is the estimated turns above which a plan check warns that a package should be split.
+	TurnTooBig int
+	Path       []string // absolute folders put in front of the PATH of sessions
 }
 
 // Serve is the [serve] table.
@@ -250,6 +255,25 @@ const (
 	MaxTriageTurns = 200
 )
 
+// The defaults and bounds of run.turn_budget_margin and run.turn_too_big (v2.20 SPEC B1). The margin is 0 (no
+// wrap-up) or from MinTurnBudgetMargin to MaxTurnBudgetMargin.
+const (
+	DefaultTurnBudgetMargin = 1.5
+	MinTurnBudgetMargin     = 1.1
+	MaxTurnBudgetMargin     = 5.0
+	DefaultTurnTooBig       = 60
+	MinTurnTooBig           = 10
+	MaxTurnTooBig           = 500
+)
+
+// CheckTurnBudgetMargin says what is wrong with a run.turn_budget_margin, or nil.
+func CheckTurnBudgetMargin(m float64) error {
+	if m == 0 || (m >= MinTurnBudgetMargin && m <= MaxTurnBudgetMargin) {
+		return nil
+	}
+	return fmt.Errorf("must be 0 (no wrap-up) or from %v to %v", MinTurnBudgetMargin, MaxTurnBudgetMargin)
+}
+
 // DefaultCopilotWait is the default of land.copilot_wait (v2.14 SPEC C1).
 const DefaultCopilotWait = 15 * time.Minute
 
@@ -296,7 +320,7 @@ func Default() Config {
 	c := Config{
 		Memory: Memory{Reserve: 6 << 30, DefaultEstimate: 6 << 30, MaxSessions: 4, Cap: true, Floor: 2 << 30, BareEstimate: 2 << 30},
 		Run: Run{Max: 3, Timeout: 4 * time.Hour, StallTimeout: 15 * time.Minute, IdleTimeout: 20 * time.Minute, IdleToolLimit: 90 * time.Minute, MCP: "none", BriefWarn: 24 << 10,
-			InlineFile: 12 << 10, InlineTotal: 60 << 10, Path: []string{}},
+			InlineFile: 12 << 10, InlineTotal: 60 << 10, Path: []string{}, TurnBudgetMargin: DefaultTurnBudgetMargin, TurnTooBig: DefaultTurnTooBig},
 		Serve:     Serve{Addr: "127.0.0.1:7878", RefreshLive: 3 * time.Second, RefreshIdle: 15 * time.Second},
 		Retention: Retention{ReadDays: 7, UnreadDays: 30, Plans: 720 * time.Hour, Questions: 336 * time.Hour},
 		MCP:       MCP{AllowRepos: []string{}, AllowParents: []string{}},
@@ -364,19 +388,21 @@ type file struct {
 		BareEstimate    *string
 	}
 	Run struct {
-		Max           *int
-		Timeout       *string
-		StallTimeout  *string
-		IdleTimeout   *string
-		IdleToolLimit *string
-		Model         *string
-		Effort        *string
-		MCP           *string
-		BriefWarn     *string
-		Budget        *float64
-		InlineFile    *string
-		InlineTotal   *string
-		Path          *[]string
+		Max              *int
+		Timeout          *string
+		StallTimeout     *string
+		IdleTimeout      *string
+		IdleToolLimit    *string
+		Model            *string
+		Effort           *string
+		MCP              *string
+		BriefWarn        *string
+		Budget           *float64
+		InlineFile       *string
+		InlineTotal      *string
+		Path             *[]string
+		TurnBudgetMargin *float64
+		TurnTooBig       *int
 	}
 	Serve struct {
 		Addr        *string
@@ -492,6 +518,8 @@ func (f *file) fields() map[string]struct {
 		"run.inline_file":          str(&f.Run.InlineFile),
 		"run.inline_total":         str(&f.Run.InlineTotal),
 		"run.path":                 list(&f.Run.Path),
+		"run.turn_budget_margin":   number(&f.Run.TurnBudgetMargin),
+		"run.turn_too_big":         num(&f.Run.TurnTooBig),
 		"serve.addr":               str(&f.Serve.Addr),
 		"serve.refresh_live":       str(&f.Serve.RefreshLive),
 		"serve.refresh_idle":       str(&f.Serve.RefreshIdle),
@@ -739,6 +767,20 @@ func Parse(c *Config, text string) error {
 	}
 	sizeOrZero("run.inline_file", f.Run.InlineFile, &c.Run.InlineFile)
 	sizeOrZero("run.inline_total", f.Run.InlineTotal, &c.Run.InlineTotal)
+	if v := f.Run.TurnBudgetMargin; v != nil {
+		if err := CheckTurnBudgetMargin(*v); err != nil {
+			errs = append(errs, fmt.Errorf("run.turn_budget_margin = %v: %w", *v, err))
+		} else {
+			c.Run.TurnBudgetMargin = *v
+		}
+	}
+	if v := f.Run.TurnTooBig; v != nil {
+		if *v < MinTurnTooBig || *v > MaxTurnTooBig {
+			errs = append(errs, fmt.Errorf("run.turn_too_big = %d: must be from %d to %d", *v, MinTurnTooBig, MaxTurnTooBig))
+		} else {
+			c.Run.TurnTooBig = *v
+		}
+	}
 	if f.Run.Path != nil {
 		c.Run.Path = []string{}
 		for _, d := range *f.Run.Path {

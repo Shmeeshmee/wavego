@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/check"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
@@ -58,8 +59,9 @@ func (r *runner) integrationServices() services {
 
 // acquire queues a session in the machine-wide queue and waits until it is admitted. ok false: drained
 // (nothing to record) when reason is empty, else the reason it can never run. A package passes its brief so
-// that pkg.queued records the brief's sizes (v1.7); an integration passes nil.
-func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services, b *brief.Output) (lease string, est int64, ok bool, reason string) {
+// that pkg.queued records the brief's sizes (v1.7), and its turn budget tb (v2.20); an integration passes nil
+// and a zero budget.
+func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services, b *brief.Output, tb budget.Budget) (lease string, est int64, ok bool, reason string) {
 	est = r.d.Queue.Estimate(r.project, kind, svc.class, r.plan.MemEstimate)
 	req := core.LeaseRequest{RunID: r.id, Project: r.project, Pkg: pkg, Kind: kind, Estimate: est, RunMax: r.runMax(),
 		Force: r.o.Force, Class: svc.class}
@@ -71,6 +73,9 @@ func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services,
 	if b != nil {
 		q.BriefBytes, q.BriefInlinedBytes = b.Bytes, b.BytesWithInlined
 		q.Inlined, q.Outlined = b.Inlined, b.Outlined
+	}
+	if tb.Turns > 0 {
+		q.TurnBudget, q.TurnBudgetSource = tb.Turns, tb.Source
 	}
 	if svc.set {
 		q.Class, q.Services = svc.class, svc.names
@@ -122,6 +127,8 @@ type sessionRun struct {
 	dockerDir  string // the worktree whose containers count; "" for an integration
 	dir        string // the package or batch folder
 	briefBytes int
+	// watch, when set, runs beside the session until done is closed: the wrap-up watch (v2.20 SPEC B2).
+	watch func(s core.Session, done <-chan struct{})
 }
 
 // sessionEnd is how a session ended.
@@ -228,6 +235,9 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 			wait = samplePeriod
 		}
 	}()
+	if sr.watch != nil {
+		go sr.watch(s, done)
+	}
 	return func() sessionEnd {
 		res := s.Wait()
 		close(done)
@@ -424,7 +434,8 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), Carried: carried, NoProgress: r.stored(),
 		NoteFromOwner: r.resumeNote()})
 
-	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out)
+	tb := r.turnBudget(pk, out)
+	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)
 	if !ok {
 		if why != "" {
 			r.finalize(ev, n, id, "", core.VerdictFailed, core.StageQueue, why, "")
@@ -483,10 +494,13 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	if svc.class == core.ClassBare {
 		dockerDir = ""
 	}
+	wrap := r.wrapUpWith(func() budget.Budget { return tb })
+	watch := wrap.watcher(r, ev, id)
 	wait := r.startSession(sessionRun{n: n, pkg: id, span: span, spec: spec, lease: lease, est: est, dockerDir: dockerDir,
-		dir: dir, briefBytes: len(out.Brief)})
+		dir: dir, briefBytes: len(out.Brief), watch: watch})
 	return func() {
 		end := wait()
+		wrapped := wrap.ended()
 		r.copyChecks(dir, n, id, span)
 		// A session that stopped at a rate limit, or that the pressure guard stopped, is not finalized: it is
 		// resumed, once after a rate limit, twice after a pressure stop.
@@ -511,11 +525,17 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 					return
 				}
 				note, after = PressureNote, "a pressure stop"
+			case wrapEnd(end, wrapped):
+				// Past its turn budget: the same session goes on with the wrap-up prompt (v2.20 SPEC B2).
+				note, after = budget.WrapUpPrompt, "passing its turn budget, to wrap up"
 			}
 			if note == "" {
 				break
 			}
-			lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out)
+			if wrap.active() {
+				note = budget.WrapUpPrompt // a resume during the wrap-up keeps its prompt
+			}
+			lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)
 			if !ok {
 				if why != "" {
 					r.finalize(ev, n, id, wt, core.VerdictFailed, core.StageQueue, why, "")
@@ -528,7 +548,8 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 			}
 			r.say("%s: resumed after %s (session %s)", id, after, spec.ResumeID)
 			end = r.startSession(sessionRun{n: n, pkg: id, span: span, spec: spec, lease: lease, est: est,
-				dockerDir: dockerDir, dir: dir, briefBytes: len(out.Brief)})()
+				dockerDir: dockerDir, dir: dir, briefBytes: len(out.Brief), watch: watch})()
+			wrapped = wrap.ended()
 			r.copyChecks(dir, n, id, span)
 		}
 		r.checkServices(ev, id, wt, svc)
@@ -634,7 +655,9 @@ func (r *runner) finalizeOnly(n int, id core.PackageID, baseHead string) {
 // finalize records the verdict and cleans up: a done package's worktree and compose projects are removed,
 // any other package's containers are stopped and its worktree stays.
 func (r *runner) finalize(ev evFn, n int, id core.PackageID, wt, verdict, stage, reason, commit string) {
-	ev(core.EvPkgFinalized, core.PkgFinalizedData{Verdict: verdict, Stage: stage, Reason: reason, Commit: commit})
+	use := r.inlinedUse(id, wt)
+	ev(core.EvPkgFinalized, core.PkgFinalizedData{Verdict: verdict, Stage: stage, Reason: reason, Commit: commit,
+		InlinedUsed: use.Used, InlinedUnused: use.Unused})
 	line := fmt.Sprintf("%s: %s", id, verdict)
 	if reason != "" {
 		line += " (" + reason + ")"

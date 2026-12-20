@@ -19,7 +19,7 @@ type Setting struct {
 	Key      string   `json:"key"`
 	Group    string   `json:"group"`
 	Meaning  string   `json:"meaning"`
-	Kind     string   `json:"kind"` // "int" | "size" | "duration" | "bool" | "money" | "choice"
+	Kind     string   `json:"kind"` // "int" | "number" | "size" | "duration" | "bool" | "money" | "choice"
 	Choices  []string `json:"choices,omitempty"`
 	Min      string   `json:"min,omitempty"`
 	Max      string   `json:"max,omitempty"`
@@ -56,7 +56,8 @@ const (
 type settingDef struct {
 	key, group, kind, meaning string
 	choices                   []string
-	min, max                  string // for int, money, and a size or duration with its own bounds; other sizes and durations use the bounds above
+	orZero                    bool   // for a number: 0 is allowed below min
+	min, max                  string // for int, number, money, and a size or duration with its own bounds; other sizes and durations use the bounds above
 	how                       string // set for a read-only key
 	get                       func(Config) string
 }
@@ -120,6 +121,12 @@ var defs = []settingDef{
 		get:     durOf(func(c Config) time.Duration { return c.Run.StallTimeout })},
 	{key: "run.budget", group: GroupBudget, kind: "money", min: "0", max: strconv.FormatFloat(maxBudget, 'f', -1, 64),
 		meaning: "Dollars a run may spend before it stops starting packages; 0 means no cap.", get: func(c Config) string { return FormatMoney(c.Run.Budget) }},
+	{key: "run.turn_budget_margin", group: GroupBudget, kind: "number", orZero: true,
+		min: FormatMoney(MinTurnBudgetMargin), max: FormatMoney(MaxTurnBudgetMargin),
+		meaning: "How far past its turn budget a package may go before wavego asks it to wrap up, as a factor of the budget; 0 never asks.",
+		get:     func(c Config) string { return FormatMoney(c.Run.TurnBudgetMargin) }},
+	{key: "run.turn_too_big", group: GroupBudget, kind: "int", min: strconv.Itoa(MinTurnTooBig), max: strconv.Itoa(MaxTurnTooBig),
+		meaning: "Estimated turns above which a plan check says a package should be split.", get: intOf(func(c Config) int { return c.Run.TurnTooBig })},
 	{key: "notify.desktop", group: GroupNotify, kind: "bool",
 		meaning: "Show a desktop notification when a run ends or needs you.", get: boolOf(func(c Config) bool { return c.Notify.Desktop })},
 	{key: "notify.questions", group: GroupNotify, kind: "bool",
@@ -357,6 +364,16 @@ func Validate(key, value string, totalMem int64) error {
 		}
 		if n < lo || n > hi {
 			return fmt.Errorf("%s takes a duration from %s to %s; %s is outside.", key, FormatDuration(lo), FormatDuration(hi), v)
+		}
+	case "number":
+		lo, _ := strconv.ParseFloat(d.min, 64)
+		hi, _ := strconv.ParseFloat(d.max, 64)
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || ((f < lo || f > hi) && !(d.orZero && f == 0)) {
+			if d.orZero {
+				return fmt.Errorf("%s takes 0 or a number from %s to %s, such as 1.5, not %q.", key, d.min, d.max, value)
+			}
+			return fmt.Errorf("%s takes a number from %s to %s, such as 1.5, not %q.", key, d.min, d.max, value)
 		}
 	case "money":
 		f, err := strconv.ParseFloat(strings.TrimPrefix(v, "$"), 64)

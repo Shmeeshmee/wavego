@@ -796,3 +796,35 @@ func TestBurnAndTouchSilent(t *testing.T) {
 		t.Errorf("an unwritable touch: exit %d, stderr %q", r.code, r.stderr)
 	}
 }
+
+// TestTurnsStep: a turns step takes n main-thread turns, each one Read on the next file in turn, and the
+// result counts them.
+func TestTurnsStep(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree("1.1")
+	f.script("1.1.json", `[{"turns": 5, "files": ["a.go", "b/c.go"]}, {"report": "STATUS: done"}]`)
+	r := f.run(wt, nil, streamArgs()...)
+	if r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	checkShape(t, r.lines)
+	var read []string
+	for _, l := range r.lines {
+		msg, _ := l["message"].(map[string]any)
+		items, _ := msg["content"].([]any)
+		for _, it := range items {
+			im := it.(map[string]any)
+			if im["type"] == "tool_use" && im["name"] == "Read" {
+				in, _ := im["input"].(map[string]any)
+				p, _ := in["file_path"].(string)
+				read = append(read, p)
+			}
+		}
+	}
+	if want := []string{"a.go", "b/c.go", "a.go", "b/c.go", "a.go"}; !slices.Equal(read, want) {
+		t.Errorf("read %v, want %v", read, want)
+	}
+	if n := r.last()["num_turns"]; n != 6.0 {
+		t.Errorf("num_turns %v, want 6 (five turns and the final message)", n)
+	}
+}

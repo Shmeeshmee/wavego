@@ -75,6 +75,11 @@ func shown(s config.Setting, v string) string {
 		return fmt.Sprintf("$%.2f", f)
 	case "size":
 		return sizeText(v)
+	case "number":
+		if v == "0" {
+			return "0 (off)"
+		}
+		return v
 	}
 	if v == "" {
 		if s.Kind == "list" {
@@ -118,6 +123,9 @@ func (s *Server) settingsView() (settingsView, error) {
 				switch st.Kind {
 				case "int":
 					r.Input, r.Bounds = "number", st.Min+" to "+st.Max+" "+settingUnits[st.Key]
+				case "number":
+					// The only number setting, run.turn_budget_margin, also takes 0 (off) below its minimum.
+					r.Input, r.Bounds = "text", "0 or "+st.Min+" to "+st.Max
 				case "size":
 					r.Input, r.Bounds = "text", "at least "+sizeText(st.Min)
 					if s.total > 0 {

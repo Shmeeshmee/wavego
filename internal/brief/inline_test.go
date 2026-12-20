@@ -33,10 +33,10 @@ func TestParseReads(t *testing.T) {
 
 func TestReadsLine(t *testing.T) {
 	sec := "### 1.1 T\n\n- **Reads:** `a.go`,\n  `b.go` (two).\n- **Do:** `c.go`\n"
-	if got := readsLine(sec); got != "- **Reads:** `a.go`, `b.go` (two)." {
-		t.Errorf("readsLine = %q", got)
+	if got := ReadsLine(sec); got != "- **Reads:** `a.go`, `b.go` (two)." {
+		t.Errorf("ReadsLine = %q", got)
 	}
-	if readsLine("### 1.1 T\n\nno reads\n") != "" {
+	if ReadsLine("### 1.1 T\n\nno reads\n") != "" {
 		t.Error("a section without Reads gave a line")
 	}
 }

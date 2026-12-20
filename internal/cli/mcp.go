@@ -47,6 +47,7 @@ func newMCPCmd() *cobra.Command {
 				AllowRepos:   cfg.MCP.AllowRepos,
 				AllowParents: cfg.MCP.AllowParents,
 				LoadConfig:   loadMCPConfig,
+				TurnTooBig:   loadTurnTooBig,
 				Store:        st,
 				OpenQueue:    func() (core.Queue, error) { return queue.Open(cfg.Home, cfg.Memory, mem.NewProbe()) },
 				Runner:       core.ExecRunner{},
@@ -64,4 +65,14 @@ func newMCPCmd() *cobra.Command {
 func loadMCPConfig() (config.MCP, error) {
 	c, err := config.Load()
 	return c.MCP, err
+}
+
+// loadTurnTooBig reads run.turn_too_big of the config file again, for every plan check of the MCP server; 0
+// (the default) when the file cannot be read.
+func loadTurnTooBig() int {
+	c, err := config.Load()
+	if err != nil {
+		return 0
+	}
+	return c.Run.TurnTooBig
 }

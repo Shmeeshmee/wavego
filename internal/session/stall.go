@@ -132,6 +132,8 @@ type stallWatch struct {
 	start    time.Time
 	last     core.Progress // the last progress; zero before any
 	lastTool string        // "Bash: <command cut to 80>"
+	turns    int           // the main-thread turns so far (v2.20)
+	boundary bool          // the session is between turns: its last tool calls have all returned
 
 	sampled   bool // a sample was taken: prev* hold its values
 	prevAt    time.Time
@@ -183,11 +185,20 @@ func (w *stallWatch) Started(_, name, summary string) {
 // Ended says a tool call ended; the stream line that said so is output already.
 func (w *stallWatch) Ended(string) {}
 
-// Progress returns the last progress of the session; zero before any.
+// Turn says the session's main-thread turns so far and whether it is at a turn boundary (v2.20 SPEC B2).
+func (w *stallWatch) Turn(turns int, boundary bool) {
+	w.mu.Lock()
+	w.turns, w.boundary = turns, boundary
+	w.mu.Unlock()
+}
+
+// Progress returns the last progress of the session, zero before any, with its turns and turn boundary.
 func (w *stallWatch) Progress() core.Progress {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.last
+	p := w.last
+	p.Turns, p.Boundary = w.turns, w.boundary
+	return p
 }
 
 // sample reads the signals once: CPU at every sample, the worktree and the branch head at most once every

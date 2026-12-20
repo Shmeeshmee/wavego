@@ -207,23 +207,33 @@ the clipboard when standard output is a terminal.
 
 ## Briefs and prompts
 
-A package's brief is one Markdown file, in this order:
+A package's brief is one Markdown file, ordered so that its first part is the same, byte for byte, for every
+package of the run (the model's cache is then shared between the sessions). The brief's `SharedBytes` is the
+length of that part.
+
+Shared by every package:
 
 1. The built-in runner rules: implement only this package; one commit `<prefix>(<pkg>): <summary>`; a clean
    tree; every check through `wavego check`; never push, pull, merge, rebase, stash, switch or create branches;
    stay inside the worktree; nobody answers, so decide and record; stop instead of committing when a check cannot
-   be fixed inside the package or a settled decision would be reopened; the report format.
+   be fixed inside the package or a settled decision would be reopened; the report format. They hold no
+   per-package value: they speak of the package, worktree, branch and report named in the header below.
 2. `.wavego/RUNNER.md` from the repository, if it exists.
 3. "Rules for every package", "Check sets" and "Definition of done" from IMPLEMENTATION_PLAN.md, each up to the
    first package heading inside it.
-4. The package's own section: the heading that starts with its id and a space, up to the next heading of the
+
+Per package:
+
+4. The header: package, worktree, branch, report and brief paths; the resume or continue section, the owner's
+   note, the services rule and the no-progress rule.
+5. The package's own section: the heading that starts with its id and a space, up to the next heading of the
    same or a higher level.
-5. The files the package's **Reads** line names, each whole up to `run.inline_file`, else as an outline with
+6. The files the package's **Reads** line names, each whole up to `run.inline_file`, else as an outline with
    line ranges, all together up to `run.inline_total`; then the list of what is in the brief, what is an
    outline and what is missing, with "These are in this brief. Do not read them again."
-6. The INTERFACES.md sections the package's section names (`INTERFACES.md §N`); when it names none, the list of
+7. The INTERFACES.md sections the package's section names (`INTERFACES.md §N`); when it names none, the list of
    the file's headings.
-7. `tickets/<pkg>.md` and `notes/<pkg>.txt` (or the `--notes` file), when they exist.
+8. `tickets/<pkg>.md`, `notes/<pkg>.txt` (or the `--notes` file) and the carried `wiring:` notes, when they exist.
 
 The prompt is short: read the brief at its absolute path, do the package, write the report to the absolute
 report path. The brief's size is recorded with and without the inlined files (`pkg.queued` carries both); above

@@ -10,10 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // The plan store as the tools see it (v1.9 SPEC §5, INTERFACES §6).
@@ -55,9 +58,31 @@ var planDef = toolDef{ToolPlan, "Store, read, list or remove a plan kept outside
 		`"file":{"type":"string","description":"get: one file of the plan to return"}` +
 		`},"required":["action","repo"],"additionalProperties":false}`)}
 
+// PlanHistory is what a plan check estimates turn budgets from (v2.20 SPEC B1): the project, the repository
+// whose files the briefs inline, the history samples and run.turn_too_big (0: its default). Runs, the
+// history's lines, give the warnings about Reads entries inlined and never used (SPEC U1).
+type PlanHistory struct {
+	Project, Repo string
+	Samples       []budget.Sample
+	TooBig        int
+	Runs          []store.HistoryLine
+}
+
 // CheckPlan checks a plan before it is stored: the errors that stop it from running, and warnings that do
 // not (a package section that makes its brief bigger than the size warning, a package off the plan's own model or effort).
-func CheckPlan(src core.PlanSource) (problems []planstore.Problem, warnings []string) {
+// Given a PlanHistory, it also warns about every package whose turn budget is over run.turn_too_big, and
+// about every Reads entry inlined and never used in the project's last three runs that inlined it.
+func CheckPlan(src core.PlanSource, h ...PlanHistory) (problems []planstore.Problem, warnings []string) {
+	var hp *PlanHistory
+	if len(h) > 0 {
+		hp = &h[0]
+	}
+	problems, warnings, _ = checkPlan(src, hp)
+	return problems, warnings
+}
+
+// checkPlan is CheckPlan that also returns, with a history, each package's turn budget line.
+func checkPlan(src core.PlanSource, h *PlanHistory) (problems []planstore.Problem, warnings, turns []string) {
 	p, err := plan.Load(src)
 	if err != nil {
 		msg := err.Error()
@@ -65,12 +90,12 @@ func CheckPlan(src core.PlanSource) (problems []planstore.Problem, warnings []st
 		if i := strings.Index(msg, plan.RunFile+": "); i >= 0 {
 			msg = msg[i+len(plan.RunFile)+2:]
 		}
-		return []planstore.Problem{{File: plan.RunFile, Message: msg}}, nil
+		return []planstore.Problem{{File: plan.RunFile, Message: msg}}, nil, nil
 	}
 	const impl = "IMPLEMENTATION_PLAN.md"
 	md, err := src.ReadFile(impl)
 	if err != nil {
-		return []planstore.Problem{{File: impl, Message: "missing; every plan needs one, with a section for each package"}}, nil
+		return []planstore.Problem{{File: impl, Message: "missing; every plan needs one, with a section for each package"}}, nil, nil
 	}
 	warn := config.Default().Run.BriefWarn
 	for _, pk := range p.Packages {
@@ -91,8 +116,43 @@ func CheckPlan(src core.PlanSource) (problems []planstore.Problem, warnings []st
 		if e := pk.Effort; e != "" && e != p.Defaults.Effort {
 			warnings = append(warnings, fmt.Sprintf("package %s runs at the effort %s, not the plan's %s", pk.ID, e, orNone(p.Defaults.Effort)))
 		}
+		if h != nil {
+			line, w := h.turns(src, p, pk, sec)
+			turns = append(turns, line)
+			if w != "" {
+				warnings = append(warnings, w)
+			}
+		}
 	}
-	return problems, warnings
+	if h != nil {
+		warnings = append(warnings, budget.UnusedWarnings(src, p, h.Project, h.Runs)...)
+	}
+	return problems, warnings, turns
+}
+
+// turns is a package's turn budget line and its too-big warning ("" for none), from the size of its brief
+// with the inlined reads (its section's size when the brief cannot be built).
+func (h *PlanHistory) turns(src core.PlanSource, p *core.Plan, pk core.Package, sec string) (line, warning string) {
+	cfg := config.Default().Run
+	tooBig := h.TooBig
+	if tooBig <= 0 {
+		tooBig = cfg.TurnTooBig
+	}
+	root := h.Repo
+	if !filepath.IsAbs(root) {
+		root = string(filepath.Separator) + "repo"
+	}
+	dir := filepath.Join(root, ".wavego-check", string(pk.ID))
+	size := len(sec)
+	out, err := brief.Package(brief.PackageInput{Plan: p, Pkg: pk, RepoRoot: root, Worktree: dir, Branch: "check",
+		ReportPath: filepath.Join(dir, "report.md"), BriefPath: filepath.Join(dir, "brief.md"),
+		InlineFile: cfg.InlineFile, InlineTotal: cfg.InlineTotal, Source: src, NoProgress: src.Kind() == core.PlanStore})
+	if err == nil {
+		size = max(out.BytesWithInlined, out.Bytes)
+	}
+	typ := plan.TypeOf(p, pk.ID)
+	b := budget.Estimate(pk, p, h.Project, size, h.Samples)
+	return budget.Line(pk.ID, typ, b), budget.TooBig(pk.ID, typ, b, tooBig, budget.Typical(h.Project, typ, h.Samples))
 }
 
 // orNone names a plan header's value, or says the plan has none.
@@ -116,6 +176,20 @@ func planFileName(name string) error {
 	return nil
 }
 
+// planHistory is what wave_plan put estimates turn budgets from: the history samples of the run store (none
+// when the store keeps no history file it can name).
+func (s *server) planHistory(repo, project string) PlanHistory {
+	h := PlanHistory{Project: project, Repo: repo}
+	if s.d.TurnTooBig != nil {
+		h.TooBig = s.d.TurnTooBig()
+	}
+	if st, ok := s.d.Store.(interface{ Home() string }); ok {
+		h.Samples, _ = budget.ReadHistory(st.Home())
+		h.Runs, _ = budget.ReadRuns(st.Home())
+	}
+	return h
+}
+
 // project returns the project of a normalized repository: Deps.Project, else the store's name for it.
 func (s *server) project(repo string) (string, error) {
 	if s.d.Project != nil {
@@ -134,6 +208,7 @@ type putOut struct {
 	Name     string              `json:"name,omitempty"`
 	Packages int                 `json:"packages,omitempty"`
 	Batches  [][]string          `json:"batches,omitempty"`
+	Turns    []string            `json:"turns,omitempty"` // each package's turn budget (v2.20 SPEC B1)
 	Warnings []string            `json:"warnings,omitempty"`
 	Stored   bool                `json:"stored"`
 	Problems []planstore.Problem `json:"problems,omitempty"`
@@ -203,10 +278,11 @@ func (s *server) planPut(repo, project, name string, files map[string]string) (s
 		sort.Slice(bad, func(i, j int) bool { return bad[i].File < bad[j].File })
 		return jsonResult(putOut{Stored: false, Problems: bad})
 	}
-	var warnings []string
+	var warnings, turns []string
+	hist := s.planHistory(repo, project)
 	check := func(src core.PlanSource) []planstore.Problem {
-		p, w := CheckPlan(src)
-		warnings = w
+		p, w, tl := checkPlan(src, &hist)
+		warnings, turns = w, tl
 		return p
 	}
 	info, problems, err := s.d.Plans.Put(project, name, data, check)
@@ -219,7 +295,7 @@ func (s *server) planPut(repo, project, name string, files map[string]string) (s
 	if id := s.activeOfStored(repo, project, name); id != "" {
 		warnings = append(warnings, fmt.Sprintf("run %s of this plan is active; it keeps the version it started with", id))
 	}
-	return jsonResult(putOut{Name: name, Packages: info.Packages, Batches: info.Batches, Warnings: warnings, Stored: true})
+	return jsonResult(putOut{Name: name, Packages: info.Packages, Batches: info.Batches, Turns: turns, Warnings: warnings, Stored: true})
 }
 
 func (s *server) planGet(project, name, file string) (string, error) {

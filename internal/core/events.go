@@ -109,6 +109,7 @@ const (
 	EvDeployRun           = "deploy.run"      // v2.18: the workflow run of a deploy, found or changed (DeployRunData)
 	EvDeployFinished      = "deploy.finished" // v2.18: a deploy ended (DeployFinishedData)
 	EvDeployFix           = "deploy.fix"      // v2.18: a fix session opened a pull request (DeployFixData)
+	EvPkgWrapUp           = "pkg.wrapup"      // v2.20: a session past its turn budget was asked to wrap up (PkgWrapUpData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -123,6 +124,7 @@ var EventTypes = []string{
 	EvPkgUnheld, EvPkgCheckpoint, EvRunCheckout, EvPkgQuestion, EvPkgAnswered,
 	EvLandCopilot, EvBillingBlocked, EvBillingCleared,
 	EvDeployStarted, EvDeployRun, EvDeployFinished, EvDeployFix,
+	EvPkgWrapUp,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -161,6 +163,10 @@ const (
 type Progress struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"` // ProgressOutput | ProgressCPU | ProgressFiles | ProgressCommit
+	// Turns is the session's main-thread turns so far, and Boundary is true when the last main-thread
+	// assistant message's tool calls have all returned, so the session is between turns (v2.20 SPEC B2).
+	Turns    int  `json:"turns,omitempty"`
+	Boundary bool `json:"boundary,omitempty"`
 }
 
 // PkgCheckpointData is the data of pkg.checkpoint: the commit wavego made of a stopped session's work in its
@@ -245,6 +251,17 @@ type PkgQueuedData struct {
 	// Inlined and Outlined name the brief's reads put in whole and given as an outline (v1.8); nil before.
 	Inlined  []string `json:"inlined,omitempty"`
 	Outlined []string `json:"outlined,omitempty"`
+	// TurnBudget is the package's turn budget and TurnBudgetSource where it came from: "column", "header",
+	// "estimate" or "default" (v2.20 SPEC B1); unset before v2.20 and for an integration session.
+	TurnBudget       int    `json:"turn_budget,omitempty"`
+	TurnBudgetSource string `json:"turn_budget_source,omitempty"`
+}
+
+// PkgWrapUpData is the data of pkg.wrapup (v2.20 SPEC B2): the session's main-thread turns passed its budget
+// times run.turn_budget_margin, so wavego stopped it at a turn boundary and resumed it with the wrap-up prompt.
+type PkgWrapUpData struct {
+	Turns  int `json:"turns"`
+	Budget int `json:"budget"`
 }
 
 // ServicesExtraData is the data of services.extra: compose services that ran in a package's worktree although
@@ -417,6 +434,10 @@ type PkgFinalizedData struct {
 	Stage   string `json:"stage"`
 	Reason  string `json:"reason"`
 	Commit  string `json:"commit"`
+	// InlinedUsed and InlinedUnused are which of the brief's inlined reads the package's sessions referred to
+	// and which they never used, as repository-relative paths (v2.20 SPEC U1); nil when nothing was counted.
+	InlinedUsed   []string `json:"inlined_used,omitempty"`
+	InlinedUnused []string `json:"inlined_unused,omitempty"`
 }
 
 // MainStraysData is the data of main.strays.

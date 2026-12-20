@@ -61,6 +61,9 @@ type Output struct {
 	// outline, and those that were not found; Bytes is also the size without them, BytesWithInlined with.
 	Inlined, Outlined, Missing []string
 	BytesWithInlined           int
+	// SharedBytes is the length of the brief's shared prefix (v2.20 SPEC C1): its first SharedBytes bytes are
+	// the same for every package of the run.
+	SharedBytes int
 }
 
 // Part names of a brief, for Output.Biggest. The header, the resume note and both sets of runner rules
@@ -146,45 +149,12 @@ func Package(in PackageInput) (Output, error) {
 		sizes[name] += len(s)
 	}
 
-	// The header: who, where, what.
-	title := in.Pkg.Title
-	if title == "" {
-		title = "(no title)"
-	}
-	part(fmt.Sprintf("# Brief: package %s %s\n\n%s\n- Worktree: `%s`\n- Branch: `%s`\n"+
-		"- Report: `%s`\n- This brief: `%s`",
-		in.Pkg.ID, title, planLine(in.Plan, planDir, in.PlanDir), in.Worktree, in.Branch, in.ReportPath, in.BriefPath))
-	if in.Resume != "" {
-		part(fmt.Sprintf("## This is a resume\n\nThe package was started before and left: %s\n\n"+
-			"The worktree holds what the earlier session did. Look at `git status` and `git log` first, keep what "+
-			"is sound, and finish the package from there.", strings.TrimSpace(in.Resume)))
-	}
-
-	if in.Continue != nil {
-		part(continueSection(*in.Continue, in.Plan.Prefix, in.Pkg.ID, in.Branch))
-	}
-	if note := OwnerNote(in.NoteFromOwner); note != "" {
-		part(note)
-	}
-
-	// 1. The built-in runner rules.
+	// 1. The shared prefix (v2.20 SPEC C1): the parts that are the same, byte for byte, for every package of the
+	// run, so a session's prompt cache can reuse them. The built-in runner rules carry only the run's values.
 	part(strings.NewReplacer(
-		"{pkg}", string(in.Pkg.ID),
 		"{plan}", in.Plan.Dir,
 		"{prefix}", in.Plan.Prefix,
-		"{worktree}", in.Worktree,
-		"{branch}", in.Branch,
-		"{report}", in.ReportPath,
 	).Replace(runnerRules))
-
-	// The services rule, only for a plan that uses the setting (v1.4 SPEC §6).
-	if svc, set := in.Plan.ServicesFor(in.Pkg.ID); set {
-		part(ServicesRule(svc))
-	}
-
-	if in.NoProgress {
-		part(noProgress)
-	}
 
 	// 2. The repository's own runner rules.
 	if s, ok := readOptional(filepath.Join(in.RepoRoot, ".wavego", "RUNNER.md")); ok {
@@ -205,6 +175,42 @@ func Package(in PackageInput) (Output, error) {
 			part(s)
 		}
 	}
+	// The separator before the next part belongs to the prefix too: it is the same for every package.
+	shared := b.Len()
+	if shared > 0 {
+		shared += len("\n\n")
+	}
+
+	// The per-package header: who, where, what.
+	name = PartRunner
+	title := in.Pkg.Title
+	if title == "" {
+		title = "(no title)"
+	}
+	part(fmt.Sprintf("# Brief: package %s %s\n\n%s\n- Worktree: `%s`\n- Branch: `%s`\n"+
+		"- Report: `%s`\n- This brief: `%s`",
+		in.Pkg.ID, title, planLine(in.Plan, planDir, in.PlanDir), in.Worktree, in.Branch, in.ReportPath, in.BriefPath))
+	if in.Resume != "" {
+		part(fmt.Sprintf("## This is a resume\n\nThe package was started before and left: %s\n\n"+
+			"The worktree holds what the earlier session did. Look at `git status` and `git log` first, keep what "+
+			"is sound, and finish the package from there.", strings.TrimSpace(in.Resume)))
+	}
+
+	if in.Continue != nil {
+		part(continueSection(*in.Continue, in.Plan.Prefix, in.Pkg.ID, in.Branch))
+	}
+	if note := OwnerNote(in.NoteFromOwner); note != "" {
+		part(note)
+	}
+
+	// The services rule, only for a plan that uses the setting (v1.4 SPEC §6).
+	if svc, set := in.Plan.ServicesFor(in.Pkg.ID); set {
+		part(ServicesRule(svc))
+	}
+
+	if in.NoProgress {
+		part(noProgress)
+	}
 
 	// 4. The package's own section.
 	name = PartSection
@@ -214,7 +220,7 @@ func Package(in PackageInput) (Output, error) {
 	// left out of the part sizes and of Bytes.
 	var reads inlined
 	if in.InlineFile > 0 {
-		line := readsLine(own)
+		line := ReadsLine(own)
 		look := lookup{dirs: []string{in.Worktree, in.RepoRoot}, src: src, shown: shown}
 		reads = inlineReads(look.sections(line), ParseReads(line), look, in.InlineFile, in.InlineTotal)
 		if t := strings.TrimSpace(reads.text); t != "" {
@@ -255,7 +261,8 @@ func Package(in PackageInput) (Output, error) {
 
 	text := b.String() + "\n"
 	return Output{Brief: text, Prompt: prompt(in), Bytes: len(text) - len(reads.text), Biggest: biggest(sizes),
-		Inlined: reads.inlined, Outlined: reads.outlined, Missing: reads.missing, BytesWithInlined: len(text)}, nil
+		Inlined: reads.inlined, Outlined: reads.outlined, Missing: reads.missing, BytesWithInlined: len(text),
+		SharedBytes: shared}, nil
 }
 
 // ServicesRule is the brief's one rule on what a session may start with Docker: nothing for "none", the

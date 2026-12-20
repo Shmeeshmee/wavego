@@ -147,3 +147,128 @@ func judge(in *core.Insights, es []entry, from, to time.Time) {
 	}
 	in.Context = ctx
 }
+
+// BudgetTop is the most rows Budgets.Over keeps and InlinedTop the most rows Budgets.Inlined keeps (v2.20
+// SPEC B3, U1).
+const (
+	BudgetTop  = 15
+	InlinedTop = 15
+)
+
+// BudgetRow is one package that went past its turn budget: its main-thread turns against the budget, and
+// whether wavego wrapped it up.
+type BudgetRow struct {
+	Run, Project string
+	Pkg          core.PackageID
+	Turns        int
+	Budget       int
+	WrappedUp    bool
+}
+
+// InlinedRow is one file of one project's briefs: how many packages had it inlined and how many of those never
+// used it (v2.20 SPEC U1).
+type InlinedRow struct {
+	Project, File   string
+	Inlined, Unused int
+}
+
+// Budgets is what the turn budgets and the inlined reads of the packages placed in a range came to (v2.20 SPEC
+// B3, U1): Budgeted counts the packages with a budget and turns, OverCount those whose turns passed their
+// budget, Over the BudgetTop most over it (by turns over budget); Inlined the InlinedTop files never used most
+// often, per project.
+type Budgets struct {
+	Budgeted  int
+	OverCount int
+	Over      []BudgetRow
+	Inlined   []InlinedRow
+}
+
+// Budgets sums the turn budgets and inlined reads of the packages the filter selects, placed by their end in the
+// Overview's range [From, To) (a zero To is now), like the other package insights.
+func (q query) Budgets(f core.RunFilter) (Budgets, error) {
+	to := f.To
+	if to.IsZero() {
+		to = q.s.opt.Clock.Now()
+	}
+	all, err := q.all()
+	if err != nil {
+		return Budgets{}, err
+	}
+	return budgets(kept(all, newMatcher(f)), f.From, to), nil
+}
+
+// budgets is Budgets over the entries es.
+func budgets(es []entry, from, to time.Time) Budgets {
+	var b Budgets
+	type fileKey struct{ project, file string }
+	files := map[fileKey]*InlinedRow{}
+	for i := range es {
+		l := &es[i].HistoryLine
+		for j := range l.Packages {
+			p := &l.Packages[j]
+			if !within(pkgTime(l, p), from, to) {
+				continue
+			}
+			if p.TurnBudget > 0 && p.Turns > 0 {
+				b.Budgeted++
+				if p.Turns > p.TurnBudget {
+					b.OverCount++
+					b.Over = append(b.Over, BudgetRow{Run: l.ID, Project: l.Project, Pkg: p.ID, Turns: p.Turns,
+						Budget: p.TurnBudget, WrappedUp: p.WrappedUp})
+				}
+			}
+			count := func(paths []string, unused bool) {
+				for _, path := range paths {
+					k := fileKey{l.Project, path}
+					r := files[k]
+					if r == nil {
+						r = &InlinedRow{Project: l.Project, File: path}
+						files[k] = r
+					}
+					r.Inlined++
+					if unused {
+						r.Unused++
+					}
+				}
+			}
+			count(p.InlinedUsed, false)
+			count(p.InlinedUnused, true)
+		}
+	}
+	sort.SliceStable(b.Over, func(i, j int) bool {
+		x, y := b.Over[i], b.Over[j]
+		rx, ry := float64(x.Turns)/float64(x.Budget), float64(y.Turns)/float64(y.Budget)
+		if rx != ry {
+			return rx > ry
+		}
+		if x.Run != y.Run {
+			return x.Run > y.Run
+		}
+		return x.Pkg < y.Pkg
+	})
+	if len(b.Over) > BudgetTop {
+		b.Over = b.Over[:BudgetTop]
+	}
+	for _, r := range files {
+		if r.Unused > 0 {
+			b.Inlined = append(b.Inlined, *r)
+		}
+	}
+	sort.Slice(b.Inlined, func(i, j int) bool {
+		x, y := b.Inlined[i], b.Inlined[j]
+		if x.Unused != y.Unused {
+			return x.Unused > y.Unused
+		}
+		if x.Inlined != y.Inlined {
+			return x.Inlined > y.Inlined
+		}
+		if x.Project != y.Project {
+			return x.Project < y.Project
+		}
+		return x.File < y.File
+	})
+	if len(b.Inlined) > InlinedTop {
+		b.Inlined = b.Inlined[:InlinedTop]
+	}
+	return b
+}

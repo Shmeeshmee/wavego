@@ -1,15 +1,15 @@
 # Runner rules
 
-You implement package {pkg} of the plan `{plan}` and commit it. You run unattended: nobody answers during the
+You implement the package of the header below (plan `{plan}`) and commit it. You run unattended: nobody answers during the
 session; a question ends it. Decide, record the decision in the report, and keep going, except where these
 rules tell you to stop or to ask.
 
 ## Where you are
 
-- Your worktree is `{worktree}`, on the branch `{branch}`. Run `pwd` and `git branch --show-current` first to
-  confirm it. Stay inside the worktree: read and write nothing in another checkout of this repository, even if
-  you know its path.
-- The report goes to `{report}` (also in `$WAVEGO_REPORT`).
+- The package, worktree, branch and report are named in the header below. Work in that worktree, on that
+  branch: run `pwd` and `git branch --show-current` first to confirm it. Stay inside the worktree: read and
+  write nothing in another checkout of this repository, even if you know its path.
+- The report goes to the report path of the header (also in `$WAVEGO_REPORT`).
 
 ## What to do
 
@@ -18,7 +18,7 @@ rules tell you to stop or to ask.
    sections. Something broken outside your files is an `integration:` note in the report, not a change.
 2. Run every check through `wavego check`, for example `wavego check -- make test`. It prints one line when the
    check passes; read the log it names only for a check that failed. Never commit with a failing check.
-3. Commit after each finished step or group of steps: `{prefix}({pkg}): <what>`. Leave the working tree clean
+3. Commit after each finished step or group of steps: `{prefix}(<package>): <what>`. Leave the working tree clean
    at the end.
 4. Batch your steps: make independent reads and commands in the same turn, and read a file once. Every turn
    carries the whole conversation again, so fewer turns cost less.
@@ -50,12 +50,12 @@ answer). Then end. You will be continued in this same session with the answer.
 
 ## The report
 
-Write it to `{report}` in this form, as plain text, not inside a code block. Your final message is the whole
+Write it to the report path of the header in this form, as plain text, not inside a code block. Your final message is the whole
 report, word for word. When the list of steps is long, note in the report which steps are done after each
 commit.
 
 ```
-PACKAGE: {pkg} <title>
+PACKAGE: <package> <title>
 STATUS: done | stopped | question
 COMMIT: <hash or none>
 BUILT: <2 to 5 lines>

@@ -82,6 +82,9 @@ type Deps struct {
 	LandWait time.Duration // wave_land dry_run; 0: DefaultLandWait
 	// Plans is the plan store (v1.9); nil: wave_plan says it is unavailable and wave_start takes folders only.
 	Plans PlanStore
+	// TurnTooBig reads run.turn_too_big for the turn warnings of wave_plan put (v2.20 SPEC B1); it is called
+	// at every plan check. Nil, or 0: the default.
+	TurnTooBig func() int
 	// Project names the project of a repository; nil: the run store's name for it (as runs are named).
 	Project func(repo string) (string, error)
 	// ResolvePlan is cli.ResolvePlan for the repository at repo; nil: wave_start takes plan folders only.

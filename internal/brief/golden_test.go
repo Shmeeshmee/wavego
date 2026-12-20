@@ -46,8 +46,8 @@ RULES-BODY
 - **Do:** FIRST-BODY
 `
 
-// TestGoldenPackageInlineOff: with run.inline_file 0 the brief is the v1.6 brief with the batching rule,
-// byte for byte, even when the Reads line names files that exist.
+// TestGoldenPackageInlineOff: with run.inline_file 0 the brief is the v1.6 brief with the batching rule, in the
+// shared-prefix order of v2.20 SPEC C1, byte for byte, even when the Reads line names files that exist.
 func TestGoldenPackageInlineOff(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "docs/p/IMPLEMENTATION_PLAN.md"), goldenImpl)

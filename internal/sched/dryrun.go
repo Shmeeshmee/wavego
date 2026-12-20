@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
@@ -40,7 +41,9 @@ func (r *runner) dryRun() error {
 	estimates, _ := r.d.Queue.Estimates()
 	cfgSet := core.Settings{Model: r.d.Cfg.Run.Model, Effort: r.d.Cfg.Run.Effort}
 	defModel := r.plan.Resolve("", cfgSet).Model // the plan's "# model:", else the setting
-	var off []string
+	var off, tooBig []string
+	hist, _ := budget.ReadHistory(r.d.Cfg.Home)
+	histProject := r.historyProject(project)
 	for i, ids := range r.batches {
 		n := i + 1
 		fmt.Fprintf(w, "\nbatch %d: %s\n", n, joinIDs(ids))
@@ -84,6 +87,11 @@ func (r *runner) dryRun() error {
 				StrictMCP: r.strictMCP()}
 			args, _ := session.Args(session.Installed, spec)
 			fmt.Fprintf(w, "    brief %d bytes, prompt %d bytes\n    %s %s\n", len(out.Brief), len(out.Prompt), r.d.Cfg.Claude, strings.Join(args, " "))
+			b := budget.Estimate(pk, r.plan, histProject, max(out.BytesWithInlined, out.Bytes), hist)
+			fmt.Fprintf(w, "    %s\n", budget.Line(id, typ, b))
+			if msg := budget.TooBig(id, typ, b, r.d.Cfg.Run.TurnTooBig, budget.Typical(histProject, typ, hist)); msg != "" {
+				tooBig = append(tooBig, msg)
+			}
 		}
 		set := r.integrationSettings()
 		where := r.plan.Dir
@@ -115,7 +123,27 @@ func (r *runner) dryRun() error {
 	} else {
 		fmt.Fprintf(w, "\n%d package(s) off the plan's default model (%s):\n%s\n", len(off), orDefault(defModel), strings.Join(off, "\n"))
 	}
+	for _, msg := range tooBig {
+		fmt.Fprintf(w, "warning: %s\n", msg)
+	}
+	runs, _ := budget.ReadRuns(r.d.Cfg.Home)
+	for _, msg := range budget.UnusedWarnings(r.src, r.plan, histProject, runs) {
+		fmt.Fprintf(w, "warning: %s\n", msg)
+	}
 	return nil
+}
+
+// historyProject is the project the history names the repository's runs by: the store's name for it, else
+// the folder's name.
+func (r *runner) historyProject(base string) string {
+	if st, ok := r.d.Store.(interface {
+		ProjectName(string) (string, error)
+	}); ok {
+		if p, err := st.ProjectName(r.root); err == nil && p != "" {
+			return p
+		}
+	}
+	return base
 }
 
 // orDefault is a model or effort as the dry run prints it: "the claude command's default" when none is set.
