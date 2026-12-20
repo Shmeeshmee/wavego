@@ -139,7 +139,7 @@ func TestSettingsPageShowsEverySetting(t *testing.T) {
 	}
 	for _, want := range []string{
 		`value="4" data-value="4"`, // the current value of max_sessions
-		"1 to 16 sessions", "256 MiB to 64 GiB, the memory of this machine", "1s to 24h", "$0 to $10000 (0: no cap)",
+		"1 to 16 sessions", "256 MiB to 64 GiB, the memory of this machine", "1s to 24h", "$0 to $10000 (0: no cap)", "0 or 1.1 to 5",
 		s.cfg,
 	} {
 		if !strings.Contains(page, want) {
