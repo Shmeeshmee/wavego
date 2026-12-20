@@ -22,6 +22,7 @@ const (
 	EventFinished   = "flow.finished"
 	EventPR         = "flow.pr"
 	EventSupervisor = "supervisor.started"
+	EventAdded      = "plan.added" // a plan added to the end of a running flow (SPEC G2)
 )
 
 // What a plan.stuck event says got stuck (its data's "cause").
@@ -39,6 +40,7 @@ const (
 //	plan.answered       text (or answer), verdict, by
 //	flow.pr             pr_url (or url)
 //	supervisor.started  pid
+//	plan.added          deps, why (the plans the added plan waits for; supervise.go)
 //
 // A field left out keeps what the plan had.
 type eventData struct {
@@ -108,6 +110,13 @@ func Fold(m Meta, events []Event) State {
 		}
 		switch e.Type {
 		case EventCreated:
+		case EventAdded:
+			if _, ok := at[e.Plan]; ok || e.Plan == "" {
+				continue
+			}
+			at[e.Plan] = len(st.Plans)
+			st.Plans = append(st.Plans, PlanState{Name: e.Plan, State: PlanWaiting})
+			st.Meta.Plans = append(append([]string(nil), st.Meta.Plans...), e.Plan)
 		case EventSupervisor:
 			st.PID, st.Started = d.PID, e.Time
 			if st.Status == FlowStopped || st.Status == FlowStopping {
