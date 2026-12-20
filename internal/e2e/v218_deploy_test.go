@@ -239,7 +239,15 @@ func TestE2EV218LandDeploys(t *testing.T) {
 	if n := len(h.Calls()); n != 0 {
 		t.Errorf("%d session(s), want none", n)
 	}
-	got := notesTitled(desktopNotes(t, notes), "Deployed "+short+" to staging")
+	// The notification is sent after deploy.finished is written, so wait for it rather than read it once.
+	var got [][2]string
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		got = notesTitled(desktopNotes(t, notes), "Deployed "+short+" to staging")
+		if (len(got) == 1 && strings.Contains(got[0][1], runURL)) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	if len(got) != 1 || !strings.Contains(got[0][1], runURL) {
 		t.Fatalf("deploy notifications %q, want one with the run's link %s\nall: %q", got, runURL, desktopNotes(t, notes))
 	}
