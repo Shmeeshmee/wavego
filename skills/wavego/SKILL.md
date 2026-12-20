@@ -301,52 +301,55 @@ Use it only after a person has reviewed the pull requests. Their answer on GitHu
 | comments, no answer | nothing | fixes the comments, replies under each, waits for CI, merges |
 | request changes | `/hold` | fixes, pushes, replies, asks them for a new review; does not merge |
 
-A pull request with no word and no comment from a reviewer is skipped as not reviewed. Reviewers are the
+A pull request with no word and no comment from a reviewer is skipped as not reviewed. Reviewers: the
 config's `land.reviewers`, else the signed-in GitHub user. Call it with `dry_run` first and show the user, per
-pull request, the answer read and what would be done; then without it, and follow the land with `wave_status`
-and `wave_report` like a run (packages `pr-<number>`: `merged`, `waiting`, `skipped`, `left`, `failed`). A fix
-session may disagree with a comment, with a reason; that pull request then waits for the reviewer. A land never
-merges a pull request nobody answered, never merges with a failing or pending check, a conflict or an
-unanswered comment, never forces a push or uses administrator rights, and never reviews the code itself. On
+pull request, the answer read and what would be done; then without it, and follow it with `wave_status` and
+`wave_report` like a run (packages `pr-<number>`: `merged`, `waiting`, `skipped`, `left`, `failed`). A fix
+session may disagree with a comment, with a reason; the pull request then waits for the reviewer. A land never
+merges an unanswered pull request, or with a failing or pending check, a conflict or an unanswered comment,
+never forces a push, uses administrator rights or reviews the code itself. On
 the command line the same is `wavego land [--pr N]... [--all] [--reviewed] [--dry-run]`.
 
-**What a land does by itself.** A land never needs the pull request's branch to be free: its worktree is
-detached and it pushes by name; if the branch is checked out in the main folder, the report says that copy is
-behind and gives `git pull --ff-only`. A pull request that conflicts when about to merge (a sibling merged
-first) gets another round, within `land.rounds`; out of rounds it is left at stage `conflict`.
+**What a land does by itself.** It never needs the branch to be free (detached worktree, push by name); if the
+main folder has it checked out, the report gives `git pull --ff-only`. A conflict just before the merge (a
+sibling merged first) gets another round within `land.rounds`, then stage `conflict`.
 
 **When CI cannot run.** A check is blocked when it ended without a step and the forge's annotation gives an
-account reason (payments, spending limit, billing, minutes, runners). With `land.keep_going_billing` (on by
+account reason (payments, limit, billing, minutes, runners). With `land.keep_going_billing` (on by
 default; `land.ci_blocked = "wait"` is the older off) wavego runs the lines of `.wavego/checks` read from the base branch, else
 `make check`, in the land worktree (`land.local_timeout` each), and a pass counts as CI. A check that ran and
-failed is a failure, never blocked. The merge leaves a comment on the pull request ("Merged on local checks.
-CI could not start: ...") and a line in the report.
+failed is a failure. The merge leaves a comment ("Merged on local checks. CI could not start: ...") and a report line.
 
-**Copilot.** Before acting on a pull request that requested Copilot, a land waits for its review, up to
-`land.copilot_wait` (15m), unless billing blocks Copilot. Say so when it landed without it.
+**Copilot.** A land waits for a requested Copilot review up to `land.copilot_wait` (15m), unless billing blocks
+Copilot. Say so if it landed without it.
 
-**Waiting on you.** A pull request that cannot go on without the owner is `waiting`, not failed; the report's
-"Left to do" says what to do. Stage `ci_blocked`: no local commands are known (or `land.keep_going_billing` is off).
-Stage `protected`: the forge refused the merge because required checks did not run.
+**Waiting on you.** A pull request needing the owner is `waiting`, not failed; "Left to do" says what.
+Stage `ci_blocked`: no local commands known (or `land.keep_going_billing` off). Stage `protected`: the forge refused
+the merge: required checks did not run.
 
 In a chat:
 
-- When a pull request merged on local checks, say so plainly, with the reason and the commands that passed.
+- When a pull request merged on local checks, say so, with the reason and passing commands.
 - Never suggest administrator rights or a forced push, whatever the forge says.
-- For a `protected` wait, give the owner the two ways out and stop: clear the account's block on CI and re-run
-  the checks, or change the base branch's rule on required checks. Do not try to get past it.
+- For a `protected` wait, give the two ways out and stop: clear the account's block and re-run the checks, or
+  change the base branch's rule on required checks.
 
-**Landing by say-so: `reviewed`.** The user may have reviewed the pull requests without answering on GitHub.
-Pass `reviewed: true` only when the user said in this conversation that they reviewed those pull requests; never
-because it seems likely, never for pull requests they did not name or mean, and never to get past a "not
-reviewed" skip. With it, a pull request with no answer on GitHub counts as answered "reviewed", like `/land`:
+**Landing by say-so: `reviewed`.** The user may have reviewed without answering on GitHub. Pass
+`reviewed: true` only when the user said in this conversation that they reviewed those pull requests; never
+because it seems likely, never for others, and never to get past a "not reviewed" skip. With it, a pull request with no answer on GitHub counts as answered "reviewed", like `/land`:
 open comments, including the code-review bot's, are fixed or answered and their threads resolved, failing checks
 are fixed, CI is awaited, and it is merged. An answer on GitHub still wins: `/hold` or a change request means
 fix and wait. The dry run says `answer: reviewed (say-so)`; show the user that line.
 
-**Stacked pull requests** are landed bottom up. When the lower one is merged, an upper one still aimed at its
-branch is re-pointed to the branch the lower one went into, brought up to date, its CI awaited again, then
-merged. If the lower one was not merged, the upper one waits and says why.
+**Deploying after a merge.** A repository in `deploy.targets` deploys each merge into its default branch to
+staging by itself, through its own workflow (`wavego deploy [--commit <sha>]`; a run of kind `deploy`, package
+`deploy-<short sha>`, shown by `wave_status` and `wave_report`). A failed workflow gets a fix session and
+a pull request it never merges; a billing block ends it `waiting`, stage `billing`. Production is never deployed;
+see docs/DEPLOY.md.
+
+**Stacked pull requests** are landed bottom up. Once the lower one is merged, an upper one is re-pointed to
+the branch it went into, brought up to date, its CI awaited, then merged. If the lower one was not merged,
+the upper one waits and says why.
 
 ### Flows: `wave_flow`, and `wave_sync`
 

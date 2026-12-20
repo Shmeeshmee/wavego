@@ -19,7 +19,7 @@ func TestDeployCommand(t *testing.T) {
 	if err != nil || cmd.Name() != "deploy" {
 		t.Fatalf("%v %v", cmd, err)
 	}
-	if !cmd.Hidden || cmd.Flags().Lookup("commit") == nil || cmd.Flags().Lookup("detach") == nil {
+	if cmd.Hidden || cmd.Flags().Lookup("commit") == nil || cmd.Flags().Lookup("detach") == nil {
 		t.Errorf("hidden %v, flags %v", cmd.Hidden, cmd.Flags())
 	}
 	var got []deploy.Options

@@ -8,6 +8,7 @@ wavego resume [<plan>|<run-id>] [--unhold <pkg>...]      continue a stopped run 
 wavego stop [<run-id>] [--now]                           what one or two Ctrl-C do, for a run in the background
 wavego rollback [<run-id>] [--batch N] [--yes]           feature branch back to before that integration
 wavego land [--pr N]... [--all] [--reviewed] [--note T] [--dry-run] [--no-merge]  do what reviews asked, wait for CI, merge
+wavego deploy [--commit <sha>] [--detach]                deploy a commit to staging through the repository's workflow
 wavego status [<plan>|<run-id>] [--watch] [--json] [--all]  runs going and waiting, or one run
 wavego watch [<plan>|<run-id>] [--once] [--every 2s]    live view in the terminal; q leaves
 wavego report [<run-id>] [--summary] [--mark-read]       the run report, also mid-run
@@ -66,6 +67,11 @@ hold resumes it as usual, and the released holds apply when their batch comes.
 Flags of `land`: `--pr N` (repeatable), `--all`, `--reviewed` (the owner's say-so, below), `--note <text>` (the owner's words for every fix session, under
 "A note from the owner" in its brief, at most 2000 characters; [Landing](LANDING.md)), `--dry-run`, `--no-merge`, `--detach`, `--max N` and `--budget D`,
 as for a run; see "Landing pull requests".
+
+`wavego deploy [--commit <sha>] [--detach]` deploys a commit of the default branch (default its head) to staging
+through the workflow named in `deploy.targets`, follows the workflow run to its end and fixes a failed one in a
+session; `--detach` runs it in the background as for other commands. A land starts it by itself after a merge into
+the default branch of a listed repository. It never deploys production; see [Deploying](DEPLOY.md).
 
 `wavego check -- make test` is how sessions run checks: one line when the command passes, the last 40 lines and
 the log path when it fails. Inside a session the log goes to the package's folder and the check is recorded.
