@@ -8,6 +8,32 @@
 <p>These values come from the config file{{if .Path}} <code>{{.Path}}</code>{{end}}. A change is written to that file at once and applies to the next session that starts, with no restart. Settings in the last group are shown here and changed elsewhere, as each one says.</p>
 <p id="settings-version">This page is served by <code>{{.Version}}</code>.</p>
 </section>
+{{with .Remote}}
+<section id="settings-remote" class="panel">
+<h2>Pair a phone</h2>
+{{if .On}}
+<p>The remote listener is on: a paired phone opens <code id="remote-public">https://{{.Public}}/</code>. Its certificate's SHA-256 fingerprint is <code id="remote-fingerprint">{{.Fingerprint}}</code>{{if .Expires}}, valid until {{.Expires}}{{end}}. The phone's browser warns once about the certificate: compare this fingerprint with the one it shows before you go on.</p>
+<p><button class="btn" type="button" id="pair-make">Pair a phone</button> <span id="pair-status" role="status"></span></p>
+<div id="pair-code" hidden>
+<p><img id="pair-qr" alt="QR code of the pairing address" width="240" height="240" hidden></p>
+<p>Scan the code with the phone, or open <code id="pair-url"></code> on it. The code works once, until <span id="pair-expires"></span>.</p>
+</div>
+<h3>Paired devices</h3>
+{{if .Err}}<p class="log-error">The paired devices cannot be read: {{.Err}}</p>{{end}}
+{{if .Devices}}<table class="table data-table" id="devices">
+<thead><tr><th>Name</th><th>Paired</th><th>Last seen</th><th></th></tr></thead>
+<tbody>
+{{range .Devices}}<tr data-device="{{.Name}}"><td>{{.Name}}</td><td>{{.Paired}}</td><td>{{.LastSeen}}</td><td><button class="btn device-remove" type="button" data-name="{{.Name}}">Remove</button></td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty" id="devices-none">No phone is paired.</p>
+{{end}}<p class="settings-status" id="devices-status" role="status"></p>
+{{else}}
+<p id="remote-off">The remote listener is off, so no phone can open this page. <code>wavego serve --remote 0.0.0.0:7443</code> starts it beside this one; then a phone is paired here or with <code>wavego pair</code>.</p>
+{{end}}
+<script src="/static/remote.js"></script>
+</section>
+{{end}}
 {{range .Groups}}
 <section id="{{.ID}}" class="panel">
 <h2>{{.Name}}</h2>

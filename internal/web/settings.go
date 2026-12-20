@@ -41,6 +41,9 @@ type settingsView struct {
 	Path    string // the config file
 	Version string // the full line of the build that serves the page (v2.1)
 	Groups  []settingGroup
+	// Remote is the "Pair a phone" box and the paired devices (v2.19 P2): only on the loopback listener; nil
+	// on the remote one.
+	Remote *remoteBox
 }
 
 func (settingsView) head() (string, string, bool) { return "Settings", "settings", false }
@@ -146,6 +149,9 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("the config file does not load, so its settings cannot be shown: %w", err))
 		return
+	}
+	if _, remote := onRemote(r); !remote {
+		v.Remote = s.remoteBox()
 	}
 	t, err := settingsTemplate()
 	if err != nil {
