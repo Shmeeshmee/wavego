@@ -126,6 +126,8 @@ type FlowPlanRow struct {
 	Todo        string `json:"todo,omitempty"`
 	Question    string `json:"question,omitempty"`
 	QuestionURL string `json:"question_url,omitempty"`
+	// Note is the owner's note of the land queued last (v2.16 SPEC N2), shown next to the land.
+	Note string `json:"note,omitempty"`
 }
 
 // flowsOf is the page's Flows, or nil.

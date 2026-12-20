@@ -309,6 +309,10 @@ assert.deepStrictEqual(q.request('answer', true, '  yes '), {body: {text: 'yes',
 assert.strictEqual(q.request('answer', true, '  ').body, null);
 assert.strictEqual(q.request('overrule', true, '').why, 'Write what to do instead, then overrule.');
 assert.deepStrictEqual(q.request('confirm', false, '').body, {text: '', verdict: 'confirm'});
+// a flow's Retry: confirm with an empty note field, answer with the note; Skip ignores the field
+assert.deepStrictEqual(q.request('confirm', false, '  ', {textVerdict: 'answer'}).body, {text: '', verdict: 'confirm'});
+assert.deepStrictEqual(q.request('confirm', false, ' keep it ', {textVerdict: 'answer'}).body, {text: 'keep it', verdict: 'answer'});
+assert.deepStrictEqual(q.request('overrule', false, 'keep it', {noText: true}).body, {text: '', verdict: 'overrule'});
 assert.strictEqual(q.blocking({blocking: 3}), 3);
 assert.strictEqual(q.blocking({}), 0);
 assert.strictEqual(q.fragmentURL('run', 'r 1'), '/questions?part=list&run=r%201');
@@ -339,6 +343,12 @@ const dbox = el('q-box', {'data-path': '/api/questions/d:r1:2.1:1/answer'}, dite
 el('q-input', {}, dbox);
 const confirm = el('q-send', {'data-verdict': 'confirm'}, dbox);
 const dline = el('q-result', {}, dbox);
+const fitem = el('question', {'data-id': 'f:flow-1:v1'});
+const fbox = el('q-box', {'data-path': '/api/questions/f:flow-1:v1/answer'}, fitem);
+const fta = el('q-input', {}, fbox);
+const fretry = el('q-send q-enter', {'data-verdict': 'confirm', 'data-text-verdict': 'answer'}, fbox);
+const fskip = el('q-send', {'data-verdict': 'overrule', 'data-no-text': '1'}, fbox);
+el('q-result', {}, fbox);
 
 const handlers = {};
 const badge = el('', {});
@@ -408,6 +418,20 @@ const tick = () => new Promise(r => setImmediate(r));
   assert.strictEqual(posts.length, 3);
   assert.deepStrictEqual(JSON.parse(posts[2].opt.body), {text: '', verdict: 'confirm'});
   assert.strictEqual(dline.textContent, 'confirmed');
+
+  // a flow box: Skip ignores the note; then Retry sends it as the note
+  answer = {ok: false, status: 400, body: {error: 'refused'}};
+  fta.value = 'keep the old name';
+  handlers.click({target: fskip});
+  await tick(); await tick();
+  assert.deepStrictEqual(JSON.parse(posts[3].opt.body), {text: '', verdict: 'overrule'});
+  handlers.click({target: fretry});
+  await tick(); await tick();
+  assert.deepStrictEqual(JSON.parse(posts[4].opt.body), {text: 'keep the old name', verdict: 'answer'});
+  fta.value = '';
+  handlers.click({target: fretry});
+  await tick(); await tick();
+  assert.deepStrictEqual(JSON.parse(posts[5].opt.body), {text: '', verdict: 'confirm'});
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });
 `

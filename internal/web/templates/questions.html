@@ -41,8 +41,9 @@
 {{if eq .Kind "default"}}<textarea class="field q-input" rows="2" aria-label="why to overrule the default of {{.ID}}" placeholder="To overrule: what to do instead (Ctrl+Enter overrules)"></textarea>
 <button class="btn q-send" type="button" data-verdict="confirm">Confirm</button>
 <button class="btn q-send q-enter" type="button" data-verdict="overrule" data-needs-text="1">Overrule</button>
-{{else if eq .Kind "flow"}}<button class="btn q-send" type="button" data-verdict="confirm" title="queue the land of plan {{.Plan}} again">Retry the land</button>
-<button class="btn q-send" type="button" data-verdict="overrule" title="skip plan {{.Plan}}; its pull request stays open and the plans that wait on it may start">Skip the plan</button>
+{{else if eq .Kind "flow"}}<textarea class="field q-input q-note" rows="2" maxlength="2000" aria-label="Note for the fix session (optional)" placeholder="Note for the fix session (optional): the land's fix sessions get it (Ctrl+Enter retries)"></textarea>
+<button class="btn q-send q-enter" type="button" data-verdict="confirm" data-text-verdict="answer" title="queue the land of plan {{.Plan}} again, with the note when there is one">Retry the land</button>
+<button class="btn q-send" type="button" data-verdict="overrule" data-no-text="1" title="skip plan {{.Plan}}; its pull request stays open and the plans that wait on it may start (the note is not used)">Skip the plan</button>
 {{else if eq .Kind "stopped"}}<textarea class="field q-input" rows="3" aria-label="a note to resume {{.Run}} with" placeholder="A note for the sessions the resume starts (Ctrl+Enter sends)"></textarea>
 <button class="btn q-send q-enter" type="button" data-verdict="answer">Resume with this note</button>
 {{else}}<textarea class="field q-input" rows="3" aria-label="the answer to {{.ID}}" placeholder="Your answer (Ctrl+Enter sends)"></textarea>
