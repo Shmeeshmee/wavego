@@ -154,7 +154,7 @@ func TestFlowsStartGuarded(t *testing.T) {
 		`{"action":"start","repo":"` + storetest.RepoA + `","plans":["beta"]}`:             "second click",
 		`{"action":"start","repo":"/elsewhere","plans":["beta"],"confirm":true}`:           "choose a repository",
 		`{"action":"start","repo":"` + storetest.RepoA + `","plans":[" "],"confirm":true}`: "at least one plan",
-		`{"action":"launch"}`: "not preview, start, stop or resume",
+		`{"action":"launch"}`: "not preview, start, add, stop or resume",
 		`not json`:            "JSON object",
 	} {
 		if rec := a.do("POST", "/api/flows", testToken, body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {

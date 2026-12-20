@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,7 +34,12 @@ import (
 // POST /api/flows takes {"action", "repo", "plans", "name", "branch", "flow", "confirm"}:
 //   - preview: Create with DryRun; answers {"target", "lanes", "waits", "problems"} and writes nothing;
 //   - start: Create; with the second click's confirmation; answers {"id", "status"}, or {"error", "problems"};
-//   - stop, resume: the flow named by "flow"; with the confirmation; answers {"status"} or {"error"}.
+//   - stop, resume: the flow named by "flow"; with the confirmation; answers {"status"} or {"error"};
+//   - add (v2.17 SPEC G2): the plans to the end of the running flow named by "flow", through FlowAdder; with the
+//     confirmation; answers {"status"}, or {"error", "problems"}.
+//
+// Every flow, and the preview, is drawn as a graph (v2.17 SPEC G1, flowgraph.go) above its table, when the
+// Control also implements FlowLanes; the preview's answer carries it as "graph" and "at_once".
 
 // Flows lists, starts, stops and resumes flows (internal/flow's Store.List, Create, Stop and Resume) for the
 // page, over the repositories it may act on.
@@ -47,6 +53,18 @@ type Flows interface {
 	// StopFlow and ResumeFlow are flow.Stop and flow.Resume of the flow id; status is a sentence for the page.
 	StopFlow(id string) (status string, err error)
 	ResumeFlow(ctx context.Context, id string) (status string, err error)
+}
+
+// FlowLanes gives a flow's lanes for its graph: what each plan waits for and why (flow.Lanes's Deps and Why,
+// from the flow's flow.created and plan.added events). A page whose Control lacks it shows the tables alone.
+type FlowLanes interface {
+	FlowLanes(id string) (flow.Lanes, error)
+}
+
+// FlowAdder adds plans to the end of a running flow (flow.Add of v2.17 SPEC G2, in the project of the flow id);
+// a dry run when dryRun. A page whose Control lacks it offers no "Add plans".
+type FlowAdder interface {
+	AddFlow(ctx context.Context, project, id string, plans []string, dryRun bool) (flow.CreateOut, error)
 }
 
 // FlowRepo is a repository a flow may be started in: its folder and its project (the plan store's key).
@@ -109,6 +127,14 @@ type FlowRow struct {
 	Plans     []FlowPlanRow `json:"plans"`
 	CanStop   bool          `json:"can_stop,omitempty"`
 	CanResume bool          `json:"can_resume,omitempty"`
+	// Graph is the flow drawn as a tree (flowgraph.go), "" when the lanes are not known; AtOnce the line
+	// above it.
+	Graph  template.HTML `json:"-"`
+	AtOnce string        `json:"at_once,omitempty"`
+	// CanAdd: the flow runs and the page can add plans to it; AddPlans are the stored plans of its repository
+	// with no unfinished run that are not in it yet.
+	CanAdd   bool     `json:"can_add,omitempty"`
+	AddPlans []string `json:"add_plans,omitempty"`
 }
 
 // FlowPlanRow is one plan of a flow: its state, its run, its land's pull request and why it is stuck.
@@ -249,8 +275,20 @@ func (s *Server) flowsView(r *http.Request) FlowsPage {
 	if err != nil {
 		problems = append(problems, "the flows cannot be read: "+err.Error())
 	}
+	lanes, _ := fl.(FlowLanes)
+	_, canAdd := fl.(FlowAdder)
 	for _, st := range list {
 		row := s.flowRow(st)
+		if lanes != nil {
+			if ln, lerr := lanes.FlowLanes(st.ID); lerr != nil {
+				problems = append(problems, "the lanes of "+st.ID+" cannot be read: "+lerr.Error())
+			} else {
+				row.Graph, row.AtOnce = flowGraphOf(st, ln)
+			}
+		}
+		if canAdd && st.Status == flow.FlowRunning {
+			row.CanAdd, row.AddPlans = true, addable(st, p.Repos)
+		}
 		if st.Status == flow.FlowRunning || st.Status == flow.FlowStopping {
 			p.Live = true
 		}
@@ -259,6 +297,46 @@ func (s *Server) flowsView(r *http.Request) FlowsPage {
 	p.Error = strings.Join(problems, "; ")
 	return p
 }
+
+// flowGraphOf draws a flow with its lanes and states.
+func flowGraphOf(st flow.State, ln flow.Lanes) (template.HTML, string) {
+	plans := st.Meta.Plans
+	state := map[string]flow.PlanState{}
+	for _, p := range st.Plans {
+		state[p.Name] = p
+	}
+	if len(plans) == 0 {
+		for _, p := range st.Plans {
+			plans = append(plans, p.Name)
+		}
+	}
+	return FlowGraph(plans, ln.Deps, ln.Why, state), flowAtOnce(plans, ln.Deps)
+}
+
+// addable are the free plans of the flow's repository that are not in the flow.
+func addable(st flow.State, repos []FlowChoice) []string {
+	in := map[string]bool{}
+	for _, p := range st.Meta.Plans {
+		in[p] = true
+	}
+	for _, p := range st.Plans {
+		in[p.Name] = true
+	}
+	out := []string{}
+	for _, c := range repos {
+		if !sameDir(c.Repo, st.Repo) {
+			continue
+		}
+		for _, p := range c.Plans {
+			if !in[p] {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+func sameDir(a, b string) bool { return a != "" && filepath.Clean(a) == filepath.Clean(b) }
 
 var (
 	flowsOnce sync.Once
@@ -305,7 +383,7 @@ func (s *Server) flowsAPI(w http.ResponseWriter, r *http.Request) {
 
 // flowBody is what the page's flow buttons post.
 type flowBody struct {
-	Action  string   `json:"action"` // preview | start | stop | resume
+	Action  string   `json:"action"` // preview | start | add | stop | resume
 	Repo    string   `json:"repo"`
 	Plans   []string `json:"plans"`
 	Name    string   `json:"name"`
@@ -327,6 +405,9 @@ type FlowPreview struct {
 	Lanes    [][]string `json:"lanes"`
 	Waits    []FlowWait `json:"waits"`
 	Problems []string   `json:"problems"`
+	// Graph is the flow drawn as a tree (flowgraph.go) and AtOnce the line above it; "" with refusals.
+	Graph  template.HTML `json:"graph,omitempty"`
+	AtOnce string        `json:"at_once,omitempty"`
 }
 
 func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
@@ -341,6 +422,9 @@ func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
 		if on := out.Lanes.Deps[p]; len(on) > 0 {
 			pv.Waits = append(pv.Waits, FlowWait{Plan: p, On: on, Why: out.Lanes.Why[p]})
 		}
+	}
+	if len(pv.Problems) == 0 {
+		pv.Graph, pv.AtOnce = FlowGraph(plans, out.Lanes.Deps, out.Lanes.Why, nil), flowAtOnce(plans, out.Lanes.Deps)
 	}
 	return pv
 }
@@ -360,10 +444,12 @@ func (s *Server) flowsPost(w http.ResponseWriter, r *http.Request) {
 	switch b.Action = strings.TrimSpace(b.Action); b.Action {
 	case "preview", "start":
 		s.flowCreate(w, r, fl, b)
+	case "add":
+		s.flowAdd(w, r, fl, b)
 	case "stop", "resume":
 		s.flowControl(w, r, fl, b)
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the action " + strconv.Quote(b.Action) + " is not preview, start, stop or resume."})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the action " + strconv.Quote(b.Action) + " is not preview, start, add, stop or resume."})
 	}
 }
 
@@ -383,14 +469,7 @@ func (s *Server) flowCreate(w http.ResponseWriter, r *http.Request, fl Flows, b 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: choose a repository a flow can start in."})
 		return
 	}
-	var plans []string
-	seen := map[string]bool{}
-	for _, p := range b.Plans {
-		if p = strings.TrimSpace(p); p != "" && !seen[p] {
-			seen[p] = true
-			plans = append(plans, p)
-		}
-	}
+	plans := cleanPlans(b.Plans)
 	if len(plans) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: tick at least one plan."})
 		return
@@ -417,6 +496,75 @@ func (s *Server) flowCreate(w http.ResponseWriter, r *http.Request, fl Flows, b 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": out.ID, "status": "Flow " + out.ID + " started: " + countWords(len(plans), "plan", "plans") + " towards " + out.Target + "."})
+}
+
+// cleanPlans are the plan names sent, trimmed, each once, in order.
+func cleanPlans(in []string) []string {
+	var plans []string
+	seen := map[string]bool{}
+	for _, p := range in {
+		if p = strings.TrimSpace(p); p != "" && !seen[p] {
+			seen[p] = true
+			plans = append(plans, p)
+		}
+	}
+	return plans
+}
+
+// flowAdd adds the plans sent to the end of a running flow (v2.17 SPEC G2), after the second click.
+func (s *Server) flowAdd(w http.ResponseWriter, r *http.Request, fl Flows, b flowBody) {
+	ad, ok := fl.(FlowAdder)
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Nothing was done: this page cannot add plans to a flow."})
+		return
+	}
+	id := strings.TrimSpace(b.Flow)
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the request names no flow."})
+		return
+	}
+	plans := cleanPlans(b.Plans)
+	if len(plans) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: tick at least one plan."})
+		return
+	}
+	if !b.Confirm {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: the page asks first, and adding plans needs the confirmation of the second click."})
+		return
+	}
+	list, err := fl.ListFlows("")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": sentence(upFirst("the flows cannot be read: " + err.Error()))})
+		return
+	}
+	var st *flow.State
+	for i := range list {
+		if list[i].ID == id {
+			st = &list[i]
+			break
+		}
+	}
+	if st == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Nothing was done: there is no flow " + id + "."})
+		return
+	}
+	if st.Status == flow.FlowFinished || st.Status == flow.FlowStopped {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Nothing was done: flow " + id + " has ended (" + st.Status + "); start a new flow."})
+		return
+	}
+	out, err := ad.AddFlow(r.Context(), st.Project, id, plans, false)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": sentence(upFirst(err.Error())), "problems": nonNil(out.Problems)})
+		return
+	}
+	if len(out.Problems) > 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "The plans were not added: " + strings.Join(out.Problems, "; ") + ".", "problems": out.Problems})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "Flow " + id + ": " + countWords(len(plans), "plan", "plans") + " added at the end (" + strings.Join(plans, ", ") + ")."})
 }
 
 func nonNil(s []string) []string {

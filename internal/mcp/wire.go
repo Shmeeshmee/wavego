@@ -119,15 +119,18 @@ var toolDefs = []toolDef{
 		"each plan starting once the earlier plans it overlaps have merged. Use create only on the owner's word in " +
 		"this conversation: making a flow is the owner's blessing, and every land it starts counts as reviewed; with " +
 		"dry_run create checks the plans and returns the lanes without writing anything. Use status for one flow, " +
-		"list for the flows of a repository, stop to start no new run or land, resume to take a stopped flow up again.",
+		"list for the flows of a repository, stop to start no new run or land, resume to take a stopped flow up again. " +
+		"Use add, also only on the owner's word in this conversation, to put more stored plans at the end of a flow " +
+		"that has not ended: each waits for the plans of the flow it overlaps that have not merged; with dry_run add " +
+		"returns the new lanes without writing anything.",
 		json.RawMessage(`{"type":"object","properties":{` +
-			`"action":{"type":"string","enum":["create","status","list","stop","resume"],"description":"create, status, list, stop or resume"},` +
+			`"action":{"type":"string","enum":["create","status","list","stop","resume","add"],"description":"create, status, list, stop, resume or add"},` +
 			`"repo":{"type":"string","description":"the repository, an absolute path listed in mcp.allow_repos; create and list"},` +
-			`"plans":{"type":"array","items":{"type":"string"},"description":"create: the stored plans' names (wave_plan), in the order they should land"},` +
+			`"plans":{"type":"array","items":{"type":"string"},"description":"create and add: the stored plans' names (wave_plan), in the order they should land"},` +
 			`"name":{"type":"string","description":"create: the flow's name; default the date and time of its id"},` +
 			`"branch":{"type":"boolean","description":"create: run and land every plan into a new branch flow/<name> and open one pull request from it at the end, never landed by the flow"},` +
-			`"dry_run":{"type":"boolean","description":"create: check the plans and return the lanes; writes and starts nothing"},` +
-			`"flow":{"type":"string","description":"status, stop and resume: the flow id"}` +
+			`"dry_run":{"type":"boolean","description":"create and add: check the plans and return the lanes; writes and starts nothing"},` +
+			`"flow":{"type":"string","description":"status, stop, resume and add: the flow id"}` +
 			`},"required":["action"],"additionalProperties":false}`)},
 	{ToolSync, "Bring a repository's main folder up to date: switch it to the branch (default the remote's " +
 		"default branch), fetch and fast-forward it to the remote's. It never stashes, discards, resets or forces: " +

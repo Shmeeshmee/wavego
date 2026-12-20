@@ -103,7 +103,9 @@ type flowView struct {
 	pid    int
 	prURL  string
 	deps   map[string][]string
-	hasDep bool // flow.created named the dependencies
+	why    map[string][]string // flow.created's reasons, and those of the plans added
+	hasDep bool                // flow.created named the dependencies
+	added  map[string][]string // the dependencies of each plan added after the flow was made (SPEC G2)
 	plans  []*planRow
 	byName map[string]*planRow
 }
@@ -161,7 +163,26 @@ func replay(m Meta, events []Event) *flowView {
 			var c createdData
 			if json.Unmarshal(e.Data, &c) == nil && c.Deps != nil {
 				f.deps, f.hasDep = c.Deps, true
+				f.why = c.Why
 			}
+		case EventAdded:
+			if e.Plan == "" || f.byName[e.Plan] != nil {
+				break
+			}
+			var a addedData
+			_ = json.Unmarshal(e.Data, &a)
+			p := &planRow{name: e.Plan, state: PlanWaiting}
+			f.plans = append(f.plans, p)
+			f.byName[e.Plan] = p
+			f.meta.Plans = append(append([]string(nil), f.meta.Plans...), e.Plan)
+			if f.added == nil {
+				f.added = map[string][]string{}
+			}
+			f.added[e.Plan] = append([]string{}, a.Deps...)
+			if f.why == nil {
+				f.why = map[string][]string{}
+			}
+			f.why[e.Plan] = a.Why
 		case "supervisor.started":
 			var s supervisorData
 			_ = json.Unmarshal(e.Data, &s)
@@ -431,9 +452,12 @@ func (s *supervisor) ready(p *planRow) bool {
 	return true
 }
 
-// depsOf are the plans name waits for: from flow.created, else every earlier plan of the list (the safe
-// order when the lanes are not known).
+// depsOf are the plans name waits for: from its plan.added, else from flow.created, else every earlier plan
+// of the list (the safe order when the lanes are not known).
 func (s *supervisor) depsOf(name string) []string {
+	if d, ok := s.f.added[name]; ok {
+		return d
+	}
 	if s.f.hasDep {
 		return s.f.deps[name]
 	}

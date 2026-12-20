@@ -12,11 +12,11 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/flow"
 )
 
-// wave_flow (v2.14 SPEC F1, F3, F4): make, follow, stop and resume flows.
+// wave_flow (v2.14 SPEC F1, F3, F4; v2.17 SPEC G2): make, follow, stop, resume and add plans to flows.
 
 // FlowIn is the input of wave_flow.
 type FlowIn struct {
-	Action string   `json:"action"` // create | status | list | stop | resume
+	Action string   `json:"action"` // create | status | list | stop | resume | add
 	Repo   string   `json:"repo"`
 	Plans  []string `json:"plans"`
 	Name   string   `json:"name"`
@@ -40,6 +40,7 @@ type FlowFuncs struct {
 	List      func(st flow.Store, repo string) ([]flow.State, error)
 	Find      func(st flow.Store, id string) (project string, err error)
 	Answer    func(st flow.Store, project, id, plan, text, verdict, by string) error
+	Add       func(ctx context.Context, d flow.Deps, project, id string, in flow.AddIn) (flow.CreateOut, error)
 }
 
 // NewFlowFuncs returns the flow package's functions.
@@ -53,6 +54,7 @@ func NewFlowFuncs() FlowFuncs {
 		List:      flow.Store.List,
 		Find:      flow.Store.Find,
 		Answer:    flow.Store.Answer,
+		Add:       flow.Add,
 	}
 }
 
@@ -60,7 +62,7 @@ func NewFlowFuncs() FlowFuncs {
 var flows = NewFlowFuncs()
 
 // FlowActions are the actions of wave_flow.
-var FlowActions = []string{"create", "status", "list", "stop", "resume"}
+var FlowActions = []string{"create", "status", "list", "stop", "resume", "add"}
 
 // FlowPlanOut is one plan of a flow as create (its lane and what it waits for) and status (its state) give it.
 type FlowPlanOut struct {
@@ -131,6 +133,8 @@ func (s *server) flow(ctx context.Context, in FlowIn) (string, error) {
 		return s.flowList(in)
 	case "status", "stop", "resume":
 		return s.flowByID(ctx, action, in)
+	case "add":
+		return s.flowAdd(ctx, in)
 	}
 	return "", fmt.Errorf("wave_flow: action %q: give one of %s", in.Action, strings.Join(FlowActions, ", "))
 }
@@ -148,12 +152,7 @@ func (s *server) flowCreate(ctx context.Context, in FlowIn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var plans []string
-	for _, p := range in.Plans {
-		if p = strings.TrimSpace(p); p != "" {
-			plans = append(plans, strings.TrimPrefix(p, StorePrefix))
-		}
-	}
+	plans := cleanPlans(in.Plans)
 	if len(plans) == 0 {
 		return "", errors.New("wave_flow create: give plans, the stored plans' names (wave_plan list), in the order they should land")
 	}
@@ -249,35 +248,43 @@ func ListItem(f flow.State) FlowListItem {
 	return it
 }
 
-// flowByID runs status, stop or resume on the flow in.Flow, after checking its repository is allowed.
-func (s *server) flowByID(ctx context.Context, action string, in FlowIn) (string, error) {
+// flowOf finds the flow in.Flow and checks its repository is allowed (and is in.Repo when given): its project,
+// its state and its normalized repository.
+func (s *server) flowOf(action string, in FlowIn) (project string, state flow.State, repo string, err error) {
 	id := strings.TrimSpace(in.Flow)
 	if id == "" {
-		return "", fmt.Errorf("wave_flow %s: give flow, the flow id (wave_flow list gives them)", action)
+		return "", flow.State{}, "", fmt.Errorf("wave_flow %s: give flow, the flow id (wave_flow list gives them)", action)
 	}
 	st, err := s.flowStore("")
 	if err != nil {
-		return "", err
+		return "", flow.State{}, "", err
 	}
-	project, err := flows.Find(st, id)
-	if err != nil {
-		return "", err
+	if project, err = flows.Find(st, id); err != nil {
+		return "", flow.State{}, "", err
 	}
-	state, err := flows.Open(st, project, id)
-	if err != nil {
-		return "", err
+	if state, err = flows.Open(st, project, id); err != nil {
+		return "", flow.State{}, "", err
 	}
-	repo, err := s.allowed(state.Repo)
-	if err != nil {
-		return "", err
+	if repo, err = s.allowed(state.Repo); err != nil {
+		return "", flow.State{}, "", err
 	}
 	if in.Repo != "" {
 		if r, err := s.allowed(in.Repo); err != nil {
-			return "", err
+			return "", flow.State{}, "", err
 		} else if r != repo {
-			return "", fmt.Errorf("wave_flow %s: flow %s is of %s, not of %s", action, id, state.Repo, in.Repo)
+			return "", flow.State{}, "", fmt.Errorf("wave_flow %s: flow %s is of %s, not of %s", action, id, state.Repo, in.Repo)
 		}
 	}
+	return project, state, repo, nil
+}
+
+// flowByID runs status, stop or resume on the flow in.Flow, after checking its repository is allowed.
+func (s *server) flowByID(ctx context.Context, action string, in FlowIn) (string, error) {
+	project, state, repo, err := s.flowOf(action, in)
+	if err != nil {
+		return "", err
+	}
+	id := state.ID
 	note, next := "", ""
 	switch action {
 	case "stop", "resume":
@@ -303,6 +310,55 @@ func (s *server) flowByID(ctx context.Context, action string, in FlowIn) (string
 	res := StatusResult(state)
 	res.Note, res.Next = note, next
 	return jsonResult(res)
+}
+
+// flowAdd adds stored plans to the end of a running flow (SPEC G2).
+func (s *server) flowAdd(ctx context.Context, in FlowIn) (string, error) {
+	plans := cleanPlans(in.Plans)
+	if len(plans) == 0 {
+		return "", errors.New("wave_flow add: give plans, the stored plans' names (wave_plan list) to add to the end of the flow")
+	}
+	project, state, repo, err := s.flowOf("add", in)
+	if err != nil {
+		return "", err
+	}
+	if flows.Add == nil {
+		return "", errors.New("wave_flow add: adding plans is not available in this server")
+	}
+	d, err := s.flowDeps(repo)
+	if err != nil {
+		return "", err
+	}
+	out, err := flows.Add(ctx, d, project, state.ID, flow.AddIn{Plans: plans, DryRun: in.DryRun})
+	if err != nil {
+		return "", err
+	}
+	if len(out.Problems) > 0 {
+		return "", fmt.Errorf("wave_flow add refused; nothing was written:\n- %s", strings.Join(out.Problems, "\n- "))
+	}
+	return jsonResult(AddResult(repo, state.ID, plans, out, in.DryRun))
+}
+
+// cleanPlans are the plan names given, trimmed, without the store prefix, the empty ones left out.
+func cleanPlans(in []string) []string {
+	var plans []string
+	for _, p := range in {
+		if p = strings.TrimSpace(p); p != "" {
+			plans = append(plans, strings.TrimPrefix(p, StorePrefix))
+		}
+	}
+	return plans
+}
+
+// AddResult is the answer of add: the whole flow's lanes after the add, and the plans added with what each
+// waits for.
+func AddResult(repo, id string, plans []string, out flow.CreateOut, dryRun bool) FlowCreateOut {
+	res := CreateResult(repo, plans, out, dryRun)
+	res.Flow = id
+	if dryRun {
+		res.Next = "wave_flow add without dry_run adds the plans; the flow's supervisor starts each when what it waits for has merged"
+	}
+	return res
 }
 
 // StatusResult is a flow as status gives it: per plan its state, run, pull request and reason, and the flow's

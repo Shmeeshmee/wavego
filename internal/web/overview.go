@@ -196,6 +196,9 @@ type ovReq struct {
 	types      []string      // the package types the insights met, for the Type picker
 }
 
+// pluralSteps are the plural forms bucket= also takes, with the singular each stands for.
+var pluralSteps = map[string]string{"hours": "hour", "days": "day", "weeks": "week"}
+
 // keptParams are the parameters a link of the page carries over.
 var keptParams = regexp.MustCompile(`^(q|range|from|to|bucket|sort|page|per|by|top_[a-z_-]+|rows_[a-z_-]+|(per|page)_[a-z0-9_-]+)$`)
 
@@ -261,6 +264,11 @@ func (s *Server) readOverview(r *http.Request) (*ovReq, error) {
 	v := r.Form
 	o := &ovReq{vals: v, now: s.clk.Now(), loc: time.Local, q: strings.TrimSpace(v.Get("q")), rng: v.Get("range"), r: r}
 	from, to, bucket := v.Get("from"), v.Get("to"), v.Get("bucket")
+	// A plural step is read as its singular, and kept singular in the links the page writes.
+	if one, ok := pluralSteps[bucket]; ok {
+		bucket = one
+		v.Set("bucket", one)
+	}
 	o.explicit = from != "" || to != ""
 	if o.rng == "" && !o.explicit {
 		o.rng = "7d"

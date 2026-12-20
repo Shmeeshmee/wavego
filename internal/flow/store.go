@@ -354,3 +354,23 @@ func (s Store) Answer(project, id, plan, text, verdict, by string) error {
 	}
 	return s.Append(project, id, Event{Type: EventAnswered, Plan: plan, Data: data})
 }
+
+// Lanes are the lanes of the flow id as its supervisor sees them: what each plan waits for and why, from
+// flow.created and every plan.added (SPEC G2), with the display lanes. A plan whose reasons do not match its
+// dependencies one for one has none in Why.
+func (s Store) Lanes(project, id string) (Lanes, error) {
+	f, _, err := load(s, project, id)
+	if err != nil {
+		return Lanes{}, err
+	}
+	view := &supervisor{f: f}
+	deps := map[string][]string{}
+	why := map[string][]string{}
+	for _, n := range f.meta.Plans {
+		deps[n] = view.depsOf(n)
+		if w, ok := f.why[n]; ok && len(w) == len(deps[n]) {
+			why[n] = w
+		}
+	}
+	return Lanes{Deps: deps, Why: why, Lanes: lanesOf(f.meta.Plans, deps)}, nil
+}
