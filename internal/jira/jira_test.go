@@ -1,7 +1,6 @@
 package jira
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,15 +68,5 @@ func TestTokenRefused(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Errorf("%s: the error holds the token", tc.file)
 		}
-	}
-}
-
-// TestStubs: New and Check say they are not built yet.
-func TestStubs(t *testing.T) {
-	if f, err := New(Config{Token: secret}, nil); f != nil || err == nil || err.Error() != "jira: not built yet" {
-		t.Errorf("New: %v %v", f, err)
-	}
-	if _, err := Check(context.Background(), Config{Token: secret}); err == nil || err.Error() != "jira: not built yet" {
-		t.Errorf("Check: %v", err)
 	}
 }
