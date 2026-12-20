@@ -141,6 +141,22 @@ history has no turns or type, and is counted as unknown in the chart's note.
   plus input tokens, divided by turns) and cost; cards give the median context per turn (tokens) and the median
   turns. A session costs its turns times the context it carries: many turns mean a package too big or a brief
   that left it searching; a large context per turn means it read or was given too much.
+- **Turns against budget**, in the same section: a horizontal bar chart of the 15 packages of the range most over
+  their turn budget, the budget as a mark on each bar, with a card "Packages over budget" (count and share of the
+  range's packages). Packages with no recorded budget are left out.
+- **Inlined and never used**, per project (use the project filter): a table of the files the briefs inlined that
+  the sessions never referred to later: file, times inlined, times unused in the range, the top 15 by unused count.
+  A file that is unused every time should get a line range in the Reads line, or go.
+
+### Budget, cache and unused files on the run and package pages
+
+- **Run page**, package rows: `turns 52 / budget 40`, red when the turns are over budget times
+  `run.turn_budget_margin`, marked "wrapped up" when wavego asked the session to wrap up. Per batch, the **cache
+  share**: cache-read input tokens over all input tokens (input, cache creation and cache read) of the batch's
+  package sessions, as a percentage. The run's total of inlined files never used, in KB.
+- **Package page**: the turn budget and its source (column, header, estimate or default) and the wrap-up time, if
+  any, beside Turns; "Inlined and never used", each file with its size. A file counts as used when a tool call of
+  the session (or its resumes) names its path or the report does.
 
 ### Range and filter
 

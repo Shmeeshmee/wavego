@@ -17,8 +17,7 @@ feature branch. You reach it through the MCP tools of the `wavego` server (`wave
 - The user asks to start, follow, stop or resume a run, or to read what a run did.
 - The user has reviewed the pull requests a run opened and wants them landed: `wave_land` (below).
 - The user has several stored plans to run one after another, merged as they go: a flow, `wave_flow` (below).
-- Not for a change of one or two files: do that directly. Not for work that needs a person throughout (a sign-in,
-  decisions nobody wrote down).
+- Not for a change of one or two files, nor for work that needs a person throughout (a sign-in, undecided matters).
 
 ## Setting up
 
@@ -29,7 +28,7 @@ If the `wavego` tools are missing, wavego is not yet connected to this app:
 2. Restart the app, then call `wave_projects`.
 3. A repository that `wave_projects` does not list is not allowed: `wavego allow <path>` on the machine.
 
-Flags, doing each step by hand and undoing it: `docs/SETUP.md` in the wavego repository.
+By hand, and undoing it: `docs/SETUP.md` in the wavego repository.
 
 ## The plan folder
 
@@ -92,6 +91,8 @@ Tab-separated. Header lines are `# key: value`; any other `#` line is a comment.
 # pr: plan
 # mcp: none
 # purge: plan
+# type: feature
+# turns: 40
 # batch: 1.1 1.2
 # batch: 2.1
 # package	tickets	title	hold	model	effort	type
@@ -100,19 +101,7 @@ Tab-separated. Header lines are `# key: value`; any other `#` line is a comment.
 2.1	-	The list page	hold	-	-	feature
 ```
 
-The same plan with its last package split in two, so the documentation runs beside the page on a smaller model
-(the `type` column is explained in "Choosing a model and a size per package"):
-
-```
-# type: feature
-# batch: 1.1 1.2
-# batch: 2.1 2.2
-# package	tickets	title	hold	model	effort	type
-1.1	-	Storage of items	-	-	-	contracts
-1.2	-	Due dates	-	-	high	-
-2.1	-	The list page	hold	-	-	-
-2.2	-	Docs of the list page	-	<smaller-model>	low	docs
-```
+The `type` column: see "Choosing a model and a size per package".
 
 Header keys:
 
@@ -139,6 +128,7 @@ Header keys:
 - `services`: the default of the `services` column (below).
 - `integrate-services`: what integration sessions may start; default: `services`.
 - `type`: the default of the `type` column (below).
+- `turns`: the default turn budget of a package, a whole number such as `40`; without it, wavego estimates one.
 - `batch`: one line per batch, in order, listing its package ids.
 
 Columns, found by name from the `# package<TAB>...` line (without it: `package tickets title hold` by
@@ -154,6 +144,7 @@ position):
 - `type`: what kind of work the package is, one lowercase word: usually `contracts`, `feature`, `tests`,
   `wiring`, `fix`, `docs` or `cleanup`. Empty or `-`: the plan's `# type:`. See "Choosing a model and a size
   per package".
+- `turns`: this package's turn budget, a whole number. Empty or `-`: the header's `# turns:`, else an estimate.
 
 Empty or `-` is unset. Model and effort: the row, else the header, else the user's config; when nothing sets
 them the `claude` command uses its own default. Errors: no prefix, a package in two batches, a batch naming a
@@ -222,8 +213,8 @@ The packages of one batch start from the same commit and are merged afterwards, 
 6. Put a package that needs a person's decision on `hold`.
 7. **Plan rules for the runner**: say to commit after each finished step or group of steps
    (`<prefix>(<pkg>): <what>`, the last commit is the one the report names), and to run any command that can take
-   long with its own time limit (`timeout 20m <command>` or the tool's flag) and output that shows progress. A
-   session that stops with changes is checkpointed, but only committed steps are safe to build on.
+   long with its own time limit (`timeout 20m <command>` or the tool's flag) and output that shows progress. Only
+   committed steps are safe to build on.
 
 ## Choosing a model and a size per package
 
@@ -237,19 +228,23 @@ of every package when you write the plan; wavego does not guess a model and does
   interface or touches concurrency, money, security or a migration, and every integration (`integrate-model`).
   When unsure, keep the default.
 - **Say why in one line.** A row whose model departs from the plan's default gets one line in the plan's
-  README saying why (for example "2.2 docs only: a smaller model"). `wavego run --dry-run` lists every package
-  off the default model, so check that list against those lines.
-- **Size.** A package should finish in about 40 turns. Split anything larger. Split the usual catch-all last
+  README saying why ("2.2 docs only: a smaller model"); check `wavego run --dry-run`'s list of packages off the default against them.
+- **Size.** Aim for 40 turns per package. Each gets a budget (`turns` column, `# turns:` header, else an estimate);
+  past it by `run.turn_budget_margin` (1.5) the session is asked to wrap up: commit, `STATUS: stopped`, the rest as
+  `integration:` notes. `wave_plan put` and `--dry-run` warn "package 1.3: about 85 turns" over `run.turn_too_big`
+  (60): split it so each part finishes in about 40. Split the usual catch-all last
   package in two: the tests in one, the documentation and the skill in another, so they run side by side and
   the documentation one can use a smaller model.
 - **Reads lines.** Name exact files, with a line range for a large one (`internal/x/big.go:40-120`). The files
   are put into the brief (whole up to `run.inline_file`, 12K, else as an outline; all of them up to
   `run.inline_total`, 60K), so every file named is paid for on every turn. Name what the package must change
-  or imitate, not what is merely related.
+  or imitate, not what is merely related. The warning "x.go was inlined and never used in the last 3 runs"
+  means: name a line range or drop that entry.
 - **Check the choice after a few runs** on the Overview (`/overview?range=30d&q=project:example-app`). "Models by
   type": a smaller model is worth it where it finishes first time about as often as the default, for less; rows
-  marked "few" (under 5 packages) alone change no rule. "Context per turn": many turns mean a package too big
-  or a brief that left it searching; a large context means it read too much.
+  marked "few" (under 5 packages) alone change no rule. "Context per turn" and "Turns against budget": many turns
+  mean a package too big or a brief that left it searching; a large context means it read too much. "Inlined and
+  never used" lists the Reads entries to cut.
 
 ## The tools
 
@@ -428,14 +423,12 @@ stop for that package again. An id that is not a package of the run is refused: 
 ### Rate limits
 
 When a session hits a rate limit the machine's queue pauses until the limit resets; the sessions it stopped are
-resumed by themselves once. A run that seems to stand still may be paused: `wave_queue` says until when. Nothing
-needs doing.
+resumed by themselves once. A run that seems to stand still may be paused: `wave_queue` says until when.
 
 ### Memory
 
-Each session's memory is measured and the queue learns from every session as it ends. When a session could not
-get a memory-capped scope, the run warns and the status marks it `uncapped`; that is not a failure. If the user
-wants such runs refused, they set `memory.require_cap` or start with `--require-cap`; `wavego doctor` says
+Each session's memory is measured and the queue learns from it. When a session could not get a
+memory-capped scope, the status marks it `uncapped`; that is not a failure. If the user wants such runs refused, they set `memory.require_cap` or start with `--require-cap`; `wavego doctor` says
 whether a run from their environment gets the cap.
 
 When the machine runs low on memory (below `memory.floor`), wavego stops the youngest session on the machine,
@@ -452,13 +445,12 @@ continues it; `wave_resume` keeps the budget the run had, so it refuses a run al
 
 ### Notifications
 
-The user may get a notification when a run ends, is cancelled, is paused or needs them. Do not poll for that;
-when the user says a run ended, read it with `wave_report`.
+The user may be notified when a run ends or needs them. Do not poll; when they say a run ended, read it with
+`wave_report`.
 
 ### The page
 
-`wavego watch` (on the command line) shows the active and waiting runs live in the user's terminal; point them
-to it when they want to follow a run there.
+`wavego watch` shows the active and waiting runs live in the user's terminal; point them to it to follow a run there.
 
 `wavego serve` (on the command line) shows a local page at `http://127.0.0.1:7878/`; you cannot open it, but
 you can point the user to it with an address they can paste. Its parts:
@@ -474,8 +466,7 @@ you can point the user to it with an address they can paste. Its parts:
   (`finished|stopped|interrupted|cancelled|running`), `kind` (`plan|land|integration`), `pkg`, `class` (`bare|stack|svc`),
   `type` (`none` for packages without one), `pr` (`merged|open|none`), `outcome` (`resumed|pressure|uncapped|ratelimited`); commas give several values, a
   leading `-` leaves them out, a word without a key matches the run id, plan folder and title. Examples:
-  `/overview?range=30d&q=project:example-app model:opus`, `/overview?q=status:stopped,interrupted -kind:land`,
-  `/overview?range=24h&q=outcome:pressure`. An unknown term shows as a red chip in the filter bar and is ignored. When the user
+  `/overview?range=30d&q=project:example-app model:opus`, `/overview?q=status:stopped,interrupted -kind:land`. An unknown term shows as a red chip in the filter bar and is ignored. When the user
   asks what runs cost or which packages are slow, give them such an address; its insights say why runs stop.
 - The **run page** has a **timeline** of packages and integrations and, while the run is active, a **forecast**. When the
   user asks when a run will be done, give `wave_status`'s forecast and point them to the run page.
@@ -523,9 +514,8 @@ QUESTION: <only if question>
 DEFAULT: <only if question>
 ```
 
-When you tell the user a cost, say when it is partial: a killed session keeps the usage it had reached and its
-figure reads "(partial)". Do not round that away. `wavego_version` in the answer of `wave_projects` is the
-installed build.
+When you tell the user a cost, say when it is partial (a killed session's figure reads "(partial)"); do not round
+that away.
 
 When you summarise a run, give the status, which packages are done or stopped and why, the questions for a
 person, and the next step. For a stopped run, begin with the triage kind and next step (above).
@@ -541,7 +531,7 @@ person, and the next step. For a stopped run, begin with the triage kind and nex
   that wavego may merge it. Never answer a ticket's question on the issue for the user, and never label an issue
   someone else wrote as a ticket: the label is the user's decision.
 - Never start a run in a repository that `wave_projects` does not list. Do not ask the user to allow one just
-  to get past a refusal; that is their decision, made on the command line with `wavego allow` (a repository) or
+  to get past a refusal; that is their decision, made at the command line with `wavego allow` (a repository) or
   `wavego allow <folder> --parent` (every repository directly inside it).
 - Never write a plan folder into a repository: submit it with `wave_plan`. Never copy a stored plan's files into
   a checkout.
@@ -549,7 +539,7 @@ person, and the next step. For a stopped run, begin with the triage kind and nex
   refused start. Never replace an unfinished run: resume or stop it first.
 - Never edit or re-put a plan to remove a hold, and never release one on your own: `unhold` is the way, after the owner says so.
 - Never create a flow the owner did not ask for, and never answer a flow's question for them.
-- Never start the same plan twice, and never start a second run where `after` is meant.
+- Never start the same plan twice, or a second run where `after` is meant.
 - Never roll back, purge, change the allow list or the budget, or change the config through a chat; those are
   for the user at the command line.
 - Never ask for transcripts or logs through the tools; reports are what they return.

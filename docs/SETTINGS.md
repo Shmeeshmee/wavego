@@ -38,6 +38,8 @@ brief_warn = "24K"            # a package brief above this size gives a warning
 budget = 0                    # dollars a run may spend before it drains; 0: no cap
 inline_file = "12K"           # a file a package reads up to this size goes into its brief whole; 0: none
 inline_total = "60K"          # all the files put in one brief together; past it, outlines
+turn_budget_margin = 1.5      # a package past its turn budget times this is asked to wrap up; 0: never, else 1.1 to 5
+turn_too_big = 60             # a plan check warns about a package estimated over this many turns, 10 to 500
 path = []                     # folders put in front of the PATH of sessions, checks and integrations
 
 [memory]
@@ -143,6 +145,18 @@ the token file and never the token.
 
 Environment: `WAVEGO_HOME` (the store; flows are under `flows/`, billing marks under `billing/`), `WAVEGO_CONFIG` (the config file), `WAVE_CLAUDE` (the command used in
 place of `claude`), `WAVEGO_CHECK_MEM` (the memory cap of `wavego check`, over `check.memory`), `WAVEGO_JIRA_TOKEN` (the Jira API token, over `tickets.jira_token_file`).
+
+## Turn budgets and the wrap-up
+
+Every package gets a turn budget before it starts: its `turns` column in RUN.tsv, else the plan's `# turns:` header,
+else an estimate from history (the median turns of the last 20 finished packages of the same project and type,
+scaled by the brief's size against theirs, 0.75 to 2.0 times; with fewer than 5 such packages, 40 scaled against
+30 KB). The budget and its source (`column`, `header`, `estimate` or `default`) are in the package's events.
+When a session's main-thread turns pass the budget times `run.turn_budget_margin`, wavego stops it at the end of
+the current turn and resumes the same session once with a wrap-up prompt: commit what is sound, write the report
+(`STATUS: stopped` if the Done when does not hold), list what is left as `integration:` notes, start no new work.
+A wrap-up is not a failure; the package ends as its report says. Both keys are on the Settings page (group
+Budget); `run.turn_too_big` drives the warning of `wave_plan put` and `wavego run --dry-run`.
 
 ## Cost and rate limits
 

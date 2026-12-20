@@ -47,8 +47,8 @@ opposite: many small, short sessions that each do one thing, measured so you can
   session drags the history of the others.
 - **Briefs instead of exploration.** wavego writes each session's brief: its own section of the plan, the shared
   rules, and the files its package names put inline (whole up to 12 KB, as an outline with line ranges past
-  that), followed by "These are in this brief. Do not read them again." A session starts working on its first
-  turn instead of searching the repository.
+  that), followed by "These are in this brief. Do not read them again." A session starts working at once
+  instead of searching the repository.
 - **The right model per package.** The plan picks a model and effort per package. Docs and simple test packages
   run on a smaller model, and the Overview's "Models by type" shows whether that paid off: how often each model
   finished a package first time, and what it cost.
@@ -56,8 +56,8 @@ opposite: many small, short sessions that each do one thing, measured so you can
   fail. Full test output never lands in a session's context.
 - **No extra tools.** Sessions start without your MCP servers unless a plan asks for them, so no tool
   definitions are paid for on every turn.
-- **Measured, not guessed.** Every run records tokens per model, cache share and context per turn, so a plan that
-  read too much shows up on the Overview.
+- **Measured, not guessed.** Every run records tokens per model, cache share, turns against budget and context
+  per turn, so a plan too big or reading too much shows on the Overview.
 
 ### It runs without you
 
