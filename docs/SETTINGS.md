@@ -108,6 +108,12 @@ plan_model = ""               # the planning session's model; empty: run.model
 plan_effort = ""              # its effort; empty: run.effort
 max_runs = 3                  # ticket runs at once per repository
 start_retries = 3             # polls that try again to start a ticket's stored plan whose run did not start; 0: none
+jira_projects = []             # "<repository path>=<project key>": the repository takes its tickets from that Jira project (also in repos)
+jira_site = ""                # https://<name>.atlassian.net; needed with jira_projects
+jira_email = ""               # the e-mail of the Jira account the token belongs to; needed with jira_projects
+jira_token_file = "~/.config/wavego/jira-token"  # the API token, read when WAVEGO_JIRA_TOKEN is not set; mode 0600
+jira_trusted = []             # Jira account ids whose label counts; empty: the account the token belongs to
+jira_done = ""                # transition used when the pull request merges; empty: the first to a Done status; "off": none
 
 [notify]
 desktop = true                # a desktop notification (notify-send) when a run ends or needs you
@@ -124,8 +130,11 @@ passes neither, and the `claude` command uses its own default. The config file i
 `[section]` lines, `key = value` with a string, an integer, a boolean or an array of strings, and `#` comments.
 Anything else is an error that names the line.
 
+The Jira keys are described in [Tickets](tickets.md#jira); the Settings page lists them read only, with the path of
+the token file and never the token.
+
 Environment: `WAVEGO_HOME` (the store; flows are under `flows/`, billing marks under `billing/`), `WAVEGO_CONFIG` (the config file), `WAVE_CLAUDE` (the command used in
-place of `claude`), `WAVEGO_CHECK_MEM` (the memory cap of `wavego check`, over `check.memory`).
+place of `claude`), `WAVEGO_CHECK_MEM` (the memory cap of `wavego check`, over `check.memory`), `WAVEGO_JIRA_TOKEN` (the Jira API token, over `tickets.jira_token_file`).
 
 ## Cost and rate limits
 

@@ -195,3 +195,77 @@ the ticket back to `picked` and plans the issue again with the whole thread, so 
 the same comment or an earlier one. Only a `/retry` written after the ticket was blocked counts; a new failure
 blocks it again with a new comment. The planning session's scratch files (`*.tmp`, `*.bak`, `*~`, dot-files) are
 removed before its plan is checked, so a forgotten placeholder no longer blocks a ticket.
+
+## Jira
+
+A repository can take its tickets from a Jira Cloud project (Atlassian's hosted Jira, free tier included) instead
+of its GitHub issues. Everything else stays as described above: the poll, the states, the labels, the planning
+session, the run, the merge guard, the land and the questions inbox. A repository is on one source only; every
+repository of `tickets.repos` that is not listed for Jira keeps GitHub, issues included.
+
+**Turning it on.** Keep the repository in `tickets.repos`, and list it in `tickets.jira_projects` as
+`<repository path>=<project key>`, with the site and the account's e-mail:
+
+```toml
+[tickets]
+repos = ["/home/user/src/app"]
+jira_projects = ["/home/user/src/app=APP"]
+jira_site = "https://example.atlassian.net"
+jira_email = "name@example.com"
+```
+
+Create an API token for that account on the Atlassian site, then store it:
+
+```
+wavego tickets jira login          reads the token from stdin (not echoed on a terminal), checks it, stores it
+wavego tickets jira check [repo]   the site, the account, each listed project and the labels in use
+```
+
+`login` asks Jira who the token belongs to, and only then writes it to `tickets.jira_token_file` (default
+`~/.config/wavego/jira-token`) with mode 0600; it prints the account's display name and id. A token Jira refuses
+is not written. `WAVEGO_JIRA_TOKEN`, when set, is used instead of the file, but the hourly timer has no shell
+environment: the file is the normal place. A file that group or others can read is refused, with the `chmod 600`
+that fixes it. The token never appears in a log, an event, a brief, an error or a comment.
+
+**The keys.** `tickets.jira_projects`, `tickets.jira_site` and `tickets.jira_email` as above (the site is
+`https://<name>.atlassian.net`); `tickets.jira_token_file`; `tickets.jira_trusted`, the Jira account ids whose label
+counts (empty: the account the token belongs to); `tickets.jira_done`, the name of the transition used when the
+pull request merges (empty: the first transition whose target status is in the Done category; `off`: none). The
+other `tickets.*` keys apply to Jira tickets too. [SETTINGS.md](SETTINGS.md) lists them all; the Settings page
+shows the Jira keys read only, with the token file's path and never the token.
+
+**What differs from GitHub.**
+
+- **The key.** A ticket shows the issue's key (`APP-12`) wherever a person reads it, and `#12` for GitHub. Inside
+  wavego the ticket keeps the Jira issue's numeric id, which stays when the issue is renamed or moved: ticket
+  files, the stored plan (`issue-<id>`) and question ids use it. The link is `<site>/browse/<key>`.
+- **What counts as a ticket.** An issue of the project with the label, whose status is not in the Done category.
+  The label's author is read from the issue's changelog and compared with `tickets.jira_trusted`. The status
+  labels (`wavego:working` and the others) are Jira labels; Jira creates a label when it is first used. An issue
+  that moves to a Done status counts as closed: its ticket is `dropped`, unless it is `merging`.
+- **No closing line.** The plan's `RUN.tsv` carries `# jira: <KEY> <url>` instead of `# issue:`. The pull
+  request's title ends with `(<KEY>)` and its body starts with `Jira: [<KEY>](<url>)`, then the summary. There is
+  no `Closes` line, because nothing on GitHub closes.
+- **The remote link.** When the ticket enters `review`, the pull request is also linked on the Jira issue as a
+  remote link.
+- **The transition.** When the ticket enters `merged`, wavego moves the issue with the transition of
+  `tickets.jira_done`. When the transition fails or is `off`, the ticket is `merged` all the same and the
+  comment says to move the issue yourself.
+- **The pull request is on GitHub.** The diff size, the checks and the land are those of the repository's GitHub
+  forge, as before.
+
+**The comments.** The texts above stay, with the key where a GitHub issue shows `#n`, except:
+
+- **merging**: "wavego: pull request #12 passed the merge guard, and a land with your say-so has started. The
+  ticket moves to <status> when the pull request merges." With `jira_done = off`: "The ticket stays as it is;
+  move it when you are ready."
+- **merged**: "wavego: pull request #12 is merged and the ticket moved to <status>. Nothing more is needed here."
+  When the transition fails or is off: "wavego: pull request #12 is merged. Move the ticket when you are ready."
+  and, on a failure, the reason.
+- **review**: as above, and the pull request is linked on the issue.
+
+**Following and creating.** `wavego tickets list`, the page's Tickets view and `wave_tickets` (`list`, `show`)
+show the key with a link to the issue; the questions inbox shows it too. `wave_tickets` with `create` on a Jira
+repository creates a Task in the project with the labels. `wavego doctor` has a `jira` line when a repository uses
+Jira: whether the site answers, the token is valid, each project exists and the token file's mode, with what to
+do for each failure.
