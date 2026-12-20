@@ -69,10 +69,14 @@ func LandNumber(pkg PackageID) int {
 	return n
 }
 
-// RunKind returns the kind of a run with the given prefix: "land" for LandPrefix, else "plan".
+// RunKind returns the kind of a run with the given prefix: "land" for LandPrefix, "deploy" for DeployPrefix
+// (v2.18), else "plan".
 func RunKind(prefix string) string {
-	if prefix == LandPrefix {
+	switch prefix {
+	case LandPrefix:
 		return RunKindLand
+	case DeployPrefix:
+		return RunKindDeploy
 	}
 	return RunKindPlan
 }
