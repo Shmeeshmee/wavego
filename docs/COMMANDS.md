@@ -280,7 +280,7 @@ Five kinds of question are kept for you in one inbox. Blocking ones are "waiting
 | Kind | Id | Blocking | Where it comes from | Answering it |
 |---|---|---|---|---|
 | `package` | `p:<run>:<pkg>` | yes | a package session that ended with `STATUS: question` | the same session is resumed with your answer |
-| `ticket` | `t:<project>:<issue>` | yes | a ticket in state `question` | your text is posted on the issue through `gh`, and a poll of the repository starts |
+| `ticket` | `t:<project>:<issue>` | yes | a ticket in state `question` | your text is posted on the issue through `gh` (on a Jira ticket, on the Jira issue with the token), and a poll of the repository starts |
 | `stopped` | `s:<run>` | yes | a plan run that ended `stopped` or `interrupted`, except at its budget | the run is resumed in the background with your text as its note |
 | `flow` | `f:<flow>:<plan>` | yes | a plan of a [flow](FLOWS.md) stuck after its land | `skip` (or `--overrule`) skips the plan and lets its dependents start; anything else queues the land again |
 | `default` | `d:<run>:<pkg>:<n>` | no | item n under `QUESTIONS FOR A PERSON` of a package or integration (`batch-<n>`) report | `--confirm` closes it; `--overrule <text>` closes it and records your text |

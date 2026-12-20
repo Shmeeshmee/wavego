@@ -93,6 +93,7 @@ func (s *server) questionsEnv() (questions.Env, error) {
 			}
 			return nil
 		},
+		JiraForge: func(repo string) (core.IssueForge, error) { return TicketForge(cfg.Tickets, repo, nil) },
 		Forge: func(repo string) (core.Forge, error) {
 			if QuestionForge == nil {
 				return nil, errors.New("GitHub is not available in this server; restart it with a wavego that has questions")

@@ -236,6 +236,7 @@ func runInfoOf(v *report.View) tickets.RunInfo {
 	info := tickets.RunInfo{Status: s.Status, CostUSD: s.Usage().CostUSD, Reason: s.Reason, StopBy: s.StopBy}
 	if v.PR != nil {
 		info.PR = prNumber(v.PR.URL)
+		info.PRURL = v.PR.URL
 	}
 	if s.Kind == core.RunKindLand || core.RunKind(s.Prefix) == core.RunKindLand {
 		info.Merged = s.LandCounts().Merged > 0

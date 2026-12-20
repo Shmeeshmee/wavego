@@ -346,6 +346,34 @@ func TestAnswerTicket(t *testing.T) {
 	}
 }
 
+// TestAnswerJiraTicket: on a repository of tickets.jira_projects the answer is a comment on the Jira issue,
+// through JiraForge, and nothing goes to GitHub, whose issue numbers the Jira id does not name (v2.15).
+func TestAnswerJiraTicket(t *testing.T) {
+	w := newWorld(t)
+	seed(w)
+	w.tix["/r/tix"][0].Number, w.tix["/r/tix"][0].Key = 10001, "APP-1"
+	e := w.env()
+	e.Cfg.Tickets.JiraProjects = map[string]string{"/r/tix": "APP"}
+	jf := forgetest.NewIssues("bot")
+	jf.Add(core.Issue{Number: 10001, Title: "x"})
+	e.JiraForge = func(repo string) (core.IssueForge, error) { return jf, nil }
+	res, err := answer(e, "t:tix:10001", "", "the settings page")
+	if err != nil || !strings.Contains(res.Did, "commented on issue APP-1") {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if iss, _ := jf.Issue(10001); len(iss.Comments) != 1 || iss.Comments[0].Body != "the settings page" {
+		t.Fatalf("jira comments %+v", iss.Comments)
+	}
+	if len(w.forge.comments) != 0 {
+		t.Fatalf("GitHub got comments %v", w.forge.comments)
+	}
+	// Without a Jira forge the answer is refused, not sent to GitHub.
+	e.JiraForge = nil
+	if _, err := answer(e, "t:tix:10001", "", "x"); err == nil || len(w.forge.comments) != 0 {
+		t.Fatalf("no Jira forge: %v %v", err, w.forge.comments)
+	}
+}
+
 // TestAnswerDefault: confirm dismisses, overrule records the text; both close the item.
 func TestAnswerDefault(t *testing.T) {
 	w := newWorld(t)

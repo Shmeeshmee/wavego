@@ -20,14 +20,17 @@ import (
 
 // Env is what List and Answer read and run.
 type Env struct {
-	Store   core.Store
-	Cfg     config.Config
-	Bin     string                                          // the wavego binary, for detached resume and poll
-	Exec    func(ctx context.Context, args ...string) error // runs Bin with args, detached; tests fake it
-	Forge   func(repo string) (core.Forge, error)           // comments on issues
-	Tickets func(repo string) ([]core.Ticket, error)
-	Flows   Flows // the flow questions (v2.14 SPEC F4); nil lists none
-	Now     func() time.Time
+	Store core.Store
+	Cfg   config.Config
+	Bin   string                                          // the wavego binary, for detached resume and poll
+	Exec  func(ctx context.Context, args ...string) error // runs Bin with args, detached; tests fake it
+	Forge func(repo string) (core.Forge, error)           // comments on issues
+	// JiraForge comments on the issues of a repository of tickets.jira_projects (v2.15); nil: Jira is not
+	// available, and an answer to such a ticket is refused.
+	JiraForge func(repo string) (core.IssueForge, error)
+	Tickets   func(repo string) ([]core.Ticket, error)
+	Flows     Flows // the flow questions (v2.14 SPEC F4); nil lists none
+	Now       func() time.Time
 }
 
 func (e Env) now() time.Time {

@@ -108,7 +108,7 @@ plan_model = ""               # the planning session's model; empty: run.model
 plan_effort = ""              # its effort; empty: run.effort
 max_runs = 3                  # ticket runs at once per repository
 start_retries = 3             # polls that try again to start a ticket's stored plan whose run did not start; 0: none
-jira_projects = []             # "<repository path>=<project key>": the repository takes its tickets from that Jira project (also in repos)
+jira_projects = []            # "<repository path>=<project key>": the repository takes its tickets from that Jira project (also in repos)
 jira_site = ""                # https://<name>.atlassian.net; needed with jira_projects
 jira_email = ""               # the e-mail of the Jira account the token belongs to; needed with jira_projects
 jira_token_file = "~/.config/wavego/jira-token"  # the API token, read when WAVEGO_JIRA_TOKEN is not set; mode 0600

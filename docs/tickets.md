@@ -265,7 +265,9 @@ shows the Jira keys read only, with the token file's path and never the token.
 - **review**: as above, and the pull request is linked on the issue.
 
 **Following and creating.** `wavego tickets list`, the page's Tickets view and `wave_tickets` (`list`, `show`)
-show the key with a link to the issue; the questions inbox shows it too. `wave_tickets` with `create` on a Jira
+show the key with a link to the issue; the questions inbox lists the ticket by its id (`t:<project>:<id>`, `#<id>`)
+with the same link. An answer from the inbox (`wavego answer`, the page, `wave_answer`) is posted as a comment on
+the Jira issue with the token, not through `gh`. `wave_tickets` with `create` on a Jira
 repository creates a Task in the project with the labels. `wavego doctor` has a `jira` line when a repository uses
 Jira: whether the site answers, the token is valid, each project exists and the token file's mode, with what to
 do for each failure.
