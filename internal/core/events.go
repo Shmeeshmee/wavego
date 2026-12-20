@@ -430,6 +430,10 @@ type PkgFinalizedData struct {
 	Stage   string `json:"stage"`
 	Reason  string `json:"reason"`
 	Commit  string `json:"commit"`
+	// InlinedUsed and InlinedUnused are which of the brief's inlined reads the package's sessions referred to
+	// and which they never used, as repository-relative paths (v2.20 SPEC U1); nil when nothing was counted.
+	InlinedUsed   []string `json:"inlined_used,omitempty"`
+	InlinedUnused []string `json:"inlined_unused,omitempty"`
 }
 
 // MainStraysData is the data of main.strays.

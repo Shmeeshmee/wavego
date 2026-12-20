@@ -433,7 +433,12 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 		case core.EvPkgWrapUp:
 			get(e.Pkg, e.Batch).WrappedUp = true
 		case core.EvPkgFinalized:
-			get(e.Pkg, e.Batch).Ended = e.Time
+			p := get(e.Pkg, e.Batch)
+			p.Ended = e.Time
+			var d core.PkgFinalizedData
+			if e.Decode(&d) == nil && (d.InlinedUsed != nil || d.InlinedUnused != nil) {
+				p.InlinedUsed, p.InlinedUnused = d.InlinedUsed, d.InlinedUnused
+			}
 		case core.EvPkgAdmitted:
 			var d core.PkgAdmittedData
 			if e.Decode(&d) == nil {
