@@ -16,6 +16,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // The plan store as the tools see it (v1.9 SPEC §5, INTERFACES §6).
@@ -58,16 +59,19 @@ var planDef = toolDef{ToolPlan, "Store, read, list or remove a plan kept outside
 		`},"required":["action","repo"],"additionalProperties":false}`)}
 
 // PlanHistory is what a plan check estimates turn budgets from (v2.20 SPEC B1): the project, the repository
-// whose files the briefs inline, the history samples and run.turn_too_big (0: its default).
+// whose files the briefs inline, the history samples and run.turn_too_big (0: its default). Runs, the
+// history's lines, give the warnings about Reads entries inlined and never used (SPEC U1).
 type PlanHistory struct {
 	Project, Repo string
 	Samples       []budget.Sample
 	TooBig        int
+	Runs          []store.HistoryLine
 }
 
 // CheckPlan checks a plan before it is stored: the errors that stop it from running, and warnings that do
 // not (a package section that makes its brief bigger than the size warning, a package off the plan's own model or effort).
-// Given a PlanHistory, it also warns about every package whose turn budget is over run.turn_too_big.
+// Given a PlanHistory, it also warns about every package whose turn budget is over run.turn_too_big, and
+// about every Reads entry inlined and never used in the project's last three runs that inlined it.
 func CheckPlan(src core.PlanSource, h ...PlanHistory) (problems []planstore.Problem, warnings []string) {
 	var hp *PlanHistory
 	if len(h) > 0 {
@@ -119,6 +123,9 @@ func checkPlan(src core.PlanSource, h *PlanHistory) (problems []planstore.Proble
 				warnings = append(warnings, w)
 			}
 		}
+	}
+	if h != nil {
+		warnings = append(warnings, budget.UnusedWarnings(src, p, h.Project, h.Runs)...)
 	}
 	return problems, warnings, turns
 }
@@ -178,6 +185,7 @@ func (s *server) planHistory(repo, project string) PlanHistory {
 	}
 	if st, ok := s.d.Store.(interface{ Home() string }); ok {
 		h.Samples, _ = budget.ReadHistory(st.Home())
+		h.Runs, _ = budget.ReadRuns(st.Home())
 	}
 	return h
 }
