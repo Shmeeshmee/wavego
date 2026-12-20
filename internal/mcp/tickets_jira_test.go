@@ -189,10 +189,6 @@ func TestTicketsCreateJiraHTTP(t *testing.T) {
 	e.cfg.JiraProjects = map[string]string{e.repo: "APP"}
 	e.cfg.JiraSite, e.cfg.JiraEmail = srv.URL, "name@example.com"
 	t.Setenv(jira.TokenEnv, jiraTestToken)
-	if _, err := jira.New(jira.Config{Site: srv.URL, Email: "name@example.com", Token: jiraTestToken, Project: "APP"}, e.forge); err != nil &&
-		strings.Contains(err.Error(), "not built yet") {
-		t.Skip("the jira client is not built in this tree")
-	}
 	out, isErr := e.call(ToolTickets, map[string]any{"action": "create", "repo": e.repo, "title": "Fix the footer", "body": "It overlaps."})
 	if isErr || !strings.Contains(out, `"key":"APP-12"`) || !strings.Contains(out, "/browse/APP-12") {
 		t.Fatalf("%v %s", isErr, out)

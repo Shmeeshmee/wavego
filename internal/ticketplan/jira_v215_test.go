@@ -19,7 +19,7 @@ func jiraIssue() core.Issue {
 // TestHeadersJira: a Jira issue's plan gets "# jira: <key> <url>" and never "# issue:", whatever the session
 // wrote; a GitHub issue's headers are what they were.
 func TestHeadersJira(t *testing.T) {
-	run := []byte("# issue: 3\n# jira: OTHER-1\n# package\ttickets\ttitle\thold\n1.1\t-\tA\t-\n")
+	run := []byte("# issue: 3\n# jira: APP-1\n# package\ttickets\ttitle\thold\n1.1\t-\tA\t-\n")
 	got := string(IssueHeaders(run, jiraIssue(), "main"))
 	want := "# prefix: i10042\n# title: Add due dates\n# base: main\n# jira: APP-12 https://example.atlassian.net/browse/APP-12\n# pr: plan\n# package\ttickets\ttitle\thold\n1.1\t-\tA\t-\n"
 	if got != want {

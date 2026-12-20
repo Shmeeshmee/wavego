@@ -329,14 +329,3 @@ func TestCloseDone(t *testing.T) {
 		t.Errorf("already done: %q %v %d requests", status, err, len(f.requests()))
 	}
 }
-
-// TestPlaceholderADF: the placeholder converters keep the text (adf.go replaces them).
-func TestPlaceholderADF(t *testing.T) {
-	doc := plainADF("one\n\ntwo")
-	if got := plainText(doc); got != "one\ntwo" {
-		t.Errorf("%q from %s", got, doc)
-	}
-	if plainText(nil) != "" || plainText([]byte("null")) != "" {
-		t.Error("empty")
-	}
-}

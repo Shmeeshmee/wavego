@@ -6,7 +6,6 @@ package jira
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -26,56 +25,6 @@ var (
 
 // DoneOff is the tickets.jira_done value that moves no ticket when its pull request merges.
 const DoneOff = "off"
-
-// adfText and textADF turn Atlassian Document Format into text and back. They are to become ADFText and
-// TextADF of adf.go (package 1.1), which was not built yet when this file was written; until then they are
-// plainText and plainADF below.
-var (
-	adfText = plainText
-	textADF = plainADF
-)
-
-// plainText is the text nodes of an ADF document, block nodes on their own lines. Placeholder of ADFText.
-func plainText(doc json.RawMessage) string {
-	var n adfNode
-	if len(doc) == 0 || json.Unmarshal(doc, &n) != nil {
-		return ""
-	}
-	var b strings.Builder
-	var walk func(n adfNode)
-	walk = func(n adfNode) {
-		b.WriteString(n.Text)
-		for _, c := range n.Content {
-			walk(c)
-		}
-		switch n.Type {
-		case "paragraph", "heading", "codeBlock", "listItem", "hardBreak":
-			b.WriteString("\n")
-		}
-	}
-	walk(n)
-	return strings.TrimSpace(b.String())
-}
-
-type adfNode struct {
-	Type    string    `json:"type"`
-	Text    string    `json:"text"`
-	Content []adfNode `json:"content"`
-}
-
-// plainADF is text as an ADF document, one paragraph per block between blank lines. Placeholder of TextADF.
-func plainADF(text string) json.RawMessage {
-	content := []map[string]any{}
-	for _, block := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n\n") {
-		if block = strings.TrimSpace(block); block != "" {
-			content = append(content, map[string]any{
-				"type": "paragraph", "content": []map[string]any{{"type": "text", "text": block}},
-			})
-		}
-	}
-	b, _ := json.Marshal(map[string]any{"version": 1, "type": "doc", "content": content})
-	return b
-}
 
 // forge is the issue forge of one Jira project.
 type forge struct {
@@ -141,7 +90,7 @@ func (f *forge) issue(j jIssue) (core.Issue, error) {
 	}
 	labels := append([]string{}, j.Fields.Labels...)
 	return core.Issue{
-		Number: n, Key: j.Key, Title: j.Fields.Summary, Body: adfText(j.Fields.Description),
+		Number: n, Key: j.Key, Title: j.Fields.Summary, Body: ADFText(j.Fields.Description),
 		URL: f.c.site + "/browse/" + j.Key, Author: author, State: state, Labels: labels,
 		UpdatedAt: j.Fields.Updated.Time,
 	}, nil
@@ -212,7 +161,7 @@ func (f *forge) Issue(number int) (core.Issue, error) {
 	}
 	iss.Comments = make([]core.IssueComment, 0, len(list))
 	for _, c := range list {
-		ic := core.IssueComment{Body: adfText(c.Body), At: c.Created.Time}
+		ic := core.IssueComment{Body: ADFText(c.Body), At: c.Created.Time}
 		if c.Author != nil {
 			ic.Author, ic.Bot = c.Author.AccountID, c.Author.AccountType == "app"
 		}
@@ -274,12 +223,12 @@ func (f *forge) RemoveLabel(number int, label string) error {
 
 // CommentIssue writes a comment on the issue, its text turned into ADF.
 func (f *forge) CommentIssue(number int, body string) error {
-	return f.c.comment(bg(), number, textADF(body))
+	return f.c.comment(bg(), number, TextADF(body))
 }
 
 // CreateIssue creates a Task in the project with labels and returns it.
 func (f *forge) CreateIssue(title, body string, labels []string) (core.Issue, error) {
-	id, err := f.c.createTask(bg(), f.project, title, textADF(body), labels)
+	id, err := f.c.createTask(bg(), f.project, title, TextADF(body), labels)
 	if err != nil {
 		return core.Issue{}, err
 	}

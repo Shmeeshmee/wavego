@@ -214,10 +214,6 @@ func TestJiraLoginHTTP(t *testing.T) {
 	defer srv.Close()
 	tk := jiraTickets(filepath.Join(t.TempDir(), "jira-token"))
 	tk.JiraSite = srv.URL
-	if _, err := jira.Check(context.Background(), jira.Config{Site: srv.URL, Email: tk.JiraEmail, Token: good}); err != nil &&
-		strings.Contains(err.Error(), "not built yet") {
-		t.Skip("the jira client is not built in this tree")
-	}
 	var out, errw bytes.Buffer
 	if err := jiraLogin(context.Background(), tk, strings.NewReader("wrong-token\n"), &out, &errw); err == nil ||
 		strings.Contains(err.Error(), "wrong-token") {

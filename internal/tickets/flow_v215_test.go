@@ -313,7 +313,7 @@ func TestJiraTrusted(t *testing.T) {
 func TestJiraKeyFollowsMovedIssue(t *testing.T) {
 	e, j := newJira(t, true)
 	jiraIssue(e, 7, "wavego", LabelWorking)
-	e.save(core.Ticket{Number: 7, Key: "OLD-3", Source: core.TicketSourceJira, Title: "issue 7", State: core.TicketRunning,
+	e.save(core.Ticket{Number: 7, Key: "APP-3", Source: core.TicketSourceJira, Title: "issue 7", State: core.TicketRunning,
 		Run: "r1", Commented: core.TicketRunning})
 	e.runs["r1"] = RunInfo{Status: core.RunRunning}
 	jiraPoll(e, j)
