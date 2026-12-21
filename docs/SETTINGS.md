@@ -92,6 +92,9 @@ copilot_wait = "15m"          # how long a land waits for Copilot's review of a 
 ci_blocked = "local"          # the older form of keep_going_billing (local or wait); read only when that is not set
 local_timeout = "30m"         # how long one local check command may take, 1m to 4h
 rounds = 2                    # fix sessions per pull request per land
+rerun_failed = 1              # re-runs of a pull request's failed jobs per head commit before a fix session, 0 to 3; 0: none
+base_wait = "2h"              # how long a land waits for a red base branch to turn green, 0 to 24h; 0: no wait
+base_poll = "5m"              # how often it reads the base's checks meanwhile, 1m to 1h
 bot_comments = true           # give review bots' comments to a fix session as suggestions
 
 [deploy]
@@ -142,6 +145,10 @@ questions = true              # also notify through both when a package or a tic
 `land.keep_going_billing` (page: "Keep going when GitHub billing is down", group Land) replaces `land.ci_blocked` on
 the page. `land.ci_blocked` stays readable: `wait` with no `keep_going_billing` set means off, and the new key wins
 when both are set. See [Landing](LANDING.md#copilot-and-billing).
+
+`land.rerun_failed`, `land.base_wait` and `land.base_poll` (page: group Land) steer what a land does with failing
+checks before a fix session: re-run, wait for a red base, update a stale branch. See
+[Landing](LANDING.md#when-checks-fail). A value outside its range is an error that names the key.
 
 `deploy.targets` is shown read only on the Settings page; a repository in it must also be in `mcp.allow_repos`.
 See [Deploying to staging](DEPLOY.md).

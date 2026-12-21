@@ -71,6 +71,36 @@ instead, and a pass counts as CI:
 - `wavego doctor` in a repository with a remote shows, on its `ci` line, what a land would run there (read
   from the remote's default branch) or how to add `.wavego/checks` when there is nothing to run.
 
+### When checks fail
+
+Failing checks do not start a fix session at once. The land first decides whether the failure is the pull
+request's, in this order:
+
+1. **L1, a stale branch.** The pull request is behind its base (`mergeStateStatus` `BEHIND`, or the base's head is
+   not an ancestor of the pull request's head): the land updates the branch and waits for the new checks, once per
+   land per pull request (event `land.stale`). Report: `#8: the checks ran on an old main; updated the branch and
+   ran them again`. An update that conflicts goes to the fix session as a conflict.
+2. **L2, flaky jobs.** Up to date: the land re-runs the failed jobs (`gh run rerun <run-id> --failed`), up to
+   `land.rerun_failed` times per head commit (default 1; 0 turns it off), and waits. A pass is *flaky*: event
+   `land.flaky` with the first failure lines of the earlier log (`--- FAIL`, `FAIL`, `panic:`, at most 10), the
+   merge goes on, and the report lists it under "Flaky checks" with those lines so the owner can fix the test.
+   A second failure goes on to L3.
+3. **L3, a red base.** The land reads the checks of the base branch's head commit (the latest run per check name).
+   A check that fails on the pull request and on the base head is the base's failure: no fix session. The land
+   waits, reading the base every `land.base_poll` (default 5m) for up to `land.base_wait` (default 2h; 0 does not
+   wait), with the waiting reason "main is red: <check> fails on <sha>" on the run page and in `wave_status`. When
+   the base turns green the land updates the branch and waits for new checks (not counted against L1's once). On
+   the timeout the pull request is left with `main is red: <check> has failed on <sha> for 2h; fix main, then land
+   again`. A check that passes on the base, or does not exist there, goes to the fix session.
+4. **L4, the fix session.** Its brief says what L2 and L3 found ("re-run failed again", "passes on main") and tells
+   it that when the cause is not in the pull request's changes it changes nothing and writes `NOT IN PR: <one
+   sentence why>` in its report. A session with no commit and that line ends the pull request `left`, stage `ci`,
+   with `the fix session found the failure outside this pull request: <its sentence>` (not `the session made no
+   commit`); a flow shows that reason in its question.
+
+The settings are `land.rerun_failed`, `land.base_wait` and `land.base_poll`, all under Land on the Settings page
+([Settings](SETTINGS.md#settings)).
+
 ### Viewed marks and the size limit
 
 **Viewed marks (`pr.auto_viewed`).** A list of globs, on the Settings page as a text area (one per line). Default:

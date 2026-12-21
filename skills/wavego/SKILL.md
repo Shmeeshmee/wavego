@@ -269,25 +269,22 @@ upgrade: `wavego tickets timer install` again.
 
 ### Questions for the owner
 
-A session asks only when the choice is the owner's and a wrong guess would waste its work: put enough decisions in
-SPEC that sessions rarely need to ask.
+A session asks only when the choice is the owner's and a wrong guess would waste its work: decide enough in SPEC.
 
 - When the user asks what is waiting, call `wave_answer` `list` and read each question to them, with its default.
 - Answer only with the owner's own words or decision. Never answer for them, and never apply a `DEFAULT:` yourself.
-- A package in `question` is waiting for the owner, not stuck: do not stop, resume or restart it. The answer
-  continues its session.
+- A package in `question` waits for the owner, not stuck: do not stop, resume or restart it.
 
 ### Starting a stored plan
 
 `wave_start` with `repo` and `plan: "<name>"`. It is refused when an unfinished run of the prefix exists, or when
 the feature branch is checked out in a folder that has changes or is another tool's worktree: tell the user what
-it said (it names it). A name that is also a folder of the repository is refused until you say which. A
-plan that builds on an earlier plan's branch not yet merged names that branch in `# base:` (it is then also the
+it said. A name that is also a folder of the repository is refused until you say which. A plan that builds on an earlier plan's branch not yet merged names that branch in `# base:` (it is then also the
 pull request's target). A run works in `../<repo>-<prefix>-run`, never in the owner's folder.
 
 ### Landing reviewed pull requests: `wave_land`
 
-Use it only after a person has reviewed the pull requests. Their answer on GitHub decides, as a review or a word alone on a line of a comment:
+Use it only after a person reviewed the pull requests. Their answer on GitHub decides, as a review or a word alone on a line of a comment:
 
 | Their answer | Comment word | wavego does |
 |---|---|---|
@@ -297,15 +294,14 @@ Use it only after a person has reviewed the pull requests. Their answer on GitHu
 
 A pull request with no word and no comment from a reviewer is skipped as not reviewed. Reviewers: the
 config's `land.reviewers`, else the signed-in GitHub user. Call it with `dry_run` first and show the user, per
-pull request, the answer read and what would be done; then without it, and follow it with `wave_status` and
-`wave_report` like a run (packages `pr-<number>`: `merged`, `waiting`, `skipped`, `left`, `failed`). A fix
+PR, the answer read and what would be done; then without it, and follow it with `wave_status` and
+`wave_report` (packages `pr-<number>`: `merged`, `waiting`, `skipped`, `left`, `failed`). A fix
 session may disagree with a comment, with a reason; the pull request then waits for the reviewer. A land never
 merges an unanswered pull request, or with a failing or pending check, a conflict or an unanswered comment, and
-never forces a push or reviews the code itself. On the command line the same is `wavego land [--pr N]... [--all] [--reviewed] [--dry-run]`.
+never forces a push or reviews code. On the command line: `wavego land [--pr N]... [--all] [--reviewed] [--dry-run]`.
 
-**What a land does by itself.** It never needs the branch to be free; if the main folder has it checked out, the
-report gives `git pull --ff-only`. A conflict just before the merge gets another round within `land.rounds`, then
-stage `conflict`.
+**By itself.** The branch need not be free; if the main folder has it, the report gives `git pull --ff-only`. A
+conflict just before the merge gets another round within `land.rounds`, then stage `conflict`.
 
 **When CI cannot run.** A check is blocked when it ended without a step and the forge's annotation gives an
 account reason (payments, limit, billing, minutes, runners). With `land.keep_going_billing` (on by
@@ -313,19 +309,24 @@ default; `land.ci_blocked = "wait"` is the older off) wavego runs the lines of `
 `make check`, in the land worktree (`land.local_timeout` each), and a pass counts as CI. A check that ran and
 failed is a failure. The merge leaves a comment and a report line.
 
+**When checks fail.** No fix session at once; in order: L1 a branch behind its base is updated and its checks
+re-run (once); L2 failed jobs are re-run (`land.rerun_failed`, default 1), and a pass is *flaky*: it merges and
+the report's "Flaky checks" lists the failure lines: tell the user which test to fix; L3 a check also failing
+on the base's head is main's fault: the land waits (`land.base_wait` 2h, polling `land.base_poll` 5m), the
+reason "main is red: <check> fails on <sha>" shows in `wave_status`, then updates the branch when main is
+green, or is `left` on the timeout (tell the user to fix main, then land again); L4 only then a fix session,
+which writes `NOT IN PR: <why>` and changes nothing when the cause is not in the pull request: the pull request
+is `left`, stage `ci`. Never fix main's failure in the pull request.
+
 **Copilot.** A land waits for a requested Copilot review up to `land.copilot_wait` (15m), unless billing blocks it.
-Say so if it landed without it.
+Say if it landed without it.
 
-**Waiting on you.** A pull request needing the owner is `waiting`, not failed; "Left to do" says what.
-Stage `ci_blocked`: no local commands known (or `land.keep_going_billing` off). Stage `protected`: the forge refused
-the merge: required checks did not run.
+**Waiting on you.** A pull request needing the owner is `waiting`, not failed; "Left to do" says what. Stage
+`ci_blocked`: no local commands known (or `land.keep_going_billing` off). `protected`: the forge refused the merge.
 
-In a chat:
-
-- When a pull request merged on local checks, say so, with the reason and passing commands.
-- Never suggest administrator rights or a forced push, whatever the forge says.
-- For a `protected` wait, give the two ways out and stop: clear the account's block and re-run the checks, or
-  change the base branch's rule.
+In a chat: when a pull request merged on local checks, say so, with the reason and passing commands. Never suggest
+administrator rights or a forced push. For `protected`, give the two ways out and stop: clear the account's
+block and re-run the checks, or change the base branch's rule.
 
 **Landing by say-so: `reviewed`.** The user may have reviewed without answering on GitHub. Pass
 `reviewed: true` only when the user said in this conversation that they reviewed those pull requests; never
@@ -337,18 +338,16 @@ fix and wait. The dry run says `answer: reviewed (say-so)`; show the user that l
 **Deploying after a merge.** A repository in `deploy.targets` deploys each merge into its default branch to
 staging by itself, through its own workflow (`wavego deploy [--commit <sha>]`; a run of kind `deploy`, package
 `deploy-<short sha>`, shown by `wave_status` and `wave_report`). A failed workflow gets a fix session and
-a pull request it never merges. Production is never deployed; see docs/DEPLOY.md.
+a pull request it never merges. Never production; see docs/DEPLOY.md.
 
 **Tests.** A repository with `.wavego/TESTS.md` (`staging:`, `local:`, `accounts:` names only, `## <area>` with `kind: api|browser`) is tested by `wave_test`: one session per area, findings filed as `[test]` issues; each staging deploy starts one. See docs/TESTS.md.
 
 **Viewed marks and size.** wavego marks files matching `pr.auto_viewed` (tests, docs, lock files, images) viewed
-when it opens a pull request and before a land merges or after a fix push; a failed mark is a warning. With
-`pr.max_lines` set and `pr: plan`, a run over it opens stacked parts "(part k of n)", not one pull request; both
-are Settings page keys.
+when it opens a pull request and around a land's merge; a failed mark is a warning. With `pr.max_lines` set and
+`pr: plan`, a run over it opens stacked parts "(part k of n)".
 
 **Stacked pull requests** are landed bottom up. Once the lower one is merged, an upper one is re-pointed to
-the branch it went into, brought up to date, its CI awaited, then merged. If the lower one was not merged,
-the upper one waits and says why.
+its branch, updated, its CI awaited, then merged. If the lower one was not merged, the upper one waits and says why.
 
 ### Flows: `wave_flow`, and `wave_sync`
 
@@ -358,12 +357,11 @@ each pull request is landed `--reviewed`. So creating a flow is the owner's bles
 they asked for it, with `dry_run` first; show the lanes and each `estimate`. Plans must be stored (`wave_plan put`);
 keep `INTERFACES.md §1` to paths, or the plan counts as touching everything and runs alone. `branch: true` puts
 the flow on `flow/<name>` with one closing pull request, which the flow never lands. Follow it with `status`. A
-plan whose run was split lands all its parts in order (`status` shows `prs #12 #13`). A
-plan stuck after its land is a `flow` question in `wave_answer`: read it out and answer only with the user's
-words (`skip` or `retry`).
+plan whose run was split lands all its parts in order. A plan stuck after its land is a `flow` question in
+`wave_answer`: read it out and answer only with the user's words (`skip` or `retry`).
 
-`wave_sync` brings the owner's main folder up to the remote after merges (a fast-forward; it never stashes,
-discards or resets). When it refuses, tell the user why.
+`wave_sync` fast-forwards the owner's main folder to the remote after merges (never stashes, discards or resets).
+When it refuses, tell the user why.
 
 ### Tickets: `wave_tickets`
 
@@ -398,8 +396,8 @@ On a repository in `tickets.jira_projects` the steps are the same: `create` make
 `wave_start` with `after` (a run id, or a plan folder whose run is active) creates a run that waits; `plan` may be
 a stored plan's name. When the earlier run finishes, the waiting one makes its own run checkout on `branch`
 (default `feat/<prefix>`), merges the earlier feature branch there and runs. For a stored plan wavego makes the
-branch when the waiting run is created; for a repository folder the branch must exist with the plan committed. If
-the earlier run stops or fails, or the merge conflicts, the waiting run is cancelled. One run can wait for a given run. On the command line:
+branch when the waiting run is created; for a repository folder it must exist with the plan committed. If the
+earlier run stops or fails, or the merge conflicts, the waiting run is cancelled. One run can wait for a given run. Command line:
 `wavego run <plan> --all --after <run-id|plan>`.
 
 ### After a run stops: triage first
@@ -409,9 +407,8 @@ error, code error, flaky test, environment, memory, rate limit, unknown), next s
 top of `wave_report`'s answer. **Read it first, and tell the owner its kind and next step before proposing
 anything** (a resume, a fix, a change of the plan). Say its confidence too, and check the package reports before
 you rely on a `low` one. It changed nothing; acting on it is the owner's call.
-There is none after the owner stopped the run, after a budget stop, for a cancelled waiting run or a land, or
-with `triage.mode = "off"`; when the report says triage did not finish, or has none, say so and read the reports
-of the packages that did not finish.
+There is none after an owner stop, a budget stop, for a cancelled waiting run or a land, or with
+`triage.mode = "off"`; when the report has none or says it did not finish, say so and read the package reports.
 
 ### A run stopped by a hold
 
@@ -419,10 +416,10 @@ A run whose status reads "stopped: on hold before 1.1 (batch 2)" did not fail: t
 because it needs a person's decision, its batch and package are `held` and its integration is `not started`. There
 is no triage for it. Do not treat it as an error and do not propose a fix.
 
-Tell the owner which package is held and what the hold is for (the plan's title and notes for it, and the
-reports of the batches before). Release it with `wave_resume` and `unhold: ["1.1"]` (or `["all"]`) **only after
-the owner says so**, in this conversation, for that package. The plan is not changed, and a later resume does not
-stop for that package again. An id that is not a package of the run is refused: read the refusal to the owner.
+Tell the owner which package is held and what the hold is for (the plan's notes for it, and the reports of the
+batches before). Release it with `wave_resume` and `unhold: ["1.1"]` (or `["all"]`) **only after the owner says
+so**, in this conversation, for that package. The plan is not changed. An id that is not a package of the run is
+refused: read the refusal to the owner.
 
 ### Rate limits
 
@@ -432,8 +429,7 @@ resumed by themselves once. A run that seems stuck may be paused: `wave_queue` s
 ### Memory
 
 The queue learns each session's memory. A session without a memory cap is marked `uncapped`; that is not a
-failure. The user refuses such runs with `memory.require_cap` or `--require-cap`; `wavego doctor` says whether
-they get the cap.
+failure. The user refuses such runs with `memory.require_cap`; `wavego doctor` says whether they get the cap.
 
 Below `memory.floor` wavego stops the youngest session on the machine (never an integration) and puts the package
 back in the queue; it resumes by itself when memory is free. A `mem.pressure` line in the status or report is that.
@@ -442,21 +438,20 @@ A package stopped this way a third time fails with stage `oom`: suggest fewer se
 
 ### Budget
 
-A run with a budget (the plan's `# budget:`, the config's `run.budget`, or `--budget`) drains when its cost
-reaches it: running sessions finish, nothing new starts, and the run ends `stopped` with the reason. It is not a
-failure. Tell the user the cost so far and that `wavego resume <run-id> --budget <dollars>` continues it;
-`wave_resume` keeps the budget the run had, so it refuses a run already at its budget.
+A run with a budget (`# budget:`, `run.budget` or `--budget`) drains when its cost reaches it: running sessions
+finish, nothing new starts, and the run ends `stopped` with the reason. It is not a failure. Tell the user the cost so far and that `wavego resume <run-id> --budget <dollars>` continues it;
+`wave_resume` keeps the old budget, so it refuses a run already at it.
 
 ### Notifications
 
-The user is notified when a run ends or needs them. Do not poll; read `wave_report` when told.
+The user is notified when a run ends or needs them. Do not poll.
 
 ### The page
 
-`wavego watch` shows the active and waiting runs live in the user's terminal; point them to it to follow a run there.
+`wavego watch` shows the active and waiting runs live in the user's terminal.
 
 `wavego serve` (on the command line) shows a local page at `http://127.0.0.1:7878/`; you cannot open it, but
-you can point the user to it with an address they can paste. Its parts:
+you can give the user an address to paste. Its parts:
 
 - **Queue** (`/`) and the run and package pages (`/runs/<run-id>`, `/runs/<run-id>/<pkg>`): what runs and waits,
   each package's model, effort, services, memory class, report, checks and transcript.
@@ -469,7 +464,7 @@ you can point the user to it with an address they can paste. Its parts:
   (`finished|stopped|interrupted|cancelled|running`), `kind` (`plan|land|integration`), `pkg`, `class` (`bare|stack|svc`),
   `type` (`none` for packages without one), `pr` (`merged|open|none`), `outcome` (`resumed|pressure|uncapped|ratelimited`); commas give several values, a
   leading `-` leaves them out, a word without a key matches the run id, plan folder and title. Examples:
-  `/overview?range=30d&q=project:example-app model:opus`, `/overview?q=status:stopped,interrupted -kind:land`. An unknown term shows as a red chip in the filter bar and is ignored. When the user
+  `/overview?range=30d&q=project:example-app model:opus`, `/overview?q=status:stopped,interrupted -kind:land`. An unknown term is ignored. When the user
   asks what runs cost or which packages are slow, give them such an address; its insights say why runs stop.
 - The **run page** has a **timeline** of packages and integrations and, while the run is active, a **forecast**. When the
   user asks when a run will be done, give `wave_status`'s forecast and point them to the run page.
@@ -478,11 +473,10 @@ you can point the user to it with an address they can paste. Its parts:
   buttons are the user's.
 - **Compare** (`/compare?a=<run-id>&b=<run-id>`): two runs side by side, totals then packages matched by id.
   When the user asks why one run cost or took more than another, give them that address.
-- When the user asks whether a smaller model pays off, give them `/overview?range=30d&q=type:docs` ("Models by
-  type").
+- Whether a smaller model pays off: give them `/overview?range=30d&q=type:docs` ("Models by type").
 - **Settings** (`/settings`): every setting with value, default and meaning. The user can change tuning values
-  there (sessions at once, memory reserve, estimates and floor, the inlined reads' sizes, timeouts, budget, desktop notification, the
-  page's refresh, the check limits, land merge method, rounds and CI wait); a running run picks a change up for the sessions that
+  there (sessions at once, memory, the inlined reads' sizes, timeouts, budget, desktop notification, the
+  page's refresh, the check limits, land merge method, rounds, CI wait, re-runs and red-base wait); a running run picks a change up for the sessions that
   start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules, the
   default model and effort, reviewers and the page's address stay in the terminal or the config file. It is
   the user's page: never write to it, to `/api/settings`, `/api/views` or a run's actions yourself.
@@ -531,10 +525,10 @@ person, and the next step. For a stopped run, begin with the triage kind and nex
   user said in this conversation that they reviewed those pull requests. Never suggest administrator rights or
   a forced push, and never call a merge on local checks one that passed CI.
 - Never create a ticket with `merge: true`, or add the merge label, unless the user said in this conversation
-  that wavego may merge it. Never answer a ticket's question on the issue for the user, and never label an issue
-  someone else wrote as a ticket: the label is the user's decision.
+  that wavego may merge it. Never answer a ticket's question on the issue for the user, and never label someone
+  else's issue as a ticket: the label is the user's decision.
 - Never start a run in a repository that `wave_projects` does not list. Do not ask the user to allow one just
-  to get past a refusal; that is their decision, made with `wavego allow` (`<folder> --parent`: every repository inside).
+  to get past a refusal; that is their decision (`wavego allow`).
 - Never write a plan folder into a repository: submit it with `wave_plan`. Never copy a stored plan's files into
   a checkout.
 - Never start a plan before the owner said to. Never commit, stash or discard the user's files to get past a refusal. Never replace an unfinished run: resume or stop it first.
@@ -543,4 +537,4 @@ person, and the next step. For a stopped run, begin with the triage kind and nex
 - Never start a plan twice, or a second run where `after` is meant.
 - Never roll back, purge, change the allow list, the budget or the config through a chat; those are
   for the user.
-- Never ask for transcripts or logs through the tools; reports are what they return.
+- Never ask for transcripts or logs through the tools; they return reports.
