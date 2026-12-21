@@ -26,9 +26,14 @@ func (v *View) Markdown(now time.Time) string {
 	status := statusText(s, s.Reason)
 	fmt.Fprintf(&b, "- Status: **%s**\n", status)
 	fmt.Fprintf(&b, "- Project: %s (%s)\n", s.Project, s.Repo)
-	if v.IsLand() {
+	switch {
+	case v.IsTest():
+		for _, l := range v.TestHeader() {
+			fmt.Fprintf(&b, "- %s\n", l)
+		}
+	case v.IsLand():
 		fmt.Fprintf(&b, "- Land of %s\n", prCount(len(v.LandRows())))
-	} else {
+	default:
 		fmt.Fprintf(&b, "- Plan: %s, prefix %s, feature branch %s\n", v.planText(), s.Prefix, s.Feature)
 	}
 	if v.Active() {
@@ -36,17 +41,17 @@ func (v *View) Markdown(now time.Time) string {
 	} else {
 		fmt.Fprintf(&b, "- Started: %s, ended %s, took %s\n", stamp(v.Started), stamp(v.Ended), Dur(v.Took(now)))
 	}
-	if v.Push != nil {
+	if v.Push != nil && !v.IsTest() {
 		fmt.Fprintf(&b, "- Pushed: %s at %s\n", v.Push.Branch, short(v.Push.Head))
 	}
-	if v.PR != nil {
+	if v.PR != nil && !v.IsTest() {
 		cp := ""
 		if v.PR.Copilot != "" {
 			cp = ", Copilot review " + v.PR.Copilot
 		}
 		fmt.Fprintf(&b, "- Pull request: %s (%s into %s%s)\n", v.PR.URL, v.PR.Head, v.PR.Base, cp)
 	}
-	if d, ok := v.planArchive(); ok {
+	if d, ok := v.planArchive(); ok && !v.IsTest() {
 		fmt.Fprintf(&b, "- Plan archive: %s", d.PlanArchive)
 		if d.PlanCommit != "" {
 			fmt.Fprintf(&b, " (the plan folder was removed from %s in %s)", s.Feature, short(d.PlanCommit))
@@ -62,7 +67,11 @@ func (v *View) Markdown(now time.Time) string {
 	}
 
 	v.writeTriage(&b, true)
-	v.writeOutcome(&b)
+	if v.IsTest() {
+		v.writeTestOutcome(&b)
+	} else {
+		v.writeOutcome(&b)
+	}
 
 	if v.IsLand() {
 		v.writeLandMarkdown(&b)
@@ -103,7 +112,7 @@ func (v *View) Markdown(now time.Time) string {
 			b.WriteString(reportBody(v.pkgReportPath(p.ID)))
 		}
 		res := v.integrationResult(bt)
-		if res == "not started" || v.IsLand() {
+		if res == "not started" || v.IsLand() || v.IsTest() {
 			continue
 		}
 		fmt.Fprintf(&b, "\n### Integration of batch %d (%s)\n\n", bt.N, res)
@@ -159,6 +168,9 @@ func (v *View) writePackages(b *strings.Builder, now time.Time) {
 			row(b, fmt.Sprint(bt.N), string(p.ID), v.TypeOf(p.ID), p.Status, short(p.Commit), p.Session.Model, p.Session.Effort,
 				Dur(pkgTime(p, now)), wait, Tokens(u.Input), Tokens(u.Output), Tokens(u.CacheRead), Tokens(u.CacheWrite),
 				UsageCost(u), Bytes(p.Session.PeakBytes), pkgFailedAt(p))
+		}
+		if v.IsTest() {
+			continue // a test run never integrates (v2.24 X3)
 		}
 		where := ""
 		if f, ok := v.IntFail[bt.N]; ok {
