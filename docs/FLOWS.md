@@ -58,11 +58,15 @@ Per plan the states are `waiting`, `running`, `landing`, `merged`, `stuck` and `
    checkout (fetch only; its files and branch never change), then `wavego run store:<name> --all --detach --pr
    plan --base <target> --from <remote>/<target>`. Any number of plans may run; the machine's queue decides how
    many sessions.
-2. **Run ended.** `finished` with a pull request: the plan goes `landing`. `finished` without one: `merged`.
+2. **Run ended.** `finished` with a pull request: the plan goes `landing`. When the run split by `pr.max_lines`
+   ([Landing](LANDING.md#viewed-marks-and-the-size-limit)) and opened several pull requests (its `pr.opened` events),
+   the plan records all of them, in stack order, as `PRs` (`PR` stays the first part, for older readers). `finished` without one: `merged`.
    `stopped`, `interrupted` or `failed`: `stuck` ("the run stopped: <reason>"); the run's own stopped question
    is how the owner answers, and a resumed run that finishes carries on from here.
-3. **Land.** `wavego land --pr <n> --reviewed --detach` in the main checkout, one at a time per repository, in
-   the order runs finished. `merged`: the plan is `merged`. Any other result (`waiting`, `left`, `failed`,
+3. **Land.** `wavego land --pr <n> --reviewed --detach` in the main checkout (for a stack, one command with
+   `--pr <n1> --pr <n2> ...` in stack order), one at a time per repository, in the order runs finished. `merged`:
+   the plan is `merged`; a stack counts as merged when every part merged. `flow status` shows `prs #12 #13 #14` and
+   the Flows page lists the parts with their links. Any other result (`waiting`, `left`, `failed`,
    `skipped`, including a `/hold`, a change request, failing CI or a refused merge): `stuck` with the land's
    reason and to-do, and a flow question (F4).
 4. **Stuck.** Only the plans that depend on a stuck plan wait; the others carry on.

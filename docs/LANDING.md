@@ -49,6 +49,10 @@ longer is refused with its length. An empty note is no note.
 like any other: its packages are `pr-<number>`, with the results `merged`, `waiting`, `skipped`, `left` or
 `failed` and a reason; `status`, `report`, the page, the budget and notifications work as for a run.
 
+**Viewed marks.** Before a merge, and again after a fix push, the land marks the files of the pull request that
+match `pr.auto_viewed` as viewed ([below](#viewed-marks-and-the-size-limit)). A mark that fails is a warning in the
+land report, never a failure; the body is not edited.
+
 **When CI cannot run.** A check is *blocked* when it ended without running a step and the forge's own annotation
 gives an account reason (payments failed, spending limit, billing, minutes exhausted, runners disabled for the
 account). Any other reason is not blocked, and a check that ran and failed is a failure, whatever a local run
@@ -66,6 +70,42 @@ instead, and a pass counts as CI:
   <reason>. Passed locally on <commit>: <commands>." The report has the same line.
 - `wavego doctor` in a repository with a remote shows, on its `ci` line, what a land would run there (read
   from the remote's default branch) or how to add `.wavego/checks` when there is nothing to run.
+
+### Viewed marks and the size limit
+
+**Viewed marks (`pr.auto_viewed`).** A list of globs, on the Settings page as a text area (one per line). Default:
+tests (`*_test.go`, `**/test/**`, `**/tests/**`, `*.test.*`, `*.spec.*`, `**/testdata/**`), docs (`*.md`,
+`docs/**`), lock files (`go.sum`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`), `*.golden` and images
+(`*.png`, `*.jpg`, `*.jpeg`, `*.gif`, `*.svg`, `*.webp`). `*` stays within a path segment, `**` crosses segments, and
+a glob with no `/` matches the file name in any folder. An empty list turns marking off.
+
+- When wavego opens or updates a pull request (a run's, a flow branch's, each part of a split run) and when a land is
+  about to merge or has pushed a fix, it lists the pull request's files (`gh api repos/{owner}/{repo}/pulls/{n}/files`,
+  paginated) and marks each matching file viewed with the GraphQL mutation `markFileAsViewed` (the pull request's node
+  id from `gh pr view --json id`). A file already viewed and unchanged is skipped; one changed since its mark is
+  `UNVIEWED` again and is marked again. Only the signed-in user's marks are made.
+- A mark that fails is a warning in the run or land report, never a failure.
+- The body of a pull request ends with one line, written when it is opened: `Marked 23 of 31 files as viewed (tests,
+  docs, lock files): *_test.go, *.md, go.sum`. Later marks do not edit the body.
+
+**A size limit (`pr.max_lines`).** The most lines of real code (added plus removed) one pull request may change; 0, the
+default, means no limit. Real code is every changed file that matches no `pr.auto_viewed` glob; a binary file counts
+0. It is counted with `git diff --numstat`.
+
+When a run with `pr: plan` finishes and its real-code lines over the base are above the limit, wavego splits it. It
+counts the lines of each batch (the diff from the previous batch's integration commit, or the base, to this batch's),
+groups consecutive batches so each group stays at or under the limit (a batch alone over the limit is its own group),
+pushes `pr/<prefix>/part-<k>` at each group's last integration commit, and opens the parts as stacked pull requests:
+part 1 against the base, part *k* against part *k-1*. The run's feature branch is not opened as its own pull request.
+
+- Title: `<plan title> (part k of n)`. Body: its place in the stack (links to the part before and after once they exist;
+  earlier parts' bodies are edited to add the later links), its batches and packages, `Real code: 480 of 500 lines` (or
+  `Real code: 1,240 lines: one batch over the limit of 500 stays whole`), then the usual body. Copilot is requested on
+  each part. The plan's issue is closed by the last part only.
+- `pr: batch` and `pr: none` ignore the limit; under it nothing changes. The dry run says "pull requests: split by
+  pr.max_lines at the end" when the limit is set.
+- A split is not made inside a batch. `wavego land` lands the parts in order, as any stack: once a part has merged the
+  next is re-pointed to the default branch ([Flows](FLOWS.md#f3-the-supervisor) lands all parts of a plan).
 
 ### Copilot and billing
 
