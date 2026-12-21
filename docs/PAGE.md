@@ -18,7 +18,9 @@ address and both periods on its `page` line. Nothing is loaded from another host
 - **Tests** (`/tests`, `/tests/<run>`, the data at `/api/tests`): recent test runs with their findings and evidence. See [Tests](TESTS.md).
 - **Flows** (`/flows`, the data at `/api/flows`): "Start a flow" takes a repository, its stored plans without an
   unfinished run in the order chosen, a name and the flow-branch box; **Preview lanes** shows what each plan waits
-  for and why, with each plan's estimate and the flow's in bold under the lanes and the basis in small print, and writes nothing, **Start** is the owner's blessing and is asked once. The preview, and each flow
+  for and why, with each plan's estimate and the flow's in bold under the lanes and the basis in small print, above them each plan's
+  shared-file notes ("also changes docs/COMMANDS.md with v2.18 (merged at its land)"; JSON `shared: [{plan, notes}]`;
+  the tokens of a plan's §1 not read as paths are not shown yet), and writes nothing, **Start** is the owner's blessing and is asked once. The preview, and each flow
   below, is drawn as a tree: a graph the server draws in SVG inside the page (no script, no other host), one box
   per plan in columns by depth, a line from each dependency to the plan that waits for it (its tooltip is the
   reason, such as "shares internal/land/pr.go"). A box has the plan's name, its state as a coloured pill (waiting,
