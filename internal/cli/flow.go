@@ -304,7 +304,7 @@ func newFlowStatusCmd() *cobra.Command {
 			if asJSON {
 				return printJSON(cmd.OutOrStdout(), res)
 			}
-			printFlowStatus(cmd.OutOrStdout(), res)
+			printFlowStatus(cmd.OutOrStdout(), res, partsOf(st))
 			return nil
 		},
 	}
@@ -312,8 +312,20 @@ func newFlowStatusCmd() *cobra.Command {
 	return cmd
 }
 
-// printFlowStatus writes a flow: its status, then per plan its state, run, pull request and reason.
-func printFlowStatus(w io.Writer, r mcp.FlowStatusOut) {
+// partsOf is the pull requests of each plan whose run opened several, in stack order (v2.22 SPEC S2).
+func partsOf(st flow.State) map[string][]int {
+	parts := map[string][]int{}
+	for _, p := range st.Plans {
+		if len(p.PRs) > 1 {
+			parts[p.Name] = p.PRs
+		}
+	}
+	return parts
+}
+
+// printFlowStatus writes a flow: its status, then per plan its state, run, pull request (or the parts of its
+// stack: "prs #12 #13 #14") and reason.
+func printFlowStatus(w io.Writer, r mcp.FlowStatusOut, parts map[string][]int) {
 	name := ""
 	if r.Name != "" && r.Name != r.Flow {
 		name = " (" + r.Name + ")"
@@ -328,6 +340,11 @@ func printFlowStatus(w io.Writer, r mcp.FlowStatusOut) {
 			line += " land " + p.Land
 		}
 		switch {
+		case len(parts[p.Plan]) > 1:
+			line += " prs"
+			for _, n := range parts[p.Plan] {
+				line += fmt.Sprintf(" #%d", n)
+			}
 		case p.PRURL != "":
 			line += " " + p.PRURL
 		case p.PR > 0:
