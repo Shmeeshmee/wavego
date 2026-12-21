@@ -23,6 +23,7 @@ const ForecastOverdue = "overdue"
 // sample is one ended package of the history a forecast rests on.
 type sample struct {
 	model, effort, class string
+	project, typ         string // the run's project and the package's type from its plan (v2.21 estimate)
 	dur                  time.Duration
 	cost                 float64
 }
@@ -78,9 +79,15 @@ func estOf(ss []sample) est {
 // history samples of a project: its ended packages and integrations (done) in plan runs other than self,
 // ended in [at-forecastWindow, at).
 func samplesOf(lines []*HistoryLine, self, project string, at time.Time) (pkgs, integs []sample) {
+	return endedSamples(lines, self, at, core.RunKindPlan, func(l *HistoryLine) bool { return l.Project == project })
+}
+
+// endedSamples is the ended packages and integrations (done) of the runs of kind other than self that keep
+// accepts, ended in [at-forecastWindow, at). A land run's pull requests come back as packages.
+func endedSamples(lines []*HistoryLine, self string, at time.Time, kind string, keep func(*HistoryLine) bool) (pkgs, integs []sample) {
 	from := at.Add(-forecastWindow)
 	for _, l := range lines {
-		if l.ID == self || l.Project != project || core.RunKind(l.Prefix) != core.RunKindPlan {
+		if l.ID == self || !keep(l) || core.RunKind(l.Prefix) != kind {
 			continue
 		}
 		for i := range l.Packages {
@@ -95,7 +102,8 @@ func samplesOf(lines []*HistoryLine, self, project string, at time.Time) (pkgs, 
 			if t.IsZero() || t.Before(from) || !t.Before(at) {
 				continue
 			}
-			s := sample{model: p.Model, effort: p.Effort, class: p.Class, dur: p.Duration, cost: p.Usage.CostUSD}
+			s := sample{model: p.Model, effort: p.Effort, class: p.Class, project: l.Project, typ: p.Type,
+				dur: p.Duration, cost: p.Usage.CostUSD}
 			if isIntegration(p.ID) {
 				integs = append(integs, s)
 			} else {
