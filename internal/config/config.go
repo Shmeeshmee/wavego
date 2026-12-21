@@ -32,6 +32,7 @@ type Config struct {
 	Triage    Triage
 	Tickets   Tickets
 	Deploy    Deploy
+	Tests     Tests
 	PR        PR
 	// Warnings are what Parse noticed without refusing the file: keys read as aliases of newer ones (v2.5).
 	// Whoever loads the config shows them.
@@ -234,6 +235,16 @@ func (d Deploy) TargetOf(repo string) (Target, bool) {
 	return t, ok
 }
 
+// Tests is the [tests] table: how test runs of a repository's .wavego/TESTS.md go (v2.23 T2, T3).
+type Tests struct {
+	Timeout     time.Duration // tests.timeout: how long one area's session may take; default 30m
+	Tickets     bool          // tests.tickets: findings get the ticket label, so ticket mode picks them up; default false
+	MaxFindings int           // tests.max_findings: findings filed per run, the rest only listed on the page; default 10
+}
+
+// MaxTestFindings is the most tests.max_findings takes.
+const MaxTestFindings = 100
+
 // JiraDoneOff is the tickets.jira_done value that moves no ticket when its pull request merges.
 const JiraDoneOff = "off"
 
@@ -353,6 +364,7 @@ func Default() Config {
 			Label: "wavego", MergeLabel: "wavego:merge", MaxLines: 400, MaxRuns: 3, StartRetries: 3,
 			JiraProjects: map[string]string{}, JiraTokenFile: DefaultJiraTokenFile(), JiraTrusted: []string{}},
 		Deploy: Deploy{Targets: map[string]Target{}, Timeout: 30 * time.Minute, Rounds: 2},
+		Tests:  Tests{Timeout: 30 * time.Minute, MaxFindings: 10},
 		PR:     PR{AutoViewed: append([]string{}, DefaultAutoViewed...)},
 	}
 	c.Home, _ = Home()
@@ -500,6 +512,11 @@ type file struct {
 		Timeout *string
 		Rounds  *int
 	}
+	Tests struct {
+		Timeout     *string
+		Tickets     *bool
+		MaxFindings *int
+	}
 	PR struct {
 		AutoViewed *[]string
 		MaxLines   *int
@@ -597,6 +614,9 @@ func (f *file) fields() map[string]struct {
 		"deploy.targets":           list(&f.Deploy.Targets),
 		"deploy.timeout":           str(&f.Deploy.Timeout),
 		"deploy.rounds":            num(&f.Deploy.Rounds),
+		"tests.timeout":            str(&f.Tests.Timeout),
+		"tests.tickets":            flag(&f.Tests.Tickets),
+		"tests.max_findings":       num(&f.Tests.MaxFindings),
 		"pr.auto_viewed":           list(&f.PR.AutoViewed),
 		"pr.max_lines":             num(&f.PR.MaxLines),
 	}
@@ -937,6 +957,7 @@ func Parse(c *Config, text string) error {
 	between("triage.max_turns", f.Triage.MaxTurns, MinTriageTurns, MaxTriageTurns, &c.Triage.MaxTurns)
 	errs = append(errs, parseTickets(c, &f)...)
 	errs = append(errs, parseDeploy(c, &f)...)
+	errs = append(errs, parseTests(c, &f)...)
 	errs = append(errs, parsePR(c, &f)...)
 	return errors.Join(errs...)
 }
@@ -962,6 +983,34 @@ func parsePR(c *Config, f *file) []error {
 			errs = append(errs, fmt.Errorf("pr.max_lines = %d: must be from 0 (no limit) to %d", *v, MaxPRLines))
 		} else {
 			c.PR.MaxLines = *v
+		}
+	}
+	return errs
+}
+
+// parseTests applies the [tests] table over c.Tests and checks it (v2.23 T2, T3).
+func parseTests(c *Config, f *file) []error {
+	var errs []error
+	t := f.Tests
+	if s := t.Timeout; s != nil {
+		v, err := ParseDuration(*s)
+		if err == nil && (v < time.Minute || v > MaxTimeout) {
+			err = fmt.Errorf("must be from 1m to %s", MaxTimeout)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("tests.timeout = %q: %w", *s, err))
+		} else {
+			c.Tests.Timeout = v
+		}
+	}
+	if v := t.Tickets; v != nil {
+		c.Tests.Tickets = *v
+	}
+	if v := t.MaxFindings; v != nil {
+		if *v < 0 || *v > MaxTestFindings {
+			errs = append(errs, fmt.Errorf("tests.max_findings = %d: must be from 0 (file none) to %d", *v, MaxTestFindings))
+		} else {
+			c.Tests.MaxFindings = *v
 		}
 	}
 	return errs

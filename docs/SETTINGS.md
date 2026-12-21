@@ -110,6 +110,11 @@ auto_viewed = ["*_test.go", "**/test/**", "**/tests/**", "*.test.*", "*.spec.*",
                "*.gif", "*.svg", "*.webp"]   # files marked viewed on pull requests; [] marks none
 max_lines = 0                 # most lines of real code one plan pull request may change; 0: no limit
 
+[tests]
+timeout = "30m"              # how long one area's session of a test run may take, 1m to 24h
+tickets = false               # give the issues a test run files the ticket label
+max_findings = 10             # findings filed per run; the rest are listed on the page only
+
 [tickets]
 repos = []                    # absolute paths (each also in mcp.allow_repos) whose labelled issues are tickets; empty: off
 label = "wavego"              # the label that asks for a ticket

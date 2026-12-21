@@ -141,6 +141,7 @@ var toolDefs = []toolDef{
 			`"branch":{"type":"string","description":"the branch to switch to and fast-forward; default the remote's default branch"}` +
 			`},"required":["repo"],"additionalProperties":false}`)},
 	ticketsDef,
+	testDef,
 }
 
 // call runs one tool with its raw arguments. ok is false when the tool does not exist.
@@ -182,6 +183,8 @@ func (s *server) call(ctx context.Context, name string, args json.RawMessage) (o
 		return run(ctx, args, s.sync)
 	case ToolTickets:
 		return run(ctx, args, s.tickets)
+	case ToolTest:
+		return run(ctx, args, s.test)
 	}
 	return "", false, nil
 }

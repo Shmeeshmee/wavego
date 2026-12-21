@@ -37,6 +37,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/sched"
 	"github.com/Shmeeshmee/wavego/internal/session"
 	"github.com/Shmeeshmee/wavego/internal/store"
+	"github.com/Shmeeshmee/wavego/internal/testrun"
 	"github.com/Shmeeshmee/wavego/internal/triage"
 	"github.com/Shmeeshmee/wavego/internal/web"
 )
@@ -178,7 +179,8 @@ func newDoctorCmd() *cobra.Command {
 			"the limits of `wavego check` (slots, niceness, cores), the store,\n" +
 			"the preconditions of a run in the current repository, whether its sessions find the tools it needs (with\n" +
 			"the `wavego path add` command when not), what `wavego land` would use there and what it would run\n" +
-			"on this machine when CI cannot start (land.keep_going_billing, .wavego/checks or `make check`). One line\n" +
+			"on this machine when CI cannot start (land.keep_going_billing, .wavego/checks or `make check`), the problems of\n" +
+			"its .wavego/TESTS.md when it has one. One line\n" +
 			"per item: ok, warning or failed, with what to do. Exits 1 only when an item failed.",
 		Args: usageArgs(0, 0),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1021,6 +1023,7 @@ func doctorRepo(e doctorEnv, add addFn) {
 	doctorTools(e, root, add)
 	doctorLand(e, repo, add)
 	doctorCIBlocked(e, repo, add)
+	doctorTests(root, add)
 	doctorPlans(e, repo, branch, add)
 	doctorStored(e, root, add)
 	doctorRunCheckouts(e, repo, add)
@@ -1351,6 +1354,42 @@ func doctorCIBlocked(e doctorEnv, repo core.Repo, add addFn) {
 	}
 	add(levelOK, "ci", "land.keep_going_billing = true: when CI cannot start for an account reason, a land runs %s in the pull request's "+
 		"worktree on this machine, each up to %s (land.local_timeout), and a pass counts as CI", what, config.FormatDuration(timeout))
+}
+
+// doctorTests reports the repository's .wavego/TESTS.md (v2.23 SPEC T1): its areas and URLs when it has no
+// problem, else each problem; no line when the repository has no such file.
+func doctorTests(root string, add addFn) {
+	f, ok, problems := testrun.Load(root)
+	if !ok {
+		return
+	}
+	if len(problems) > 0 {
+		add(levelWarning, "tests", "%s has %d problem(s): %s; fix them (`wavego test --check` lists them)",
+			testrun.FileName, len(problems), strings.Join(problems, "; "))
+		return
+	}
+	var api, browser int
+	for _, a := range f.Areas {
+		if a.Kind == testrun.KindBrowser {
+			browser++
+		} else {
+			api++
+		}
+	}
+	var where []string
+	if f.Staging != "" {
+		where = append(where, "staging "+f.Staging)
+	}
+	if f.Local != "" {
+		where = append(where, "local "+f.Local)
+	}
+	runs := ""
+	if browser > 0 {
+		runs = fmt.Sprintf(", browser areas %s", map[string]string{testrun.BrowserEveryDeploy: "after every staging deploy",
+			testrun.BrowserOnDemand: "on demand"}[f.BrowserRuns])
+	}
+	add(levelOK, "tests", "%s: %d api and %d browser area(s), %d account variable(s); %s%s",
+		testrun.FileName, api, browser, len(f.Accounts), strings.Join(where, ", "), runs)
 }
 
 // doctorDeploy has a deploy line per repository of deploy.targets (v2.18 D1): the workflow file is on the

@@ -2,7 +2,7 @@
 
 `wavego serve` answers a page on `127.0.0.1:7878` (loopback, no sign-in); with `--remote` it also answers paired
 phones over TLS ([REMOTE](REMOTE.md)). Navigation: Queue, Overview,
-Settings, Tickets, Flows, Questions (with a badge of how many wait on you), and a "live" mark while something runs. The header shows the build after the name (the full line
+Settings, Tickets, Flows, Tests, Questions (with a badge of how many wait on you), and a "live" mark while something runs. The header shows the build after the name (the full line
 `wavego <version> (<revision>, <commit time>)` is its tooltip, and the Settings page shows it). When the
 installed binary is newer than the running server, a notice says "A newer wavego is installed; restart
 `wavego serve`." Every page refreshes itself, every `serve.refresh_live` (3
@@ -15,6 +15,7 @@ address and both periods on its `page` line. Nothing is loaded from another host
   repository, state, whether the merge label counts, its run and pull request (linked), cost and when it changed,
   filters by repository and state, a totals row, 50 a page. With no ticket it says how to turn tickets on
   ([Tickets](tickets.md)).
+- **Tests** (`/tests`, `/tests/<run>`, the data at `/api/tests`): recent test runs with their findings and evidence. See [Tests](TESTS.md).
 - **Flows** (`/flows`, the data at `/api/flows`): "Start a flow" takes a repository, its stored plans without an
   unfinished run in the order chosen, a name and the flow-branch box; **Preview lanes** shows what each plan waits
   for and why, with each plan's estimate and the flow's in bold under the lanes and the basis in small print, and writes nothing, **Start** is the owner's blessing and is asked once. The preview, and each flow

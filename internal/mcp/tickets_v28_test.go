@@ -295,7 +295,8 @@ func TestTicketsDescription(t *testing.T) {
 			t.Errorf("the description does not say %q: %s", want, d)
 		}
 	}
-	if Tools[len(Tools)-1] != ToolTickets || toolDefs[len(toolDefs)-1].Name != ToolTickets {
-		t.Fatalf("wave_tickets is not the last tool: %v", Tools)
+	i := slices.Index(Tools, ToolTickets)
+	if i < 0 || toolDefs[i].Name != ToolTickets {
+		t.Fatalf("wave_tickets is not a tool listed in the order of Tools: %v", Tools)
 	}
 }

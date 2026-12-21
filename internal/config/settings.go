@@ -275,6 +275,12 @@ var defs = []settingDef{
 		get: durOf(func(c Config) time.Duration { return c.Deploy.Timeout })},
 	{key: "deploy.rounds", kind: "int", min: "0", max: strconv.Itoa(MaxDeployRounds), meaning: "Fix sessions per failed deploy of one commit.",
 		get: intOf(func(c Config) int { return c.Deploy.Rounds })},
+	{key: "tests.timeout", kind: "duration", min: "1m", max: "24h", meaning: "How long one area's session of a test run may take.",
+		get: durOf(func(c Config) time.Duration { return c.Tests.Timeout })},
+	{key: "tests.tickets", kind: "bool", meaning: "Give the issues a test run files the ticket label, so ticket mode works on them.",
+		get: boolOf(func(c Config) bool { return c.Tests.Tickets })},
+	{key: "tests.max_findings", kind: "int", min: "0", max: strconv.Itoa(MaxTestFindings), meaning: "Findings a test run files as issues; the rest are listed on the page only.",
+		get: intOf(func(c Config) int { return c.Tests.MaxFindings })},
 }
 
 // DeployTargetList writes deploy.targets back as its sorted <path>=<workflow file>@<environment> entries.

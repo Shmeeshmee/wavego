@@ -9,6 +9,7 @@ wavego stop [<run-id>] [--now]                           what one or two Ctrl-C 
 wavego rollback [<run-id>] [--batch N] [--yes]           feature branch back to before that integration
 wavego land [--pr N]... [--all] [--reviewed] [--note T] [--dry-run] [--no-merge]  do what reviews asked, wait for CI, merge
 wavego deploy [--commit <sha>] [--detach]                deploy a commit to staging through the repository's workflow
+wavego test [--local|--staging] [--area <name>]... [--commit <sha>] [--detach] [--check]  test the app by .wavego/TESTS.md
 wavego status [<plan>|<run-id>] [--watch] [--json] [--all]  runs going and waiting, or one run
 wavego watch [<plan>|<run-id>] [--once] [--every 2s]    live view in the terminal; q leaves
 wavego report [<run-id>] [--summary] [--mark-read]       the run report, also mid-run
@@ -75,6 +76,12 @@ as for a run; see "Landing pull requests".
 through the workflow named in `deploy.targets`, follows the workflow run to its end and fixes a failed one in a
 session; `--detach` runs it in the background as for other commands. A land starts it by itself after a merge into
 the default branch of a listed repository. It never deploys production; see [Deploying](DEPLOY.md).
+
+`wavego test [--local|--staging] [--area <name>]... [--commit <sha>] [--detach] [--check]` runs the tests of the
+repository's `.wavego/TESTS.md`: one session per area, all at once through the queue, against the app at the
+file's `local:` (after `local-start`) or `staging:` URL (default staging when the file names one). Each session
+writes findings, filed as issues or Jira tickets; `--area` repeats, `--commit` defaults to the head of the default
+branch, `--check` only reports the file's problems. See [Tests](TESTS.md).
 
 `wavego check -- make test` is how sessions run checks: one line when the command passes, the last 40 lines and
 the log path when it fails. Inside a session the log goes to the package's folder and the check is recorded.
