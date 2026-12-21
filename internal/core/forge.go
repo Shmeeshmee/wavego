@@ -105,6 +105,13 @@ type Forge interface {
 	// MarkViewed marks the paths of a pull request viewed for the signed-in user; marked is how many were
 	// (v2.22 SPEC V1).
 	MarkViewed(number int, paths []string) (marked int, err error)
+	// RerunFailed re-runs the failed jobs of each workflow run (gh run rerun <id> --failed) (v2.25 SPEC L2).
+	RerunFailed(runIDs []string) error
+	// BaseChecks returns the checks of a commit, the latest run per check name (v2.25 SPEC L3).
+	BaseChecks(sha string) ([]Check, error)
+	// Behind reports whether a pull request is behind its base (mergeStateStatus BEHIND, or the base's head
+	// is not an ancestor of the head), with the base's head commit (v2.25 SPEC L1).
+	Behind(number int) (behind bool, baseHead string, err error)
 }
 
 // PRFile is one file a pull request changes.
