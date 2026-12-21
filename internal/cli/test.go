@@ -212,8 +212,7 @@ var checkTests = func(cmd *cobra.Command) error {
 }
 
 // newTestCmd is `wavego test [--local|--staging] [--area <name>]... [--check]` (v2.23 T1, T2): test the app
-// of the current repository by the areas of its .wavego/TESTS.md. It is hidden until docs/COMMANDS.md lists
-// it.
+// of the current repository by the areas of its .wavego/TESTS.md..
 func newTestCmd() *cobra.Command {
 	var o testrun.Options
 	var local, staging, check bool
@@ -223,8 +222,7 @@ func newTestCmd() *cobra.Command {
 		Long: "Run in a repository with a .wavego/TESTS.md. wavego starts one session per area, all at once\n" +
 			"through the machine's queue, against the app running locally (--local) or on staging (--staging);\n" +
 			"each writes its findings, which become issues. --check only reports the file's problems.",
-		Args:   usageArgs(0, 0),
-		Hidden: true,
+		Args: usageArgs(0, 0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if check {
 				return checkTests(cmd)
