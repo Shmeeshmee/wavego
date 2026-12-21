@@ -22,12 +22,12 @@ This is the whole workflow, start to finish, from a Claude chat (voice mode on t
 
 1. **Say what you want.** "Add Jira tickets next to GitHub issues." The chat reads the code, asks you the open
    questions out loud, and writes a plan: packages that touch different files, so as many as possible run at
-   the same time, each with the model it needs (Opus for the hard parts, Sonnet for docs).
+   the same time, each with the model it needs (Opus for hard parts, Sonnet for docs).
 2. **Say "go".** The chat stores the plan in wavego and starts it. Nothing is written into your repository and
    your checkout is never touched: the run works in a checkout of its own.
-3. **Walk away.** wavego runs the packages batch after batch, queued by memory. Each session starts clean with
-   only the brief for its package. Stalled sessions are stopped and retried, rate limits pause the queue and
-   resume it, and an integration session merges each batch.
+3. **Walk away.** It runs the packages batch after batch, queued by memory. Each session starts clean with
+   only the brief for its package. Stalled sessions are stopped and retried, rate limits pause the queue, and an
+   integration session merges each batch.
 4. **Answer when asked.** A session that meets a decision only you can take stops and asks. You get a
    notification and answer from the chat or the page, and that same session carries on.
 5. **"I reviewed it."** The run opens a pull request with a description of what was built, and requests a
@@ -47,13 +47,12 @@ opposite: many small, short sessions that each do one thing, measured so you can
   session drags the history of the others.
 - **Briefs instead of exploration.** wavego writes each session's brief: its own section of the plan, the shared
   rules, and the files its package names put inline (whole up to 12 KB, as an outline with line ranges past
-  that), followed by "These are in this brief. Do not read them again." A session starts working at once
-  instead of searching the repository.
+  that), followed by "These are in this brief. Do not read them again." A session starts working at once.
 - **The right model per package.** The plan picks a model and effort per package. Docs and simple test packages
   run on a smaller model, and the Overview's "Models by type" shows whether that paid off: how often each model
   finished a package first time, and what it cost.
 - **Quiet checks.** Tests run through `wavego check`: one line when they pass, the tail and a log path when they
-  fail. Full test output never lands in a session's context.
+  fail. Full output never reaches a session's context.
 - **No extra tools.** Sessions start without your MCP servers unless a plan asks for them, so no tool
   definitions are paid for on every turn.
 - **Measured, not guessed.** Every run records tokens per model, cache share, turns against budget and context
@@ -69,7 +68,7 @@ opposite: many small, short sessions that each do one thing, measured so you can
 - **Never loses work.** Ctrl-C drains: running sessions finish. A stopped run resumes where it stopped. A budget
   drains a run at a set amount instead of killing a session halfway.
 - **Tells you why.** A run that ends badly gets one read-only triage session that writes the cause and the next
-  step, so you read a diagnosis instead of logs.
+  step, so you read a diagnosis, not logs.
 - **Keeps the machine usable.** One machine-wide queue starts a session only when its memory fits, and gives each
   session a hard memory cap. Checks share a few slots at low priority with a memory cap of their own. Packages
   start only the containers they need. When memory runs low, the youngest session is stopped and requeued
@@ -196,6 +195,7 @@ why: [docs/DESIGN.md](docs/DESIGN.md).
 - [docs/PLAN_FORMAT.md](docs/PLAN_FORMAT.md): the plan's files and RUN.tsv.
 - [docs/LANDING.md](docs/LANDING.md): landing pull requests.
 - [docs/DEPLOY.md](docs/DEPLOY.md): deploying merged commits to staging.
+- [docs/TESTS.md](docs/TESTS.md): testing the app by `.wavego/TESTS.md`.
 - [docs/FLOWS.md](docs/FLOWS.md): flows of plans that land on their own.
 - [docs/tickets.md](docs/tickets.md): GitHub issues as tickets.
 - [docs/PAGE.md](docs/PAGE.md): the web page.

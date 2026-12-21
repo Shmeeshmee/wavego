@@ -65,3 +65,9 @@ is run locally: a deploy is the repository's own workflow, and wavego does not s
 `waiting`, stage `billing`, and one notification per blocked period says "GitHub billing is blocking the staging
 deploy of <repo>; nothing was deployed. Add funds or raise the limit, then run wavego deploy." with the billing
 link. Compare [Landing](LANDING.md#copilot-and-billing), where CI is replaced by local checks.
+
+## Tests after a deploy
+
+When a staging deploy succeeds and the repository has a `.wavego/TESTS.md`, wavego starts a test run of that commit
+against the file's `staging:` URL: the API areas, plus the browser areas when `browser-runs` is `every-deploy`. A
+failed deploy starts none. See [Tests](TESTS.md).
