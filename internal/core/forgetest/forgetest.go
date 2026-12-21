@@ -88,6 +88,8 @@ type Fake struct {
 	// BehindOf is the base head Behind reports a pull request behind, by number; a pull request not in it is
 	// up to date (v2.25).
 	BehindOf map[int]string
+	// BaseHead is the base head Behind reports for a pull request not in BehindOf; "" by default (v2.25).
+	BaseHead string
 	// OnRerun, when set, is called after RerunFailed records its run ids, outside the fake's lock, so a test
 	// can change the checks the re-run brings (v2.25).
 	OnRerun func(runIDs []string)
@@ -501,8 +503,10 @@ func (f *Fake) Behind(number int) (bool, string, error) {
 	if _, ok := f.PRs[number]; !ok {
 		return false, "", ErrNotFound
 	}
-	head, ok := f.BehindOf[number]
-	return ok, head, nil
+	if head, ok := f.BehindOf[number]; ok {
+		return true, head, nil
+	}
+	return false, f.BaseHead, nil
 }
 
 var _ core.Forge = (*Fake)(nil)

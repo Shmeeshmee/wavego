@@ -669,8 +669,10 @@ type LandFlakyData struct {
 // branch's head, so the land waits for the base instead of a fix session (v2.25 SPEC L3). Fold ignores it.
 type LandBaseRedData struct {
 	Number int      `json:"number"`
-	Checks []string `json:"checks"` // the names of the checks that fail on both
-	SHA    string   `json:"sha"`    // the base's head commit
+	Checks []string `json:"checks"`           // the names of the checks that fail on both
+	SHA    string   `json:"sha"`              // the base's head commit
+	Base   string   `json:"base,omitempty"`   // the base branch's name
+	Reason string   `json:"reason,omitempty"` // the waiting reason, which the report shows
 }
 
 // LandBaseGreenData is the data of land.base_green: the base's head passed the checks a land waited on

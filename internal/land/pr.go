@@ -311,6 +311,10 @@ func (x *pr) fix(conflict bool) (res result, ok bool) {
 	replies := landReplies(report)
 	if head == start {
 		if needsCommit(dec, conflict, replies) {
+			if why := notInPR(report); why != "" {
+				return result{verdict: core.VerdictLeft, stage: core.StageCI, commit: head, keep: true,
+					reason: "the fix session found the failure outside this pull request: " + why}, false
+			}
 			return result{verdict: core.VerdictFailed, stage: core.StageVerify, commit: head, keep: true,
 				reason: "the session made no commit; nothing was pushed"}, false
 		}

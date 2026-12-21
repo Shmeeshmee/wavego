@@ -168,13 +168,6 @@ func (x *pr) ciPassed() {
 		x.p.Number, strings.Join(p.checks, ", "))
 }
 
-// baseRedData is land.base_red's data with the base's name and the waiting reason, which the report shows.
-type baseRedData struct {
-	core.LandBaseRedData
-	Base   string `json:"base,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
 // waitBase waits for the base's head to pass the checks that fail on both, polling every land.base_poll for
 // what is left of land.base_wait (SPEC L3). When it turns green the branch is updated and its checks awaited
 // again; that update is not L1's.
@@ -185,7 +178,7 @@ func (x *pr) waitBase(v ciVerdict) (ciNext, *result) {
 	for _, c := range v.BaseFailing {
 		checks = append(checks, c.Name)
 	}
-	x.ev(core.EvLandBaseRed, baseRedData{LandBaseRedData: core.LandBaseRedData{Number: n, Checks: checks, SHA: sha},
+	x.ev(core.EvLandBaseRed, core.LandBaseRedData{Number: n, Checks: checks, SHA: sha,
 		Base: x.p.Base, Reason: v.Reason})
 	r.say("#%d: %s; no fix session: waiting for %s to turn green, at most %s", n, v.Reason, x.p.Base,
 		config.FormatDuration(cfg.BaseWait-x.ci.baseWaited))

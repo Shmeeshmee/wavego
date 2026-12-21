@@ -38,7 +38,7 @@ func (x *pr) session(dec landrule.Decision, logs map[string]string, start string
 	}
 	briefPath := filepath.Join(dir, "brief.md")
 	out, err := landBrief(brief.LandInput{PR: x.p, Decision: dec, Logs: logs, Worktree: x.wt,
-		ReportPath: reportPath, BriefPath: briefPath, Round: x.rounds, Note: r.o.Note})
+		ReportPath: reportPath, BriefPath: briefPath, Round: x.rounds, Note: r.o.Note, CINote: x.ciNote()})
 	if err == nil {
 		err = os.WriteFile(briefPath, []byte(out.Brief), 0o644)
 	}
@@ -550,6 +550,28 @@ func (m *sampler) peak() int64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.most
+}
+
+// notInPR returns the sentence of a fix session's "NOT IN PR: <why>" line (v2.25 SPEC L4), on one line, or ""
+// when the report has none or its sentence is empty. The key is read as brief.Status reads keys: in any case,
+// in bold or italic, behind a list, quote or heading mark. The first such line with a sentence wins.
+func notInPR(report string) string {
+	const key = "not in pr:"
+	for _, line := range strings.Split(strings.ReplaceAll(report, "\r\n", "\n"), "\n") {
+		t := strings.TrimLeft(strings.TrimSpace(line), "-*#> \t")
+		if !strings.HasPrefix(strings.ToLower(strings.ReplaceAll(t, "*", "")), key) {
+			continue
+		}
+		// Drop the key with the stars around it, then the stars that closed a bold key.
+		i := strings.IndexByte(t, ':')
+		why := strings.TrimSpace(strings.TrimLeft(t[i+1:], "*_"))
+		why = strings.TrimSpace(strings.TrimRight(why, "*_"))
+		why = strings.Join(strings.Fields(why), " ")
+		if why != "" {
+			return why
+		}
+	}
+	return ""
 }
 
 // sessionFailure says why a session that ended is failed or interrupted; empty verdict: it ended well.

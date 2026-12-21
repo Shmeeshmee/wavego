@@ -217,14 +217,6 @@ func (v *View) writeFlakyMarkdown(b *strings.Builder) {
 	}
 }
 
-// baseRed is what the report reads of land.base_red: the land adds the base's name and its waiting reason.
-type baseRed struct {
-	Checks []string `json:"checks"`
-	SHA    string   `json:"sha"`
-	Base   string   `json:"base"`
-	Reason string   `json:"reason"`
-}
-
 // baseRedReasons returns the waiting reason of each pull request a land is waiting on a red base for (v2.25
 // SPEC L3): "main is red: <check> fails on <sha>", from its last land.base_red, until its land.base_green or
 // its end.
@@ -233,7 +225,7 @@ func (v *View) baseRedReasons() map[core.PackageID]string {
 	for _, e := range v.Events {
 		switch e.Type {
 		case core.EvLandBaseRed:
-			var d baseRed
+			var d core.LandBaseRedData
 			if e.Decode(&d) != nil {
 				continue
 			}

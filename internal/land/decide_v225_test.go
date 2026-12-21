@@ -205,7 +205,7 @@ func TestV225RedBaseWaitsThenContinues(t *testing.T) {
 		t.Fatalf("sessions %d, updated %v, reruns %v", w.launch.starts(10), w.forge.Updated, w.forge.Reruns)
 	}
 	red := eventsOf[core.LandBaseRedData](w, id, core.EvLandBaseRed)
-	if len(red) != 1 || !reflect.DeepEqual(red[0], core.LandBaseRedData{Number: 10, Checks: []string{"test"}, SHA: "base111"}) {
+	if len(red) != 1 || !reflect.DeepEqual(red[0], core.LandBaseRedData{Number: 10, Checks: []string{"test"}, SHA: "base111", Base: "main", Reason: "main is red: test fails on base111"}) {
 		t.Fatalf("land.base_red: %+v", red)
 	}
 	green := eventsOf[core.LandBaseGreenData](w, id, core.EvLandBaseGreen)
@@ -215,7 +215,7 @@ func TestV225RedBaseWaitsThenContinues(t *testing.T) {
 	if len(eventsOf[core.LandStaleData](w, id, core.EvLandStale)) != 0 {
 		t.Fatal("the update after a green base is not L1's")
 	}
-	reason := eventsOf[baseRedData](w, id, core.EvLandBaseRed)[0].Reason
+	reason := eventsOf[core.LandBaseRedData](w, id, core.EvLandBaseRed)[0].Reason
 	if reason != "main is red: test fails on base111" {
 		t.Fatalf("reason %q", reason)
 	}
