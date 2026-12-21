@@ -107,9 +107,6 @@ func TestStubs(t *testing.T) {
 	if _, ok, _ := Load(t.TempDir()); ok {
 		t.Error("Load stub found a file")
 	}
-	if _, err := Start(context.Background(), Deps{}, Options{Where: WhereLocal}); !errors.Is(err, ErrNotBuilt) {
-		t.Errorf("Start: %v", err)
-	}
 	fs := FileFindings(context.Background(), Deps{}, "test-1", []Finding{{Title: "x"}})
 	if len(fs) != 1 || fs[0].Err == "" || fs[0].URL != "" {
 		t.Errorf("FileFindings: %+v", fs)

@@ -18,6 +18,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/forge"
 	"github.com/Shmeeshmee/wavego/internal/notify"
 	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/testrun"
 )
 
 // The deploy run (v2.18 D2): one deploy of a repository at a time; a commit asked for while one runs waits
@@ -33,6 +34,7 @@ func init() { Run = deployRun }
 var (
 	notifySend  = notify.Send
 	writeReport = report.Write
+	startTests  = testrun.Start
 )
 
 // failedLogTail is how much of each failed job's log a fix session is given (v2.18 D4).
@@ -322,6 +324,9 @@ func (x *deployer) one(ctx context.Context, sha string) (string, error) {
 	}
 	emit(core.EvDeployFinished, 1, pkg, core.DeployFinishedData{Verdict: res.Verdict, Stage: res.Stage, Reason: res.Reason})
 	emit(core.EvPkgFinalized, 1, pkg, core.PkgFinalizedData{Verdict: res.Verdict, Stage: res.Stage, Reason: res.Reason, Commit: sha})
+	if res.Verdict == VerdictDone && ctx.Err() == nil {
+		x.test(ctx, emit, pkg, id, res.Commit)
+	}
 
 	status, reason := core.RunFinished, endText(res)
 	var runErr error
@@ -339,6 +344,24 @@ func (x *deployer) one(ctx context.Context, sha string) (string, error) {
 	}
 	x.notify(ctx, run, emit, project, status, res, started)
 	return id, runErr
+}
+
+// test starts the test run of a successful staging deploy (v2.23 T2) in the background: the API areas of the
+// repository's TESTS.md, plus its browser areas when browser-runs is every-deploy. A repository with no
+// TESTS.md has none; a test run that cannot start is a warning, never the deploy's failure.
+func (x *deployer) test(ctx context.Context, emit func(string, int, core.PackageID, any), pkg core.PackageID, id, sha string) {
+	d := x.d
+	td := testrun.Deps{Cfg: d.Cfg, Repo: d.Repo, Store: d.Store, Queue: d.Queue, Launcher: d.Launcher,
+		Pub: d.Pub, Clock: d.Clock, Runner: d.Runner, Out: d.Out}
+	if f, ok := d.Forge.(core.IssueForge); ok {
+		td.Issues = f
+	}
+	_, err := startTests(ctx, td, testrun.Options{Where: testrun.WhereStaging, Commit: sha,
+		After: testrun.Link{Deploy: id}, Detach: true})
+	if err != nil && !errors.Is(err, testrun.ErrNoFile) {
+		x.say("warning: the test run after deploy %s did not start: %v", id, err)
+		emit(core.EvWarning, 1, pkg, core.WarningData{Text: fmt.Sprintf("the test run after the deploy did not start: %v", err)})
+	}
 }
 
 // fix reads the failed jobs' logs and runs the fix session of a failed workflow run (v2.18 D4), unless
