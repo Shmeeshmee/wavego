@@ -18,6 +18,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/notify"
+	"github.com/Shmeeshmee/wavego/internal/pr"
 	"github.com/Shmeeshmee/wavego/internal/report"
 )
 
@@ -824,6 +825,12 @@ func (s *supervisor) finish() error {
 		res, err := s.d.Pub.Open(core.PRRequest{Head: m.Target, Base: m.Default,
 			Title: fmt.Sprintf("Flow %s: %d plans", m.Name, len(m.Plans)),
 			Body:  "The plans of flow " + m.ID + ", in order:\n\n" + strings.Join(lines, "\n") + "\n"})
+		if w, ok := s.d.Pub.(pr.Warner); ok {
+			// A file mark that failed (v2.22 SPEC V1) is a warning in the supervisor's log, never a failure.
+			for _, text := range w.Warnings() {
+				fmt.Fprintf(s.d.Out, "flow %s: warning: %s\n", s.id, text)
+			}
+		}
 		if err != nil {
 			fmt.Fprintf(s.d.Out, "flow %s: the flow branch's pull request was not opened: %v\n", s.id, err)
 		} else {

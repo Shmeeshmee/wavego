@@ -146,13 +146,21 @@ func (f *fakeRuns) landEnd(id string, pr int, status, stage, reason string) {
 	r.mu.Unlock()
 }
 
-type fakePub struct{ reqs []core.PRRequest }
+type fakePub struct {
+	reqs  []core.PRRequest
+	warns []string // what Warnings gives after the next Open (pr.Warner, v2.22)
+}
 
 func (p *fakePub) Open(r core.PRRequest) (core.PRResult, error) {
 	p.reqs = append(p.reqs, r)
 	return core.PRResult{URL: "https://github.com/o/r/pull/99"}, nil
 }
 func (p *fakePub) Merged(string) (bool, error) { return false, nil }
+func (p *fakePub) Warnings() []string {
+	w := p.warns
+	p.warns = nil
+	return w
+}
 
 // dirSource is a stored plan in a folder.
 type dirSource struct{ name, path string }
