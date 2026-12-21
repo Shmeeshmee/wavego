@@ -2,10 +2,10 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -500,7 +500,10 @@ func (s *Server) flowsPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b flowBody
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFlowBody)).Decode(&b); err != nil {
+	if err := bodyDecoder(w, r, maxFlowBody).Decode(&b); err != nil {
+		if refuseTooLarge(w, err) {
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `Nothing was done: the request must be a JSON object such as {"action": "preview", "repo": ..., "plans": [...]}.`})
 		return
 	}
@@ -656,11 +659,26 @@ func (s *Server) flowControl(w http.ResponseWriter, r *http.Request, fl Flows, b
 		status, err = fl.ResumeFlow(r.Context(), id)
 	}
 	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": sentence(upFirst(err.Error()))})
+		if errors.Is(err, fs.ErrNotExist) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Nothing was done: there is no flow " + id + "."})
+			return
+		}
+		writeJSON(w, http.StatusConflict, map[string]string{"error": flowControlRefusal(b.Action, id, err)})
 		return
 	}
 	if strings.TrimSpace(status) == "" {
 		status = "flow " + id + ": " + map[string]string{"stop": "stopping", "resume": "resumed"}[b.Action]
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": sentence(upFirst(status))})
+}
+
+// flowControlRefusal words a refused stop or resume for a person: the flow's own sentence as it is, a file the
+// flow cannot read without its path.
+func flowControlRefusal(action, id string, err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		did := map[string]string{"stop": "stopped", "resume": "resumed"}[action]
+		return "Nothing was done: flow " + id + " cannot be " + did + " now, because its files cannot be read (" + pe.Err.Error() + ")."
+	}
+	return sentence(upFirst(err.Error()))
 }

@@ -11,7 +11,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -203,6 +202,9 @@ func deviceName(s string) string {
 	return s
 }
 
+// maxPairBody bounds the body of a pairing or a device removal.
+const maxPairBody = 4 << 10
+
 // pairPost answers POST /pair on the remote listener: a valid code, once, gives the device's cookie.
 func (s *Server) pairPost(w http.ResponseWriter, r *http.Request, from string) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -211,7 +213,11 @@ func (s *Server) pairPost(w http.ResponseWriter, r *http.Request, from string) {
 		return
 	}
 	var body struct{ Code, Name string }
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil || body.Code == "" {
+	err := bodyDecoder(w, r, maxPairBody).Decode(&body)
+	if refuseTooLarge(w, err) {
+		return
+	}
+	if err != nil || body.Code == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The request must be a JSON object with the pairing code, such as {\"code\": \"…\", \"name\": \"phone\"}."})
 		return
 	}
@@ -282,7 +288,11 @@ func (s *Server) devicesRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct{ Name string }
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil || body.Name == "" {
+	err := bodyDecoder(w, r, maxPairBody).Decode(&body)
+	if refuseTooLarge(w, err) {
+		return
+	}
+	if err != nil || body.Name == "" {
 		failJSON(w, badRequest{"The request must be a JSON object with the device's name, such as {\"name\": \"phone\"}."})
 		return
 	}

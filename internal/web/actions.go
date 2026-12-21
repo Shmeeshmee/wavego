@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/store"
@@ -82,6 +80,13 @@ func (s *Server) viewsAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, viewRows(vs))
 }
 
+// The limits of the bodies of the views and run action writes.
+const (
+	maxViewBody       = 16 << 10
+	maxViewRemoveBody = 4 << 10
+	maxActionBody     = 4 << 10
+)
+
 // refuseView answers 400 with the reason.
 func refuseView(w http.ResponseWriter, msg string) {
 	writeJSON(w, http.StatusBadRequest, map[string]string{"error": sentence(upFirst(msg))})
@@ -104,7 +109,10 @@ func (s *Server) viewAnswer(w http.ResponseWriter, err error) {
 // ({"name", "query", "range", "from", "to", "bucket"}), replacing one of the same name; the answer is the list.
 func (s *Server) viewsPost(w http.ResponseWriter, r *http.Request) {
 	var b ViewRow
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b); err != nil {
+	if err := bodyDecoder(w, r, maxViewBody).Decode(&b); err != nil {
+		if refuseTooLarge(w, err) {
+			return
+		}
 		refuseView(w, `The request must be a JSON object such as {"name": "my projects", "query": "project:example-app", "range": "7d"}.`)
 		return
 	}
@@ -118,12 +126,9 @@ func (s *Server) viewsPost(w http.ResponseWriter, r *http.Request) {
 		refuseView(w, "A view has a range or from and to dates, not both.")
 		return
 	}
-	rng := v.Range
-	if rng == "" && v.From == "" && v.To == "" {
-		rng = "7d"
-	}
-	if _, _, _, err := resolveRange(s.clk.Now(), time.Local, rng, v.From, v.To, v.Bucket); err != nil {
-		refuseView(w, "This range cannot be saved: "+err.Error())
+	// The Overview's own validation: a view the Overview would refuse with 400 cannot be saved.
+	if err := checkOverviewParamsAt(s.clk.Now(), v.Query, v.Range, v.From, v.To, v.Bucket); err != nil {
+		refuseView(w, err.Error())
 		return
 	}
 	s.viewAnswer(w, s.st.Query().SaveView(v))
@@ -135,7 +140,11 @@ func (s *Server) viewsRemove(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&b); err != nil || strings.TrimSpace(b.Name) == "" {
+	err := bodyDecoder(w, r, maxViewRemoveBody).Decode(&b)
+	if refuseTooLarge(w, err) {
+		return
+	}
+	if err != nil || strings.TrimSpace(b.Name) == "" {
 		refuseView(w, `The request must name the view to remove, such as {"name": "my projects"}.`)
 		return
 	}
@@ -196,7 +205,10 @@ type actionBody struct {
 func (s *Server) runAction(what string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var b actionBody
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&b); err != nil && !errors.Is(err, io.EOF) {
+		if err := bodyDecoder(w, r, maxActionBody).Decode(&b); err != nil && !errors.Is(err, io.EOF) {
+			if refuseTooLarge(w, err) {
+				return
+			}
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `The request must be a JSON object such as {"confirm": true}.`})
 			return
 		}
