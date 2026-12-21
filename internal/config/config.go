@@ -141,6 +141,14 @@ type Land struct {
 	KeepGoingBilling *bool
 	// CopilotWait is land.copilot_wait: how long a land waits for Copilot's review; 0 does not wait (v2.14 C1).
 	CopilotWait time.Duration
+	// RerunFailed is land.rerun_failed: how often a land re-runs a pull request's failed jobs per head commit
+	// before a fix session; 0 does not re-run (v2.25 SPEC L2).
+	RerunFailed int
+	// BaseWait is land.base_wait: how long a land waits for a red base branch to turn green; 0 does not wait
+	// (v2.25 SPEC L3).
+	BaseWait time.Duration
+	// BasePoll is land.base_poll: how often a land reads the base branch's checks while it waits (v2.25 SPEC L3).
+	BasePoll time.Duration
 }
 
 // KeepGoing reports whether a land keeps going when GitHub billing is down (v2.14 SPEC B1): CI that cannot
@@ -309,6 +317,17 @@ const DefaultCopilotWait = 15 * time.Minute
 // MaxCopilotWait is the longest land.copilot_wait.
 const MaxCopilotWait = 2 * time.Hour
 
+// The defaults and bounds of land.rerun_failed, land.base_wait and land.base_poll (v2.25 SPEC Settings).
+const (
+	DefaultRerunFailed = 1
+	MaxRerunFailed     = 3
+	DefaultBaseWait    = 2 * time.Hour
+	MaxBaseWait        = 24 * time.Hour
+	DefaultBasePoll    = 5 * time.Minute
+	MinBasePoll        = time.Minute
+	MaxBasePoll        = time.Hour
+)
+
 // CIBlockedModes are the values of land.ci_blocked: run the checks on this machine, or wait for a person.
 var CIBlockedModes = []string{"local", "wait"}
 
@@ -357,7 +376,8 @@ func Default() Config {
 		Limits:    Limits{Backoff: 15 * time.Minute, BackoffMax: time.Hour},
 		Notify:    Notify{Desktop: true, Questions: true},
 		Land: Land{Reviewers: []string{}, Merge: "squash", DeleteBranch: true, CITimeout: 30 * time.Minute, Rounds: 2, BotComments: true,
-			CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: DefaultCopilotWait},
+			CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: DefaultCopilotWait,
+			RerunFailed: DefaultRerunFailed, BaseWait: DefaultBaseWait, BasePoll: DefaultBasePoll},
 		Check:  Check{Max: 2, Nice: 10, Procs: 0, Memory: DefaultCheckMemory},
 		Triage: Triage{Mode: "on", Timeout: 10 * time.Minute, MaxTurns: 25},
 		Tickets: Tickets{Repos: []string{}, Trusted: []string{}, Sensitive: append([]string{}, DefaultSensitive...),
@@ -477,6 +497,10 @@ type file struct {
 		// KeepGoing is land.keep_going_billing (v2.14).
 		KeepGoing   *bool
 		CopilotWait *string
+		// RerunFailed, BaseWait and BasePoll are v2.25.
+		RerunFailed *int
+		BaseWait    *string
+		BasePoll    *string
 	}
 	Check struct {
 		Max    *int
@@ -588,6 +612,9 @@ func (f *file) fields() map[string]struct {
 		"land.local_timeout":       str(&f.Land.LocalTimeout),
 		"land.keep_going_billing":  flag(&f.Land.KeepGoing),
 		"land.copilot_wait":        str(&f.Land.CopilotWait),
+		"land.rerun_failed":        num(&f.Land.RerunFailed),
+		"land.base_wait":           str(&f.Land.BaseWait),
+		"land.base_poll":           str(&f.Land.BasePoll),
 		"check.max":                num(&f.Check.Max),
 		"check.nice":               num(&f.Check.Nice),
 		"check.procs":              num(&f.Check.Procs),
@@ -932,6 +959,22 @@ func Parse(c *Config, text string) error {
 			c.Land.CopilotWait = v
 		}
 	}
+	if f.Land.BaseWait != nil {
+		if v, err := ParseDuration(*f.Land.BaseWait); err != nil || v > MaxBaseWait {
+			errs = append(errs, fmt.Errorf("land.base_wait = %q: use a duration from 0 (no wait) to %s", *f.Land.BaseWait,
+				FormatDuration(MaxBaseWait)))
+		} else {
+			c.Land.BaseWait = v
+		}
+	}
+	if f.Land.BasePoll != nil {
+		if v, err := ParseDuration(*f.Land.BasePoll); err != nil || v < MinBasePoll || v > MaxBasePoll {
+			errs = append(errs, fmt.Errorf("land.base_poll = %q: use a duration from %s to %s", *f.Land.BasePoll,
+				FormatDuration(MinBasePoll), FormatDuration(MaxBasePoll)))
+		} else {
+			c.Land.BasePoll = v
+		}
+	}
 	between := func(key string, v *int, min, max int, dst *int) {
 		if v == nil {
 			return
@@ -943,6 +986,7 @@ func Parse(c *Config, text string) error {
 		*dst = *v
 	}
 	between("check.max", f.Check.Max, 1, 16, &c.Check.Max)
+	between("land.rerun_failed", f.Land.RerunFailed, 0, MaxRerunFailed, &c.Land.RerunFailed)
 	between("check.nice", f.Check.Nice, 0, 19, &c.Check.Nice)
 	between("check.procs", f.Check.Procs, 0, 64, &c.Check.Procs)
 	if s := f.Check.Memory; s != nil {

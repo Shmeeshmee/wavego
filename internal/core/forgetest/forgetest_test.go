@@ -161,3 +161,45 @@ func TestFakeFilesAndMarks(t *testing.T) {
 		t.Fatalf("calls %v", got)
 	}
 }
+
+// TestFakeV225: RerunFailed records and calls OnRerun outside the lock; BaseChecks by commit; Behind from
+// BehindOf.
+func TestFakeV225(t *testing.T) {
+	f := New("octo-user")
+	f.Add(core.PullRequest{Number: 7, Head: "wt/a", Base: "main"}, nil, nil, []core.Check{{Name: "test", State: core.CheckFail, RunID: "11"}})
+	f.OnRerun = func(ids []string) {
+		f.Lock()
+		f.ChecksOf[7] = []core.Check{{Name: "test", State: core.CheckPass, RunID: "11"}}
+		f.Unlock()
+	}
+	if err := f.RerunFailed([]string{"11", "12"}); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ := f.Checks(7); cs[0].State != core.CheckPass {
+		t.Fatalf("OnRerun did not run: %+v", cs)
+	}
+	if !reflect.DeepEqual(f.Reruns, [][]string{{"11", "12"}}) {
+		t.Fatalf("Reruns %v", f.Reruns)
+	}
+	f.BaseChecksOf = map[string][]core.Check{"abc": {{Name: "test", State: core.CheckFail}}}
+	if cs, err := f.BaseChecks("abc"); err != nil || len(cs) != 1 || cs[0].State != core.CheckFail {
+		t.Fatalf("BaseChecks: %+v %v", cs, err)
+	}
+	if cs, err := f.BaseChecks("def"); err != nil || len(cs) != 0 {
+		t.Fatalf("BaseChecks of an unknown commit: %+v %v", cs, err)
+	}
+	if behind, head, err := f.Behind(7); behind || head != "" || err != nil {
+		t.Fatalf("Behind: %v %q %v", behind, head, err)
+	}
+	f.BehindOf = map[int]string{7: "abc"}
+	if behind, head, err := f.Behind(7); !behind || head != "abc" || err != nil {
+		t.Fatalf("Behind: %v %q %v", behind, head, err)
+	}
+	if _, _, err := f.Behind(99); err == nil {
+		t.Fatal("Behind of an unknown pull request")
+	}
+	f.Errs["RerunFailed"] = errors.New("boom")
+	if err := f.RerunFailed([]string{"11"}); err == nil || len(f.Reruns) != 1 {
+		t.Fatalf("RerunFailed error: %v %v", err, f.Reruns)
+	}
+}
