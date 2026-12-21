@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/pr"
+	"github.com/Shmeeshmee/wavego/internal/prsize"
 	"github.com/Shmeeshmee/wavego/internal/session"
 )
 
@@ -235,7 +237,204 @@ func (r *runner) openPlanPR() {
 	if !r.pushing() {
 		return
 	}
+	if max := r.d.Cfg.PR.MaxLines; max > 0 && r.openParts(max) {
+		return
+	}
 	r.openPR(0, core.PRPlan, r.feature, r.plan.Base, r.title())
+}
+
+func partBranch(prefix string, k int) string { return fmt.Sprintf("pr/%s/part-%d", prefix, k) }
+
+// openParts splits a plan-mode run whose real-code lines over the base are above max into stacked pull
+// requests (v2.22 SPEC S1): it counts each batch, groups them with prsize.Split, pushes pr/<prefix>/part-<k>
+// at each group's last commit, opens the parts in order, then edits the earlier bodies with the later links.
+// It returns false when the run stays one pull request: under the limit, a single part, or a count or push
+// that failed (with a warning).
+func (r *runner) openParts(max int) bool {
+	head, err := r.d.Repo.Head(r.feature)
+	if err != nil {
+		r.warn(0, "", fmt.Sprintf("reading the head of %s failed, so the pull request is not split: %v", r.feature, err))
+		return false
+	}
+	total, err := r.realLines(r.plan.Base, head)
+	if err != nil {
+		r.warn(0, "", fmt.Sprintf("counting the lines of real code failed, so the pull request is not split: %v", err))
+		return false
+	}
+	if total <= max {
+		return false
+	}
+	st := r.state()
+	var batches []prsize.Batch
+	prev := r.plan.Base
+	for i, bt := range st.Batches {
+		commit := bt.Head
+		if i == len(st.Batches)-1 {
+			// The last part ends at the branch's head, so the commit that removes the plan folder goes with it.
+			commit = head
+		}
+		if commit == "" {
+			r.warn(0, "", fmt.Sprintf("batch %d has no integration commit, so the pull request is not split", bt.N))
+			return false
+		}
+		lines, err := r.realLines(prev, commit)
+		if err != nil {
+			r.warn(0, "", fmt.Sprintf("counting the lines of batch %d failed, so the pull request is not split: %v", bt.N, err))
+			return false
+		}
+		var pkgs []string
+		for _, p := range bt.Packages {
+			pkgs = append(pkgs, string(p.ID))
+		}
+		batches = append(batches, prsize.Batch{N: bt.N, Commit: commit, Lines: lines, Packages: pkgs})
+		prev = commit
+	}
+	parts := prsize.Split(batches, max)
+	if len(parts) < 2 {
+		return false
+	}
+	n := len(parts)
+	branches := make([]string, n)
+	for k, part := range parts {
+		branches[k] = partBranch(r.plan.Prefix, k+1)
+		commit := part.Batches[len(part.Batches)-1].Commit
+		if err := r.d.Repo.SetBranch(branches[k], commit); err != nil {
+			r.warn(0, "", fmt.Sprintf("%v; the run opens one pull request", err))
+			return false
+		}
+		if err := r.d.Repo.Push(branches[k]); err != nil {
+			r.warn(0, "", fmt.Sprintf("push of %s failed: %v; the run opens one pull request", branches[k], err))
+			return false
+		}
+	}
+	body := r.prBody()
+	urls := make([]string, n)
+	req := func(k int) core.PRRequest {
+		base := r.plan.Base
+		if k > 0 {
+			base = branches[k-1]
+		}
+		q := core.PRRequest{Head: branches[k], Base: base, Title: fmt.Sprintf("%s (part %d of %d)", r.title(), k+1, n),
+			Body: partBody(k, parts, urls, base, max) + "\n" + body}
+		if k == n-1 { // opened once, never edited
+			// Only the last part closes the plan's issue (or names its Jira issue).
+			q = r.forTicket(0, q)
+		}
+		return q
+	}
+	opened := 0
+	for k := range parts {
+		q := req(k)
+		res, err := r.d.Publisher.Open(q)
+		if err != nil {
+			r.warn(0, "", fmt.Sprintf("opening the pull request %s -> %s failed: %v; the later parts are not opened", q.Head, q.Base, err))
+			break
+		}
+		urls[k] = res.URL
+		opened++
+		r.emitData(core.EvPROpened, 0, "", core.PROpenedData{Mode: core.PRPlan, URL: res.URL, Base: q.Base, Head: q.Head,
+			Updated: res.Updated, Copilot: res.Copilot})
+		r.say("pull request %s (%s -> %s, part %d of %d)", res.URL, q.Head, q.Base, k+1, n)
+		if res.Copilot == "failed" {
+			r.warn(0, "", fmt.Sprintf("the Copilot review request on %s failed; request it by hand", res.URL))
+		}
+	}
+	// Each earlier part learns the link of the part after it.
+	for k := 0; k < opened-1; k++ {
+		if _, err := r.d.Publisher.Open(req(k)); err != nil {
+			r.warn(0, "", fmt.Sprintf("adding the next part's link to %s failed: %v", urls[k], err))
+		}
+	}
+	return true
+}
+
+// forTicket returns req as the pull request of the plan's ticket: closing its GitHub issue, or naming its
+// Jira issue.
+func (r *runner) forTicket(n int, req core.PRRequest) core.PRRequest {
+	issue, summary, err := plan.Issue(r.src)
+	if err != nil {
+		r.warn(n, "", fmt.Sprintf("reading the plan's issue failed, so the pull request closes none: %v", err))
+		issue, summary = 0, ""
+	}
+	req = pr.ForIssue(req, issue, summary)
+	if issue == 0 && err == nil {
+		// A Jira ticket's plan (v2.15 SPEC J4); a plan never has both lines.
+		if key, url, summary, err := plan.Jira(r.src); err != nil {
+			r.warn(n, "", fmt.Sprintf("reading the plan's Jira issue failed, so the pull request names none: %v", err))
+		} else {
+			req = pr.ForJira(req, key, url, summary)
+		}
+	}
+	return req
+}
+
+// partBody is the head of part k's body: its place in the stack with the links that exist, its batches and
+// packages, and its lines of real code.
+func partBody(k int, parts []prsize.Part, urls []string, base string, max int) string {
+	n := len(parts)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Part %d of %d of a stack of pull requests; merge them in order.\n\n", k+1, n)
+	if k == 0 {
+		fmt.Fprintf(&b, "- Before: none; this part goes into `%s`\n", base)
+	} else {
+		fmt.Fprintf(&b, "- Before: part %d, %s\n", k, orText(urls[k-1], "`"+base+"`"))
+	}
+	if k == n-1 {
+		b.WriteString("- After: none; this is the last part\n")
+	} else {
+		fmt.Fprintf(&b, "- After: part %d, %s\n", k+2, orText(urls[k+1], "not opened yet"))
+	}
+	var ns, pkgs []string
+	for _, bt := range parts[k].Batches {
+		ns = append(ns, strconv.Itoa(bt.N))
+		pkgs = append(pkgs, bt.Packages...)
+	}
+	word := "Batch"
+	if len(ns) > 1 {
+		word = "Batches"
+	}
+	fmt.Fprintf(&b, "\n%s %s: packages %s.\n\n", word, strings.Join(ns, ", "), strings.Join(pkgs, ", "))
+	if parts[k].Over {
+		fmt.Fprintf(&b, "Real code: %s lines: one batch over the limit of %s stays whole\n", thousands(parts[k].Lines), thousands(max))
+	} else {
+		fmt.Fprintf(&b, "Real code: %s of %s lines\n", thousands(parts[k].Lines), thousands(max))
+	}
+	return b.String()
+}
+
+func orText(s, alt string) string {
+	if s == "" {
+		return alt
+	}
+	return s
+}
+
+// thousands writes n with a comma every three digits: 1,240.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	if neg {
+		s = "-" + s
+	}
+	return s
+}
+
+// realLines counts the lines of real code (not matching pr.auto_viewed) changed from the merge base of from
+// and to, to to.
+func (r *runner) realLines(from, to string) (int, error) {
+	out, stderr, code, err := r.d.Runner.Run(context.Background(), r.root, "git", "diff", "--numstat", from+"..."+to)
+	if err != nil {
+		return 0, err
+	}
+	if code != 0 {
+		return 0, fmt.Errorf("git diff --numstat %s...%s: exit %d: %s", from, to, code, strings.TrimSpace(stderr))
+	}
+	real, _ := prsize.RealLines(out, r.d.Cfg.PR.AutoViewed)
+	return real, nil
 }
 
 func (r *runner) title() string {
@@ -248,20 +447,7 @@ func (r *runner) title() string {
 func batchBranch(prefix string, n int) string { return fmt.Sprintf("pr/%s/batch-%d", prefix, n) }
 
 func (r *runner) openPR(n int, mode core.PRMode, head, base, title string) {
-	issue, summary, err := plan.Issue(r.src)
-	if err != nil {
-		r.warn(n, "", fmt.Sprintf("reading the plan's issue failed, so the pull request closes none: %v", err))
-		issue, summary = 0, ""
-	}
-	req := pr.ForIssue(core.PRRequest{Head: head, Base: base, Title: title, Body: r.prBody()}, issue, summary)
-	if issue == 0 && err == nil {
-		// A Jira ticket's plan (v2.15 SPEC J4); a plan never has both lines.
-		if key, url, summary, err := plan.Jira(r.src); err != nil {
-			r.warn(n, "", fmt.Sprintf("reading the plan's Jira issue failed, so the pull request names none: %v", err))
-		} else {
-			req = pr.ForJira(req, key, url, summary)
-		}
-	}
+	req := r.forTicket(n, core.PRRequest{Head: head, Base: base, Title: title, Body: r.prBody()})
 	res, err := r.d.Publisher.Open(req)
 	if err != nil {
 		r.warn(n, "", fmt.Sprintf("opening the pull request %s -> %s failed: %v", head, base, err))

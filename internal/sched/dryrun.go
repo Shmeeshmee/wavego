@@ -118,6 +118,9 @@ func (r *runner) dryRun() error {
 	}
 	if r.pr == core.PRPlan && !r.o.NoPush && r.d.Repo.HasRemote() {
 		fmt.Fprintf(w, "\npull request %s -> %s\n", r.feature, r.plan.Base)
+		if r.d.Cfg.PR.MaxLines > 0 {
+			fmt.Fprintf(w, "pull requests: split by pr.max_lines at the end (%d lines of real code each)\n", r.d.Cfg.PR.MaxLines)
+		}
 	}
 	if len(off) == 0 {
 		fmt.Fprintf(w, "\nevery package runs on the plan's default model (%s)\n", orDefault(defModel))
