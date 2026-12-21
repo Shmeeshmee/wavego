@@ -98,6 +98,21 @@ type CreateOut struct {
 	Lanes    Lanes
 	Target   string
 	Problems []string // refusals; nothing is written when any
+	// Estimates is the estimate of each plan and of the flow (v2.21 SPEC E2), in a dry run whose deps' run store
+	// estimates; nil otherwise.
+	Estimates *Estimates
+}
+
+// Estimates are the estimates of a flow's dry run: each plan's, in the order given, and the flow's.
+type Estimates struct {
+	Plans []PlanEstimate
+	Total core.Estimate
+}
+
+// PlanEstimate is the estimate of one plan of a flow.
+type PlanEstimate struct {
+	Plan     string
+	Estimate core.Estimate
 }
 
 // Deps are what the flow functions use; tests fake each.
