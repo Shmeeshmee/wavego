@@ -154,6 +154,17 @@ type FlowPlanRow struct {
 	QuestionURL string `json:"question_url,omitempty"`
 	// Note is the owner's note of the land queued last (v2.16 SPEC N2), shown next to the land.
 	Note string `json:"note,omitempty"`
+	// Parts are the pull requests of a run that opened several, in stack order (v2.22 SPEC S2); PR is then
+	// the first. Empty for a run with one pull request.
+	Parts []FlowPart `json:"parts,omitempty"`
+}
+
+// FlowPart is one pull request of a plan's stack: its place in it, its number and its link.
+type FlowPart struct {
+	Part int    `json:"part"`
+	Of   int    `json:"of"`
+	PR   int    `json:"pr"`
+	URL  string `json:"url,omitempty"`
 }
 
 // flowsOf is the page's Flows, or nil.
@@ -200,6 +211,13 @@ func (s *Server) flowRow(st flow.State) FlowRow {
 	for _, p := range st.Plans {
 		pr := FlowPlanRow{Name: p.Name, State: p.State, Badge: flowBadge(p.State), Run: p.Run, Land: p.Land, PR: p.PR,
 			PRURL: webLink(p.PRURL), Reason: p.Reason, Todo: p.Todo, Question: p.Question, Note: p.Note}
+		for i, n := range p.PRs {
+			part := FlowPart{Part: i + 1, Of: len(p.PRs), PR: n}
+			if i < len(p.PRURLs) {
+				part.URL = webLink(p.PRURLs[i])
+			}
+			pr.Parts = append(pr.Parts, part)
+		}
 		if p.Run != "" {
 			pr.RunURL = "/runs/" + url.PathEscape(p.Run)
 		}

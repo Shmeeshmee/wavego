@@ -49,19 +49,23 @@ type (
 		PID int `json:"pid"`
 	}
 	planData struct {
-		Run      string `json:"run,omitempty"`
-		Land     string `json:"land,omitempty"`
-		Status   string `json:"status,omitempty"` // plan.run_ended: the run's status
-		Result   string `json:"result,omitempty"` // plan.stuck after a land: the land's result for the pull request
-		Reason   string `json:"reason,omitempty"`
-		Todo     string `json:"todo,omitempty"`
-		PR       int    `json:"pr,omitempty"`
-		PRURL    string `json:"pr_url,omitempty"`
-		Question string `json:"question,omitempty"` // plan.stuck: the flow question's id, when it has one
-		Kind     string `json:"kind,omitempty"`     // plan.stuck: run | land | start
-		Resumed  bool   `json:"resumed,omitempty"`  // plan.started: the stopped run was resumed
-		Started  bool   `json:"started,omitempty"`  // plan.landing: the land was started (its id may come later)
-		Note     string `json:"note,omitempty"`     // plan.landing: the owner's note for the land (SPEC N2)
+		Run    string `json:"run,omitempty"`
+		Land   string `json:"land,omitempty"`
+		Status string `json:"status,omitempty"` // plan.run_ended: the run's status
+		Result string `json:"result,omitempty"` // plan.stuck after a land: the land's result for the pull request
+		Reason string `json:"reason,omitempty"`
+		Todo   string `json:"todo,omitempty"`
+		PR     int    `json:"pr,omitempty"`
+		PRURL  string `json:"pr_url,omitempty"`
+		// PRs and PRURLs are the run's pull requests in stack order when it opened more than one (v2.22 SPEC
+		// S2); PR and PRURL are then the first of them. Left out for a run with one pull request.
+		PRs      []int    `json:"prs,omitempty"`
+		PRURLs   []string `json:"pr_urls,omitempty"`
+		Question string   `json:"question,omitempty"` // plan.stuck: the flow question's id, when it has one
+		Kind     string   `json:"kind,omitempty"`     // plan.stuck: run | land | start
+		Resumed  bool     `json:"resumed,omitempty"`  // plan.started: the stopped run was resumed
+		Started  bool     `json:"started,omitempty"`  // plan.landing: the land was started (its id may come later)
+		Note     string   `json:"note,omitempty"`     // plan.landing: the owner's note for the land (SPEC N2)
 	}
 	answerData struct {
 		Text    string `json:"text,omitempty"`
@@ -91,6 +95,8 @@ type planRow struct {
 	name, state, run, land, reason, todo, prURL, question, kind string
 	note                                                        string // the note of the land queued last
 	pr                                                          int
+	prs                                                         []int    // the parts in stack order, when several (SPEC S2)
+	prURLs                                                      []string // their addresses, same order
 	landStarted                                                 bool
 	startedAt, landAt                                           time.Time
 	queued                                                      int // the event index that queued its land
@@ -239,10 +245,10 @@ func replay(m Meta, events []Event) *flowView {
 				p.land = d.Land
 			}
 			if d.PR != 0 {
-				p.pr = d.PR
+				p.pr, p.prs = d.PR, d.PRs
 			}
 			if d.PRURL != "" {
-				p.prURL = d.PRURL
+				p.prURL, p.prURLs = d.PRURL, d.PRURLs
 			}
 			p.state, p.reason, p.todo, p.question, p.kind, p.answer = PlanLanding, "", "", "", "", nil
 		case "plan.merged":
@@ -255,10 +261,10 @@ func replay(m Meta, events []Event) *flowView {
 				p.land = d.Land
 			}
 			if d.PR != 0 {
-				p.pr = d.PR
+				p.pr, p.prs = d.PR, d.PRs
 			}
 			if d.PRURL != "" {
-				p.prURL = d.PRURL
+				p.prURL, p.prURLs = d.PRURL, d.PRURLs
 			}
 		case "plan.skipped":
 			p.state, p.reason, p.question, p.kind, p.answer = PlanSkipped, d.Reason, "", "", nil
@@ -596,7 +602,16 @@ func (s *supervisor) checkRun(p *planRow) error {
 // runEnded moves p on from its run's end.
 func (s *supervisor) runEnded(p *planRow, st core.RunState) error {
 	url := st.Outcome.PRURL
-	if err := s.emit("plan.run_ended", p.name, planData{Run: p.run, Status: st.Status, Reason: st.Reason, PRURL: url}); err != nil {
+	var urls []string
+	if url != "" {
+		urls = s.runPRs(p.run, url)
+		url = urls[0]
+	}
+	ended := planData{Run: p.run, Status: st.Status, Reason: st.Reason, PRURL: url}
+	if len(urls) > 1 {
+		ended.PRURLs = urls
+	}
+	if err := s.emit("plan.run_ended", p.name, ended); err != nil {
 		return err
 	}
 	switch {
@@ -604,12 +619,18 @@ func (s *supervisor) runEnded(p *planRow, st core.RunState) error {
 		fmt.Fprintf(s.d.Out, "flow %s: %s finished with nothing to merge\n", s.id, p.name)
 		return s.emit("plan.merged", p.name, planData{Run: p.run, Reason: "nothing to merge"})
 	case st.Status == core.RunFinished:
-		n := prNumber(url)
-		if n == 0 {
-			return s.stuck(p, planData{Kind: stuckLand, PRURL: url,
-				Reason: "the pull request number is not in its address " + url})
+		nums := make([]int, len(urls))
+		for i, u := range urls {
+			if nums[i] = prNumber(u); nums[i] == 0 {
+				return s.stuck(p, planData{Kind: stuckLand, PRURL: u,
+					Reason: "the pull request number is not in its address " + u})
+			}
 		}
-		return s.emit("plan.landing", p.name, planData{PR: n, PRURL: url})
+		landing := planData{PR: nums[0], PRURL: url}
+		if len(nums) > 1 {
+			landing.PRs, landing.PRURLs = nums, urls
+		}
+		return s.emit("plan.landing", p.name, landing)
 	default:
 		why := st.Reason
 		if why == "" {
@@ -617,6 +638,58 @@ func (s *supervisor) runEnded(p *planRow, st core.RunState) error {
 		}
 		return s.stuck(p, planData{Kind: stuckRun, Run: p.run, Reason: "the run stopped: " + why})
 	}
+}
+
+// runPRs are the addresses of the pull requests a run opened, in the order it opened them: every pr.opened of
+// the run once, so the parts of a split run come in stack order (SPEC S2). last, the run state's pull request,
+// stands for them when the run's events cannot be read or name none.
+func (s *supervisor) runPRs(id, last string) []string {
+	var urls []string
+	if s.d.Runs != nil && id != "" {
+		if r, err := s.d.Runs.OpenRun(id); err == nil {
+			if events, err := r.Events(); err == nil {
+				seen := map[string]bool{}
+				for _, e := range events {
+					var d core.PROpenedData
+					if e.Type != core.EvPROpened || e.Decode(&d) != nil || d.URL == "" || seen[d.URL] {
+						continue
+					}
+					seen[d.URL] = true
+					urls = append(urls, d.URL)
+				}
+			}
+		}
+	}
+	if len(urls) == 0 {
+		urls = []string{last}
+	}
+	return urls
+}
+
+// parts are p's pull requests in stack order: its parts when its run opened several, else its one.
+func (p *planRow) parts() []int {
+	if len(p.prs) > 0 {
+		return p.prs
+	}
+	return []int{p.pr}
+}
+
+// withPRs is d with p's pull requests, as every event about p's land carries them.
+func (p *planRow) withPRs(d planData) planData {
+	d.PR, d.PRURL, d.PRs, d.PRURLs = p.pr, p.prURL, p.prs, p.prURLs
+	return d
+}
+
+// prWords names p's pull requests: "pull request #7", or "pull requests #12 #13 #14".
+func prWords(parts []int) string {
+	if len(parts) == 1 {
+		return "pull request #" + strconv.Itoa(parts[0])
+	}
+	w := "pull requests"
+	for _, n := range parts {
+		w += " #" + strconv.Itoa(n)
+	}
+	return w
 }
 
 // runState reads a run's state from wavego's run store.
@@ -645,7 +718,7 @@ func (s *supervisor) checkStuck(p *planRow) error {
 				by = " by " + a.By
 			}
 			fmt.Fprintf(s.d.Out, "flow %s: %s skipped\n", s.id, p.name)
-			return s.emit("plan.skipped", p.name, planData{Reason: "skipped" + by, PR: p.pr, PRURL: p.prURL})
+			return s.emit("plan.skipped", p.name, p.withPRs(planData{Reason: "skipped" + by}))
 		}
 		if s.f.status != FlowRunning {
 			return nil // taken up when the flow runs again
@@ -655,7 +728,7 @@ func (s *supervisor) checkStuck(p *planRow) error {
 			if p.pr == 0 {
 				return nil
 			}
-			return s.emit("plan.landing", p.name, planData{PR: p.pr, PRURL: p.prURL, Note: NoteOf(a.Text+a.Answer, a.Verdict)})
+			return s.emit("plan.landing", p.name, p.withPRs(planData{Note: NoteOf(a.Text+a.Answer, a.Verdict)}))
 		case stuckStart:
 			return s.start(p)
 		}
@@ -698,22 +771,26 @@ func (s *supervisor) nextLand() error {
 	}
 	sort.SliceStable(queue, func(i, j int) bool { return queue[i].queued < queue[j].queued })
 	p := queue[0]
-	args := []string{"land", "--pr", strconv.Itoa(p.pr), "--reviewed", "--detach"}
+	args := []string{"land"}
+	for _, n := range p.parts() {
+		args = append(args, "--pr", strconv.Itoa(n)) // one land of the whole stack, in order (SPEC S2)
+	}
+	args = append(args, "--reviewed", "--detach")
 	if p.note != "" {
 		args = append(args, "--note", p.note) // the owner's answer (SPEC N2)
 	}
 	out, err := s.d.Exec(s.ctx, s.root(), args...)
 	if err != nil {
 		reason := "the land did not start: " + firstLine(err.Error())
-		return s.stuck(p, planData{Kind: stuckLand, PR: p.pr, PRURL: p.prURL, Reason: reason,
-			Todo: report.WaitingText("", reason)})
+		return s.stuck(p, p.withPRs(planData{Kind: stuckLand, Reason: reason,
+			Todo: report.WaitingText("", reason)}))
 	}
 	id := landIDRe.FindString(out)
 	if id == "" {
 		id = s.activeLand()
 	}
-	fmt.Fprintf(s.d.Out, "flow %s: landing %s (pull request #%d, land %s)\n", s.id, p.name, p.pr, orUnknown(id))
-	return s.emit("plan.landing", p.name, planData{PR: p.pr, PRURL: p.prURL, Land: id, Started: true, Note: p.note})
+	fmt.Fprintf(s.d.Out, "flow %s: landing %s (%s, land %s)\n", s.id, p.name, prWords(p.parts()), orUnknown(id))
+	return s.emit("plan.landing", p.name, p.withPRs(planData{Land: id, Started: true, Note: p.note}))
 }
 
 // activeLand is the id of the repository's active land, "" when none.
@@ -728,12 +805,12 @@ func (s *supervisor) activeLand() string {
 func (s *supervisor) checkLand(p *planRow) error {
 	if p.land == "" {
 		if id := s.activeLand(); id != "" {
-			return s.emit("plan.landing", p.name, planData{PR: p.pr, PRURL: p.prURL, Land: id, Started: true})
+			return s.emit("plan.landing", p.name, p.withPRs(planData{Land: id, Started: true}))
 		}
 		if !p.landAt.IsZero() && s.d.Clock.Since(p.landAt) > idLimit {
 			reason := "the land did not start: no land run was found"
-			return s.stuck(p, planData{Kind: stuckLand, PR: p.pr, PRURL: p.prURL, Reason: reason,
-				Todo: report.WaitingText("", reason)})
+			return s.stuck(p, p.withPRs(planData{Kind: stuckLand, Reason: reason,
+				Todo: report.WaitingText("", reason)}))
 		}
 		return nil
 	}
@@ -741,17 +818,22 @@ func (s *supervisor) checkLand(p *planRow) error {
 	if !ok || !runEnded(st.Status) {
 		return nil
 	}
+	// The plan merged when every part merged; the first part that did not is what the plan is stuck on
+	// (SPEC S2).
+	parts := p.parts()
 	var pkg *core.PkgState
-	for i := range st.Batches {
-		for j := range st.Batches[i].Packages {
-			if q := &st.Batches[i].Packages[j]; q.ID == core.LandPkg(p.pr) {
-				pkg = q
-			}
+	open, at := 0, 0
+	for k, n := range parts {
+		pkg = landPkgOf(st, n)
+		if pkg != nil && (pkg.Status == core.PkgMerged || (pkg.Land != nil && pkg.Land.Merged)) {
+			continue
 		}
+		open, at = n, k
+		break
 	}
-	if pkg != nil && (pkg.Status == core.PkgMerged || (pkg.Land != nil && pkg.Land.Merged)) {
+	if open == 0 && len(parts) > 0 && parts[0] != 0 {
 		fmt.Fprintf(s.d.Out, "flow %s: %s merged\n", s.id, p.name)
-		return s.emit("plan.merged", p.name, planData{Land: p.land, PR: p.pr, PRURL: p.prURL})
+		return s.emit("plan.merged", p.name, p.withPRs(planData{Land: p.land}))
 	}
 	reason, stage, result := "", "", st.Status
 	if pkg != nil {
@@ -766,11 +848,27 @@ func (s *supervisor) checkLand(p *planRow) error {
 			reason += ": " + st.Reason
 		}
 		if pkg == nil {
-			reason += " without pull request #" + strconv.Itoa(p.pr)
+			reason += " without pull request #" + strconv.Itoa(open)
 		}
 	}
-	return s.stuck(p, planData{Kind: stuckLand, Land: p.land, PR: p.pr, PRURL: p.prURL, Result: result,
-		Reason: reason, Todo: report.WaitingText(stage, reason)})
+	if len(parts) > 1 && pkg != nil {
+		reason = fmt.Sprintf("part %d of %d, pull request #%d: %s", at+1, len(parts), open, reason)
+	}
+	return s.stuck(p, p.withPRs(planData{Kind: stuckLand, Land: p.land, Result: result,
+		Reason: reason, Todo: report.WaitingText(stage, reason)}))
+}
+
+// landPkgOf is the package of a land run for pull request n, nil when the land has none.
+func landPkgOf(st core.RunState, n int) *core.PkgState {
+	var pkg *core.PkgState
+	for i := range st.Batches {
+		for j := range st.Batches[i].Packages {
+			if q := &st.Batches[i].Packages[j]; q.ID == core.LandPkg(n) {
+				pkg = q
+			}
+		}
+	}
+	return pkg
 }
 
 // stuck records p stuck and notifies once (SPEC F3 steps 3, 7).
