@@ -354,7 +354,12 @@ func (r *runner) openParts(max int) bool {
 // forTicket returns req as the pull request of the plan's ticket: closing its GitHub issue, or naming its
 // Jira issue.
 func (r *runner) forTicket(n int, req core.PRRequest) core.PRRequest {
-	issue, summary, err := plan.Issue(r.src)
+	// At the end of a run the plan folder is already removed from the branch; its archive holds the same files.
+	src := r.src
+	if r.planArchive != "" {
+		src = plan.Dir(r.planArchive)
+	}
+	issue, summary, err := plan.Issue(src)
 	if err != nil {
 		r.warn(n, "", fmt.Sprintf("reading the plan's issue failed, so the pull request closes none: %v", err))
 		issue, summary = 0, ""
@@ -362,7 +367,7 @@ func (r *runner) forTicket(n int, req core.PRRequest) core.PRRequest {
 	req = pr.ForIssue(req, issue, summary)
 	if issue == 0 && err == nil {
 		// A Jira ticket's plan (v2.15 SPEC J4); a plan never has both lines.
-		if key, url, summary, err := plan.Jira(r.src); err != nil {
+		if key, url, summary, err := plan.Jira(src); err != nil {
 			r.warn(n, "", fmt.Sprintf("reading the plan's Jira issue failed, so the pull request names none: %v", err))
 		} else {
 			req = pr.ForJira(req, key, url, summary)

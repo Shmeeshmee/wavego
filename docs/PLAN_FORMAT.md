@@ -102,7 +102,7 @@ Lines `# key: value`. Unknown keys are ignored; a `#` line that is not a known k
 | `check-mem` | the memory cap of every `wavego check` in the plan's package and integration sessions, such as `8G` or `off`; given to them as `WAVEGO_CHECK_MEM`, over the config's `check.memory` (default `4G`) |
 | `turns` | the turn budget of every package without a `turns` value, a whole number such as `40`; default: an estimate from history, else 40 |
 | `budget` | the dollars a run of the plan may spend before it drains, such as `25` or `$25`; `--budget` overrides it, and it overrides `run.budget` |
-| `pr` | `none`, `plan` (one pull request at the end) or `batch` (one stacked pull request per batch) |
+| `pr` | `none`, `plan` (one pull request at the end; stacked parts when its real code is over `pr.max_lines`, see [LANDING.md](LANDING.md#viewed-marks-and-the-size-limit)) or `batch` (one stacked pull request per batch) |
 | `mcp` | `none` (sessions start without your MCP servers) or `inherit`; over the config's `run.mcp` |
 | `purge` | `plan` (archive the plan folder and remove it from the feature branch when the run finishes) or `keep`; ignored for a stored plan |
 | `services` | the plan's default for the `services` column: `none`, `all` or compose service names; see "Services" |
