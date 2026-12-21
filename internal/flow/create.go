@@ -211,6 +211,7 @@ func estimates(d Deps, project string, names []string, loaded map[string]*core.P
 	for i, n := range names {
 		index[n] = i
 		shapes[i] = shapeOf(loaded[n], project, d.Cfg.Memory.MaxSessions)
+		shapes[i].PRs = 1 // a flow runs every plan with "--pr plan": one pull request, one land
 	}
 	lanes := make([][]int, 0, len(l.Lanes))
 	for _, lane := range l.Lanes {

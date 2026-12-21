@@ -56,6 +56,11 @@ func TestCreateDryRunEstimates(t *testing.T) {
 	if len(runs.plans) != 3 || runs.plans[0].Lanes != 3 || len(runs.plans[0].Items) != 1 || runs.plans[0].Batches != 1 {
 		t.Errorf("shapes %+v", runs.plans)
 	}
+	for i, s := range runs.plans {
+		if s.PRs != 1 { // the plans have no "pr:" header; a flow runs each with "--pr plan"
+			t.Errorf("shape %d: PRs %d, want 1", i, s.PRs)
+		}
+	}
 	if !runs.at.Equal(st0) {
 		t.Errorf("estimated at %v, want %v", runs.at, st0)
 	}

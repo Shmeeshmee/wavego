@@ -394,7 +394,8 @@ and each plan it finds. It exits 1 only when an item failed.
 An estimate is a wall time and a cost, each as a low, a middle and a high value (the 25th, 50th and 75th percentile of past packages of the project with the same model, effort and type, plus one integration per batch), with its basis. With fewer than 5 matching packages in the project it uses all projects with the same model and type and says so; with fewer than 5 there, it gives no numbers and says "not enough past packages to estimate (n found)".
 
 A flow adds each plan's land: the median, 25th and 75th percentile land time per pull request of the project's past lands
-(20, 15 and 40 minutes with fewer than 3 lands) times the plan's pull requests. Lanes run side by side, lands one at a
-time, so the flow's wall time is the longest lane's runs plus all lands, or the sum of the lands if larger. Costs add up.
+(20, 15 and 40 minutes with fewer than 3 lands), one per plan (a flow runs each plan with `--pr plan`). Lanes run side
+by side, lands one at a time, so the flow's wall time is the longest lane (its plans' runs and lands), or the sum of every
+land if larger. Costs add up.
 Shown by `wave_plan put`, `run --dry-run`, `wave_flow create` with `dry_run`, `flow create --dry-run` and the Flows page's
 Preview lanes. Estimates are not on the Queue page, and costs are taken as they were.
