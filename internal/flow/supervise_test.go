@@ -61,17 +61,22 @@ func (s fakeStore) List(repo string) ([]State, error) {
 
 // fakeRun is a run of the fake run store; tests set its state.
 type fakeRun struct {
-	mu sync.Mutex
-	id string
-	st core.RunState
+	mu     sync.Mutex
+	id     string
+	st     core.RunState
+	events []core.Event
 }
 
-func (r *fakeRun) ID() string                    { return r.id }
-func (r *fakeRun) Dir() string                   { return "" }
-func (r *fakeRun) PkgDir(core.PackageID) string  { return "" }
-func (r *fakeRun) BatchDir(int) string           { return "" }
-func (r *fakeRun) Emit(core.Event) error         { return nil }
-func (r *fakeRun) Events() ([]core.Event, error) { return nil, nil }
+func (r *fakeRun) ID() string                   { return r.id }
+func (r *fakeRun) Dir() string                  { return "" }
+func (r *fakeRun) PkgDir(core.PackageID) string { return "" }
+func (r *fakeRun) BatchDir(int) string          { return "" }
+func (r *fakeRun) Emit(core.Event) error        { return nil }
+func (r *fakeRun) Events() ([]core.Event, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]core.Event(nil), r.events...), nil
+}
 func (r *fakeRun) State() (core.RunState, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -69,6 +69,11 @@ type PlanState struct {
 	PRURL                                string
 	Question                             string // the open flow question's id, "" when none
 	Note                                 string // the owner's note given to the land queued last (SPEC N2)
+	// PRs are the pull requests of a run that opened several, in stack order, and PRURLs their addresses
+	// (v2.22 SPEC S2); PR and PRURL are then the first part, for older readers. Both are empty for a run
+	// with one pull request.
+	PRs    []int    `json:"prs,omitempty"`
+	PRURLs []string `json:"pr_urls,omitempty"`
 }
 
 // State is a flow: its Meta with the fold of its events.

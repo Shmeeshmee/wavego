@@ -2,6 +2,7 @@ package flow
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func testMeta() Meta {
 
 func ev(typ, plan string, d eventData) Event {
 	e := Event{Type: typ, Time: t0, Plan: plan}
-	if d != (eventData{}) {
+	if !reflect.DeepEqual(d, eventData{}) {
 		e.Data, _ = json.Marshal(d)
 	}
 	return e
@@ -141,7 +142,7 @@ func TestFoldTransitions(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := planOf(t, Fold(testMeta(), c.events), "a")
-			if got != c.want {
+			if !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("got  %+v\nwant %+v", got, c.want)
 			}
 		})
