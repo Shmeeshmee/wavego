@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/prsize"
 )
 
 // Setting is one value of the config file as the Settings page shows it.
@@ -19,7 +21,7 @@ type Setting struct {
 	Key      string   `json:"key"`
 	Group    string   `json:"group"`
 	Meaning  string   `json:"meaning"`
-	Kind     string   `json:"kind"` // "int" | "number" | "size" | "duration" | "bool" | "money" | "choice"
+	Kind     string   `json:"kind"` // "int" | "number" | "size" | "duration" | "bool" | "money" | "choice" | "lines"; read only also "list" | "text"
 	Choices  []string `json:"choices,omitempty"`
 	Min      string   `json:"min,omitempty"`
 	Max      string   `json:"max,omitempty"`
@@ -84,6 +86,22 @@ func boolOf(f func(Config) bool) func(Config) string {
 }
 
 func strOf(f func(Config) string) func(Config) string { return f }
+
+// linesOf writes a list one entry per line, the value of a "lines" setting (a text area on the page).
+func linesOf(f func(Config) []string) func(Config) string {
+	return func(c Config) string { return strings.Join(f(c), "\n") }
+}
+
+// Lines reads the value of a "lines" setting: one entry per line, blank lines left out.
+func Lines(v string) []string {
+	out := []string{}
+	for _, l := range strings.Split(v, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
 
 func listOf(f func(Config) []string) func(Config) string {
 	return func(c Config) string { return strings.Join(f(c), ", ") }
@@ -151,6 +169,12 @@ var defs = []settingDef{
 		meaning: "Longest time one local check command of a land may take.", get: durOf(func(c Config) time.Duration { return c.Land.LocalTimeout })},
 	{key: "land.delete_branch", group: GroupLand, kind: "bool",
 		meaning: "Delete the branch of a pull request after it is merged.", get: boolOf(func(c Config) bool { return c.Land.DeleteBranch })},
+	{key: "pr.auto_viewed", group: GroupLand, kind: "lines",
+		meaning: "Files wavego marks viewed on the pull requests it opens and lands (tests, docs, lock files), one glob per line: * within a folder, ** across folders, a glob with no / matches the file name in any folder; empty marks none.",
+		get:     linesOf(func(c Config) []string { return c.PR.AutoViewed })},
+	{key: "pr.max_lines", group: GroupLand, kind: "int", min: "0", max: strconv.Itoa(MaxPRLines),
+		meaning: "Most lines of real code (added plus removed, files of pr.auto_viewed left out) one plan pull request may change; a bigger run is split into stacked pull requests by batch. 0 means no limit.",
+		get:     intOf(func(c Config) int { return c.PR.MaxLines })},
 	{key: "check.max", group: GroupChecks, kind: "int", min: "1", max: "16",
 		meaning: "Checks run by wavego check at once on this machine; the others wait for a slot.", get: intOf(func(c Config) int { return c.Check.Max })},
 	{key: "check.nice", group: GroupChecks, kind: "int", min: "0", max: "19",
@@ -391,6 +415,12 @@ func Validate(key, value string, totalMem int64) error {
 			}
 		}
 		return fmt.Errorf("%s takes one of %s, not %q.", key, strings.Join(d.choices, ", "), value)
+	case "lines":
+		for _, g := range Lines(v) {
+			if why := prsize.BadGlob(g); why != "" {
+				return fmt.Errorf("%s takes one glob per line, such as *_test.go or docs/**; %q cannot be used: %s.", key, g, why)
+			}
+		}
 	}
 	return nil
 }
@@ -422,6 +452,9 @@ func tomlValue(key, v string) (string, error) {
 		return "", fmt.Errorf("%s is not a setting of wavego", key)
 	}
 	v = strings.TrimSpace(v)
+	if d, ok := defOf(key); ok && d.kind == "lines" && fd.kind == kStrings {
+		return ListValue(Lines(v)), nil
+	}
 	switch fd.kind {
 	case kInt:
 		n, err := strconv.Atoi(v)

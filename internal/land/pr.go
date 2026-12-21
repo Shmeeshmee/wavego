@@ -8,6 +8,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/landrule"
+	prpub "github.com/Shmeeshmee/wavego/internal/pr"
 )
 
 // result is how one pull request ends: the verdict of pkg.finalized, its stage and reason, the head commit.
@@ -297,6 +298,7 @@ func (x *pr) fix(conflict bool) (res result, ok bool) {
 		}
 		x.ev(core.EvLandPushed, core.LandPushedData{Number: x.p.Number, Head: head})
 		r.say("#%d: pushed %s to %s", x.p.Number, head, x.p.Head)
+		x.markViewed("after the push")
 		x.mainBehind()
 	}
 	x.head = head
@@ -429,6 +431,7 @@ func (x *pr) merge() (res result, late bool) {
 			x.ev(core.EvLandCommented, core.LandCommentedData{PR: x.p.Number, Kind: core.CommentLocalChecks})
 		}
 	}
+	x.markViewed("before the merge")
 	method, del := r.mergeMethod(x.p)
 	if err := r.d.Forge.Merge(x.p.Number, method, del); err != nil {
 		switch {
@@ -459,6 +462,17 @@ func (x *pr) merge() (res result, late bool) {
 		reason += "; " + x.copilot
 	}
 	return result{verdict: core.VerdictMerged, reason: reason, commit: x.head}, false
+}
+
+// markViewed marks the pull request's files that match pr.auto_viewed viewed, again those a push changed
+// since their mark (v2.22 SPEC V1). A failure is a warning in the land's report; the land goes on.
+func (x *pr) markViewed(when string) {
+	r := x.r
+	marked, total, _, err := prpub.MarkViewed(r.d.Forge, x.p.Number, r.d.Cfg.PR.AutoViewed)
+	if err != nil {
+		r.warn(x.id, fmt.Sprintf("#%d: marking the matching files viewed %s failed (%d of %d viewed): %v; the land goes on",
+			x.p.Number, when, marked, total, err))
+	}
 }
 
 // mergeable reads the pull request again just before the merge: "unknown" is read again every mergeablePoll

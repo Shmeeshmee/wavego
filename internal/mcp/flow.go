@@ -76,6 +76,8 @@ type FlowPlanOut struct {
 	Land     string   `json:"land,omitempty"`
 	PR       int      `json:"pr,omitempty"`
 	PRURL    string   `json:"pr_url,omitempty"`
+	PRs      []int    `json:"prs,omitempty"`     // status: every part of a split run, in stack order (v2.22 SPEC S2)
+	PRURLs   []string `json:"pr_urls,omitempty"` // status: their addresses
 	Reason   string   `json:"reason,omitempty"`
 	Todo     string   `json:"todo,omitempty"`
 	Question string   `json:"question,omitempty"`
@@ -429,7 +431,7 @@ func StatusResult(f flow.State) FlowStatusOut {
 		Branch: f.Branch, Created: f.Created, PRURL: f.PRURL, Plans: []FlowPlanOut{}}
 	for _, p := range f.Plans {
 		res.Plans = append(res.Plans, FlowPlanOut{Plan: p.Name, State: p.State, Run: p.Run, Land: p.Land, PR: p.PR,
-			PRURL: p.PRURL, Reason: p.Reason, Todo: p.Todo, Question: p.Question, Note: p.Note})
+			PRURL: p.PRURL, PRs: p.PRs, PRURLs: p.PRURLs, Reason: p.Reason, Todo: p.Todo, Question: p.Question, Note: p.Note})
 	}
 	return res
 }

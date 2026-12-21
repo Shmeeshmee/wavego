@@ -193,7 +193,9 @@ not looked at, since the owner may be working there.
 ### Push and pull requests
 
 Only with a remote `origin`, and never with `--no-push`: the feature branch is pushed after each integration.
-`plan` opens one pull request from the feature branch into the base after the last batch; `batch` sets
+`plan` opens one pull request from the feature branch into the base after the last batch, or, when
+`pr.max_lines` is set and the real code is over it, stacked parts `pr/<prefix>/part-<k>` made of whole batches
+([LANDING.md](LANDING.md#viewed-marks-and-the-size-limit)); `batch` sets
 `pr/<prefix>/batch-<n>` to the feature branch after batch n and opens a stacked pull request per batch. Every
 pull request gets a Copilot review request; a failed request is a warning. An open pull request is updated, not
 duplicated. wavego never merges and never pushes to the base.

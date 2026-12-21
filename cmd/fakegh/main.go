@@ -85,6 +85,14 @@ type PR struct {
 	Requested []string `json:"requested,omitempty"`
 	// Copilot is a Copilot review still to come: it appears after a set number of reads (see requested.go).
 	Copilot *CopilotLater `json:"copilot,omitempty"`
+	// Files are the pull request's files (GET pulls/<n>/files); when empty they are the files changed from
+	// the merge base of Base and Head in $FAKEGH_REMOTE, with their blobs in the head (viewed.go).
+	Files []PRFile `json:"files,omitempty"`
+	// Viewed are the files the signed-in user marked viewed, each with its blob when marked: a file whose
+	// blob changed since reads UNVIEWED again.
+	Viewed map[string]string `json:"viewed,omitempty"`
+	// MarkFails are the paths markFileAsViewed refuses.
+	MarkFails []string `json:"mark_fails,omitempty"`
 }
 
 // Review is one submitted review.
@@ -132,7 +140,7 @@ func (c Check) job() string {
 
 // Change is one line of changes.jsonl.
 type Change struct {
-	Op     string `json:"op"` // reply, resolve, request_review, update_branch, set_base, merge, comment, create, dispatch
+	Op     string `json:"op"` // reply, resolve, request_review, update_branch, set_base, merge, comment, create, dispatch, mark_viewed
 	Number int    `json:"number,omitempty"`
 	Thread string `json:"thread,omitempty"`
 	Body   string `json:"body,omitempty"`
@@ -142,6 +150,7 @@ type Change struct {
 	Base   string `json:"base,omitempty"`  // set_base: the new base branch; create: the base; dispatch: the ref
 	Head   string `json:"head,omitempty"`  // create: the head branch
 	Title  string `json:"title,omitempty"` // create: the title; dispatch: the workflow file
+	Path   string `json:"path,omitempty"`  // mark_viewed: the file marked viewed
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Getenv(DirEnv), os.Stdout, os.Stderr)) }
@@ -373,6 +382,7 @@ type author struct {
 }
 
 type ghPR struct {
+	ID                string `json:"id"`
 	Number            int    `json:"number"`
 	URL               string `json:"url"`
 	Title             string `json:"title"`
@@ -403,7 +413,7 @@ func (f *fake) gh(p PR) ghPR {
 	if state == "" {
 		state = "OPEN"
 	}
-	return ghPR{Number: p.Number, URL: fmt.Sprintf("https://github.com/%s/pull/%d", r.NameWithOwner, p.Number),
+	return ghPR{ID: nodeID(p.Number), Number: p.Number, URL: fmt.Sprintf("https://github.com/%s/pull/%d", r.NameWithOwner, p.Number),
 		Title: p.Title, Body: p.Body, Author: author{p.Author}, HeadRefName: p.Head, BaseRefName: p.Base,
 		HeadRefOid: sha, IsCrossRepository: p.Fork, IsDraft: p.Draft, Mergeable: m, State: state}
 }
@@ -859,6 +869,9 @@ func (f *fake) api(args []string, u User) (int, error) {
 	if m := jobPath.FindStringSubmatch(c.endpoint); m != nil && c.method == "GET" {
 		return f.job(m[1])
 	}
+	if m := filesPath.FindStringSubmatch(c.endpoint); m != nil && c.method == "GET" {
+		return f.prFiles(m[1])
+	}
 	if m := reviewsPath.FindStringSubmatch(c.endpoint); m != nil && c.method == "GET" {
 		p, err := f.pr(m[1])
 		if err != nil {
@@ -913,10 +926,15 @@ func (f *fake) api(args []string, u User) (int, error) {
 	return 1, fmt.Errorf("fakegh: unknown api call %s %s", c.method, c.endpoint)
 }
 
-// graphql answers the three GraphQL documents of internal/forge: the review threads, a reply, a resolve.
+// graphql answers the GraphQL documents of internal/forge: the review threads, a reply, a resolve, the viewed
+// state of a pull request's files and markFileAsViewed (viewed.go).
 func (f *fake) graphql(c apiCall) (int, error) {
 	q := c.fields["query"]
 	switch {
+	case strings.Contains(q, "markFileAsViewed"):
+		return f.markViewed(c)
+	case strings.Contains(q, "viewerViewedState"):
+		return f.viewedState(c)
 	case strings.Contains(q, "addPullRequestReviewThreadReply"):
 		n, err := f.threadPR(c.fields["thread"])
 		if err != nil {

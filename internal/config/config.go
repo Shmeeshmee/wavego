@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/prsize"
 )
 
 // Config is wavego's whole configuration.
@@ -30,6 +32,7 @@ type Config struct {
 	Triage    Triage
 	Tickets   Tickets
 	Deploy    Deploy
+	PR        PR
 	// Warnings are what Parse noticed without refusing the file: keys read as aliases of newer ones (v2.5).
 	// Whoever loads the config shows them.
 	Warnings []string
@@ -190,6 +193,21 @@ func (t Tickets) JiraProject(repo string) string {
 	return t.JiraProjects[filepath.Clean(repo)]
 }
 
+// PR is the [pr] table: what wavego does to the pull requests it opens (v2.22).
+type PR struct {
+	AutoViewed []string // globs of the low-risk files marked viewed; empty: none is marked
+	MaxLines   int      // most real-code lines (added plus removed) of one plan pull request; 0: no limit
+}
+
+// DefaultAutoViewed is pr.auto_viewed when the config file does not set it: tests, docs, lock files, images.
+var DefaultAutoViewed = []string{
+	"*_test.go", "**/test/**", "**/tests/**", "*.test.*", "*.spec.*", "**/testdata/**", "*.md", "docs/**", "go.sum",
+	"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "*.golden", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.svg", "*.webp",
+}
+
+// MaxPRLines is the most pr.max_lines takes.
+const MaxPRLines = 1000000
+
 // Deploy is the [deploy] table: which repositories wavego deploys to staging after a merge, through their own
 // GitHub Actions workflow, and how long and how often it tries (v2.18 D1).
 type Deploy struct {
@@ -335,6 +353,7 @@ func Default() Config {
 			Label: "wavego", MergeLabel: "wavego:merge", MaxLines: 400, MaxRuns: 3, StartRetries: 3,
 			JiraProjects: map[string]string{}, JiraTokenFile: DefaultJiraTokenFile(), JiraTrusted: []string{}},
 		Deploy: Deploy{Targets: map[string]Target{}, Timeout: 30 * time.Minute, Rounds: 2},
+		PR:     PR{AutoViewed: append([]string{}, DefaultAutoViewed...)},
 	}
 	c.Home, _ = Home()
 	c.Claude = Claude()
@@ -481,6 +500,10 @@ type file struct {
 		Timeout *string
 		Rounds  *int
 	}
+	PR struct {
+		AutoViewed *[]string
+		MaxLines   *int
+	}
 }
 
 // fields maps each "section.key" of config.toml to the type it takes and where it goes in f.
@@ -574,6 +597,8 @@ func (f *file) fields() map[string]struct {
 		"deploy.targets":           list(&f.Deploy.Targets),
 		"deploy.timeout":           str(&f.Deploy.Timeout),
 		"deploy.rounds":            num(&f.Deploy.Rounds),
+		"pr.auto_viewed":           list(&f.PR.AutoViewed),
+		"pr.max_lines":             num(&f.PR.MaxLines),
 	}
 }
 
@@ -912,7 +937,34 @@ func Parse(c *Config, text string) error {
 	between("triage.max_turns", f.Triage.MaxTurns, MinTriageTurns, MaxTriageTurns, &c.Triage.MaxTurns)
 	errs = append(errs, parseTickets(c, &f)...)
 	errs = append(errs, parseDeploy(c, &f)...)
+	errs = append(errs, parsePR(c, &f)...)
 	return errors.Join(errs...)
+}
+
+// parsePR applies the [pr] table over c.PR and checks it (v2.22). An empty pr.auto_viewed turns marking off.
+func parsePR(c *Config, f *file) []error {
+	var errs []error
+	if g := f.PR.AutoViewed; g != nil {
+		c.PR.AutoViewed = []string{}
+		for _, x := range *g {
+			if x = strings.TrimSpace(x); x == "" {
+				continue
+			}
+			if why := prsize.BadGlob(x); why != "" {
+				errs = append(errs, fmt.Errorf("pr.auto_viewed: %q cannot be used: %s", x, why))
+				continue
+			}
+			c.PR.AutoViewed = append(c.PR.AutoViewed, x)
+		}
+	}
+	if v := f.PR.MaxLines; v != nil {
+		if *v < 0 || *v > MaxPRLines {
+			errs = append(errs, fmt.Errorf("pr.max_lines = %d: must be from 0 (no limit) to %d", *v, MaxPRLines))
+		} else {
+			c.PR.MaxLines = *v
+		}
+	}
+	return errs
 }
 
 // parseDeploy applies the [deploy] table over c.Deploy and checks it (v2.18 D1); c.MCP is already read. A

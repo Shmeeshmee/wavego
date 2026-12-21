@@ -104,6 +104,12 @@ mode = "on"                   # on or off: one read-only session when a run ends
 timeout = "10m"               # how long that session may take
 max_turns = 25                # its most turns, 1 to 200
 
+[pr]
+auto_viewed = ["*_test.go", "**/test/**", "**/tests/**", "*.test.*", "*.spec.*", "**/testdata/**", "*.md", "docs/**",
+               "go.sum", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "*.golden", "*.png", "*.jpg", "*.jpeg",
+               "*.gif", "*.svg", "*.webp"]   # files marked viewed on pull requests; [] marks none
+max_lines = 0                 # most lines of real code one plan pull request may change; 0: no limit
+
 [tickets]
 repos = []                    # absolute paths (each also in mcp.allow_repos) whose labelled issues are tickets; empty: off
 label = "wavego"              # the label that asks for a ticket
@@ -134,6 +140,10 @@ when both are set. See [Landing](LANDING.md#copilot-and-billing).
 
 `deploy.targets` is shown read only on the Settings page; a repository in it must also be in `mcp.allow_repos`.
 See [Deploying to staging](DEPLOY.md).
+
+`pr.auto_viewed` and `pr.max_lines` (page: group Land; the first is a text area, one glob per line) are described
+in [Landing](LANDING.md#viewed-marks-and-the-size-limit). An empty `pr.auto_viewed` turns marking off; a glob that
+cannot be used, or a `pr.max_lines` outside 0 to 1000000, is an error that names the key.
 
 wavego has no built-in model or effort: without a setting in the package row, the plan header or the config it
 passes neither, and the `claude` command uses its own default. The config file is read by wavego's own parser:

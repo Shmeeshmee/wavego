@@ -1,6 +1,6 @@
 {{/* The flows page (flow.go, v2.14 SPEC F1-F3): "Start a flow" (a repository, its stored plans with no
      unfinished run as checkboxes put in order with up and down buttons, the flow branch checkbox, Preview lanes
-     and Start) and the flows, each plan with its state, run, pull request and reason, and Stop or Resume.
+     and Start) and the flows, each plan with its state, run, pull request (every part of a stack, v2.22 SPEC S2) and reason, and Stop or Resume.
      Each flow, and the preview, is drawn above its table as a graph the server makes in SVG (flowgraph.go,
      v2.17 SPEC G1), which needs no script; a running flow has "Add plans" (v2.17 SPEC G2).
      flows.js sends the buttons; everything shown is text, nothing of it becomes HTML, but the preview's graph,
@@ -84,7 +84,7 @@
 <td>{{.Name}}</td>
 <td><span class="{{.Badge}}">{{.State}}</span></td>
 <td>{{if .Run}}<a href="{{.RunURL}}">{{.Run}}</a>{{else}}-{{end}}{{if .Land}} &middot; land <a href="{{.LandURL}}">{{.Land}}</a>{{end}}{{with .Note}} <span class="meta flow-note" title="the owner's note for the fix sessions of the land">note: {{.}}</span>{{end}}</td>
-<td>{{if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{else}}-{{end}}</td>
+<td>{{if .Parts}}{{range $i, $p := .Parts}}{{if $i}} &middot; {{end}}{{if .URL}}<a href="{{.URL}}" title="part {{.Part}} of {{.Of}}">#{{.PR}}</a>{{else}}<span title="part {{.Part}} of {{.Of}}">#{{.PR}}</span>{{end}}{{end}} <span class="meta">({{len .Parts}} parts)</span>{{else if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{else}}-{{end}}</td>
 <td>{{if .Reason}}<span class="why">{{.Reason}}</span>{{else}}-{{end}}{{with .Todo}} <span class="meta">{{.}}</span>{{end}}{{if .Question}} <a href="{{.QuestionURL}}">the question</a>{{end}}</td>
 </tr>{{end}}
 </tbody>

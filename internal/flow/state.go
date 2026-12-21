@@ -34,9 +34,10 @@ const (
 // eventData is the data of every event; each type uses some of its fields:
 //
 //	plan.started        run
-//	plan.run_ended      run, status (the run's), reason, pr, pr_url
-//	plan.landing        land, pr, pr_url, note
-//	plan.stuck          cause (run | land), or kind (run | land | start) and question; reason, todo, run, land, pr, pr_url
+//	plan.run_ended      run, status (the run's), reason, pr, pr_url, pr_urls
+//	plan.landing        land, pr, pr_url, prs, pr_urls, note
+//	plan.stuck          cause (run | land), or kind (run | land | start) and question; reason, todo, run, land, pr, pr_url, prs, pr_urls
+//	plan.merged         land, pr, pr_url, prs, pr_urls
 //	plan.answered       text (or answer), verdict, by
 //	flow.pr             pr_url (or url)
 //	supervisor.started  pid
@@ -44,19 +45,23 @@ const (
 //
 // A field left out keeps what the plan had.
 type eventData struct {
-	Run     string `json:"run,omitempty"`
-	Land    string `json:"land,omitempty"`
-	Status  string `json:"status,omitempty"`
-	Cause   string `json:"cause,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-	Todo    string `json:"todo,omitempty"`
-	PR      int    `json:"pr,omitempty"`
-	PRURL   string `json:"pr_url,omitempty"`
-	Text    string `json:"text,omitempty"`
-	Verdict string `json:"verdict,omitempty"`
-	By      string `json:"by,omitempty"`
-	PID     int    `json:"pid,omitempty"`
-	Note    string `json:"note,omitempty"` // plan.landing: the owner's note given to that land (SPEC N2)
+	Run    string `json:"run,omitempty"`
+	Land   string `json:"land,omitempty"`
+	Status string `json:"status,omitempty"`
+	Cause  string `json:"cause,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Todo   string `json:"todo,omitempty"`
+	PR     int    `json:"pr,omitempty"`
+	PRURL  string `json:"pr_url,omitempty"`
+	// PRs and PRURLs: the parts of a run that opened several pull requests, in stack order (v2.22 SPEC S2);
+	// PR and PRURL are then the first. Events written before them, and of a run with one, have neither.
+	PRs     []int    `json:"prs,omitempty"`
+	PRURLs  []string `json:"pr_urls,omitempty"`
+	Text    string   `json:"text,omitempty"`
+	Verdict string   `json:"verdict,omitempty"`
+	By      string   `json:"by,omitempty"`
+	PID     int      `json:"pid,omitempty"`
+	Note    string   `json:"note,omitempty"` // plan.landing: the owner's note given to that land (SPEC N2)
 
 	// The keys the supervisor (supervise.go) writes for the same facts.
 	Kind     string `json:"kind,omitempty"`     // plan.stuck: run | land | start
@@ -156,16 +161,18 @@ func foldPlan(p *PlanState, flow, typ string, d eventData) {
 	}
 	pr := func() {
 		if d.PR != 0 {
-			p.PR = d.PR
+			p.PR, p.PRs = d.PR, append([]int(nil), d.PRs...)
 		}
-		keep(&p.PRURL, d.PRURL)
+		if d.PRURL != "" {
+			p.PRURL, p.PRURLs = d.PRURL, append([]string(nil), d.PRURLs...)
+		}
 	}
 	clear := func() { p.Reason, p.Todo, p.Question = "", "", "" }
 	switch typ {
 	case EventStarted:
 		p.State = PlanRunning
 		keep(&p.Run, d.Run)
-		p.Land, p.PR, p.PRURL, p.Note = "", 0, "", ""
+		p.Land, p.PR, p.PRURL, p.Note, p.PRs, p.PRURLs = "", 0, "", "", nil, nil
 		clear()
 	case EventRunEnded:
 		keep(&p.Run, d.Run)

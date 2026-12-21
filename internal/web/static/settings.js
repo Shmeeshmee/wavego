@@ -45,7 +45,7 @@
   }
 
   function fieldsOf(form) {
-    return Array.prototype.slice.call(form.querySelectorAll('input[name], select[name]'));
+    return Array.prototype.slice.call(form.querySelectorAll('input[name], select[name], textarea[name]'));
   }
 
   function clearErrors(form) {
