@@ -81,6 +81,12 @@ type PR struct {
 	Checks         []Check           `json:"checks,omitempty"`
 	Logs           map[string]string `json:"logs,omitempty"` // failed log by run id
 	UpdateConflict bool              `json:"update_conflict,omitempty"`
+	// MergeState is mergeStateStatus in `pr view --json` (ci.go): BEHIND, CLEAN (the default), BLOCKED...
+	// An update of the branch clears it.
+	MergeState string `json:"merge_state,omitempty"`
+	// AfterUpdate, when set, are the checks of the pull request once its branch is updated (the new checks
+	// that run on the updated head).
+	AfterUpdate []Check `json:"after_update,omitempty"`
 	// Requested are the logins still requested to review it (GET pulls/<n>/requested_reviewers).
 	Requested []string `json:"requested,omitempty"`
 	// Copilot is a Copilot review still to come: it appears after a set number of reads (see requested.go).
@@ -128,6 +134,9 @@ type Check struct {
 	// have failed or your spending limit needs to be increased.").
 	Blocked     string   `json:"blocked,omitempty"`
 	Annotations []string `json:"annotations,omitempty"` // further annotation messages of the check
+	// Rerun is the state the check takes when its run's jobs are re-run (`gh run rerun`, ci.go); "" fails
+	// again. A re-run uses it up.
+	Rerun string `json:"rerun,omitempty"`
 }
 
 // job returns the check's job id: Job, else RunID.
@@ -140,7 +149,7 @@ func (c Check) job() string {
 
 // Change is one line of changes.jsonl.
 type Change struct {
-	Op     string `json:"op"` // reply, resolve, request_review, update_branch, set_base, merge, comment, create, dispatch, mark_viewed
+	Op     string `json:"op"` // reply, resolve, request_review, update_branch, set_base, merge, comment, create, dispatch, mark_viewed, rerun
 	Number int    `json:"number,omitempty"`
 	Thread string `json:"thread,omitempty"`
 	Body   string `json:"body,omitempty"`
@@ -151,6 +160,7 @@ type Change struct {
 	Head   string `json:"head,omitempty"`  // create: the head branch
 	Title  string `json:"title,omitempty"` // create: the title; dispatch: the workflow file
 	Path   string `json:"path,omitempty"`  // mark_viewed: the file marked viewed
+	Run    string `json:"run,omitempty"`   // rerun: the workflow run re-run
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Getenv(DirEnv), os.Stdout, os.Stderr)) }
@@ -276,6 +286,8 @@ func (f *fake) do(args []string) (int, error) {
 		return f.comment(args[2:])
 	case "run view":
 		return f.runView(args[2:])
+	case "run rerun":
+		return f.rerun(args[2:])
 	case "workflow run":
 		return f.workflowRun(args[2:])
 	}
@@ -494,8 +506,12 @@ func (f *fake) prView(args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if fields, _ := flagValue(args, "--json"); fields == "commits" {
+	fields, _ := flagValue(args, "--json")
+	if fields == "commits" {
 		return 0, f.print(map[string]any{"commits": []map[string]any{{"committedDate": p.PushedAt}}})
+	}
+	if wantsState(fields) {
+		return 0, f.prState(p)
 	}
 	return 0, f.print(f.gh(p))
 }
@@ -671,6 +687,10 @@ func (f *fake) updateBranch(args []string) (int, error) {
 		return 1, errors.New("Cannot update PR branch due to conflicts")
 	}
 	p.Mergeable = "MERGEABLE"
+	p.MergeState = ""
+	if p.AfterUpdate != nil {
+		p.Checks, p.AfterUpdate = p.AfterUpdate, nil
+	}
 	return 0, f.savePR(p)
 }
 
@@ -788,6 +808,7 @@ type apiCall struct {
 	endpoint string
 	method   string
 	fields   map[string]string // -f and -F
+	jq       string            // --jq or -q
 }
 
 func parseAPI(args []string) (apiCall, error) {
@@ -796,6 +817,12 @@ func parseAPI(args []string) (apiCall, error) {
 		a := args[i]
 		switch a {
 		case "--paginate":
+		case "--jq", "-q":
+			if i+1 >= len(args) {
+				return c, fmt.Errorf("fakegh: %s needs an expression", a)
+			}
+			i++
+			c.jq = args[i]
 		case "--method", "-X":
 			if i+1 >= len(args) {
 				return c, errors.New("fakegh: --method needs a value")
@@ -856,6 +883,9 @@ func (f *fake) api(args []string, u User) (int, error) {
 			typ = "User"
 		}
 		return 0, f.print(map[string]any{"full_name": r.NameWithOwner, "owner": restUser{owner, typ}})
+	}
+	if code, ok, err := f.ciAPI(c); ok {
+		return code, err
 	}
 	if code, ok, err := f.actions(c); ok {
 		return code, err
