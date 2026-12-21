@@ -77,10 +77,9 @@ opposite: many small, short sessions that each do one thing, measured so you can
 ### It finishes the job
 
 - **Pull requests with descriptions,** with GitHub Copilot requested as reviewer, one per plan or per batch.
-- **Landing.** `wave_land` (or `wavego land`) reads your review: it fixes the comments and failing checks,
-  waits for CI and merges. It waits up to 15 minutes for Copilot's review so all of its comments are fixed in
-  one session. When GitHub billing blocks CI, it runs the checks locally, says so on the pull request and tells
-  you once.
+- **Landing.** `wave_land` (or `wavego land`) reads your review: it fixes the comments, waits for CI and merges.
+  It waits up to 15 minutes for Copilot's review. A failing check is retried on an updated branch and
+  re-run, and compared with main (red main: it waits); only the pull request's own failures get a fix session.
 - **Flows.** An ordered list of plans that wavego runs and lands by itself. Plans that do not share files run
   side by side; the others wait for the merged code. One stuck plan holds up only the plans after it.
 - **Tickets.** Label a GitHub issue `wavego`, and the hourly poll plans it, runs it and opens a pull request that

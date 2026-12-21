@@ -76,6 +76,9 @@ type tester struct {
 	file File
 	dir  string // <git common dir>/wavego/test-<where>
 	mu   sync.Mutex
+	// wtMu runs one worktree add or remove at a time: two at once can read each other's half-written
+	// .git/worktrees entry and fail ("failed to read .git/worktrees/<name>/commondir").
+	wtMu sync.Mutex
 }
 
 // start is Start: it checks the request, then tests it, or leaves it to the test run of this repository and
@@ -585,6 +588,8 @@ func (t *run) startApp(ctx context.Context) (func(), error) {
 // worktree makes a detached worktree of the commit under test for package p.
 func (t *run) worktree(ctx context.Context, p core.PackageID) (string, error) {
 	wt := t.x.d.Repo.WorktreePath(t.id, p)
+	t.x.wtMu.Lock()
+	defer t.x.wtMu.Unlock()
 	if _, err := t.x.git(ctx, t.x.root, "worktree", "add", "--detach", wt, t.o.Commit); err != nil {
 		return "", err
 	}
@@ -596,6 +601,8 @@ func (x *tester) dropWorktree(wt string) {
 	if wt == "" {
 		return
 	}
+	x.wtMu.Lock()
+	defer x.wtMu.Unlock()
 	ctx := context.Background()
 	if _, err := x.git(ctx, x.root, "worktree", "remove", "--force", wt); err != nil {
 		_ = os.RemoveAll(wt)

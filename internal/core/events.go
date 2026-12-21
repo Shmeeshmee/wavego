@@ -114,6 +114,10 @@ const (
 	EvTestArea            = "test.area"       // v2.23: one area's session ended (TestAreaData)
 	EvTestFiled           = "test.filed"      // v2.23: a finding became an issue or ticket, or a comment on one (TestFiledData)
 	EvTestFinished        = "test.finished"   // v2.23: a test run ended (TestFinishedData)
+	EvLandStale           = "land.stale"      // v2.25: a land updated a branch whose checks ran on an old base (LandStaleData)
+	EvLandFlaky           = "land.flaky"      // v2.25: failed jobs passed when re-run (LandFlakyData)
+	EvLandBaseRed         = "land.base_red"   // v2.25: a failing check also fails on the base's head (LandBaseRedData)
+	EvLandBaseGreen       = "land.base_green" // v2.25: the base's checks passed again (LandBaseGreenData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -130,6 +134,7 @@ var EventTypes = []string{
 	EvDeployStarted, EvDeployRun, EvDeployFinished, EvDeployFix,
 	EvPkgWrapUp,
 	EvTestStarted, EvTestArea, EvTestFiled, EvTestFinished,
+	EvLandStale, EvLandFlaky, EvLandBaseRed, EvLandBaseGreen,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -643,6 +648,38 @@ type TestFiledData struct {
 type TestFinishedData struct {
 	Findings int `json:"findings"`
 	Filed    int `json:"filed"`
+}
+
+// LandStaleData is the data of land.stale: the checks failed on a branch behind its base, and the land
+// updated the branch instead of starting a fix session (v2.25 SPEC L1). Fold ignores it.
+type LandStaleData struct {
+	Number   int    `json:"number"`
+	BaseHead string `json:"base_head"` // the base's head commit the branch was behind
+}
+
+// LandFlakyData is the data of land.flaky: failed checks passed when their jobs were re-run (v2.25 SPEC L2).
+// Fold ignores it.
+type LandFlakyData struct {
+	Number        int      `json:"number"`
+	Checks        []string `json:"checks"`         // the names of the checks that failed, then passed
+	FirstFailures []string `json:"first_failures"` // the first failure lines of the earlier log, at most 10
+}
+
+// LandBaseRedData is the data of land.base_red: checks that fail on the pull request also fail on the base
+// branch's head, so the land waits for the base instead of a fix session (v2.25 SPEC L3). Fold ignores it.
+type LandBaseRedData struct {
+	Number int      `json:"number"`
+	Checks []string `json:"checks"`           // the names of the checks that fail on both
+	SHA    string   `json:"sha"`              // the base's head commit
+	Base   string   `json:"base,omitempty"`   // the base branch's name
+	Reason string   `json:"reason,omitempty"` // the waiting reason, which the report shows
+}
+
+// LandBaseGreenData is the data of land.base_green: the base's head passed the checks a land waited on
+// (v2.25 SPEC L3). Fold ignores it.
+type LandBaseGreenData struct {
+	Number int    `json:"number"`
+	SHA    string `json:"sha"` // the base's head commit that passed
 }
 
 // LandMergedData is the data of land.merged.

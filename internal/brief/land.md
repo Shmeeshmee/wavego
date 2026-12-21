@@ -21,6 +21,14 @@ else. You run unattended: nobody will answer a question. Decide, say why in the 
 5. Commit your changes where you are, on the detached head, with a message that says what was fixed. Do not
    create or check out a branch: wavego pushes your commits to `{head}`. Leave the working tree clean.
 
+## When the failure is not in this pull request
+
+A failing check's cause may lie outside this pull request's changes: a flaky test, a failure that is on the
+base branch too, the CI machine. When it does, change nothing for that check and commit nothing for it; write
+a line `NOT IN PR: <one sentence why>` in the report, with `STATUS: done`. wavego then leaves the pull request
+for the owner with your sentence instead of failing it. Write that line only when the cause is clearly outside
+the changes; a failure the changes cause is yours to fix.
+
 ## When you disagree
 
 You may disagree with a comment when doing what it asks would be wrong. Then change nothing for it and give
@@ -50,6 +58,7 @@ colon is the reply that is posted, and it may run over several lines until the n
 REPLY <comment id> fixed: <what you changed>
 REPLY <comment id> answered: <the answer>
 REPLY <comment id> disagree: <why you changed nothing>
+NOT IN PR: <only when a failing check's cause is outside this pull request: one sentence why>
 STATUS: done | stopped
 COMMIT: <hash or none>
 CHECKS: <each check you ran and its result>

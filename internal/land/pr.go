@@ -35,6 +35,7 @@ type pr struct {
 	commented  bool              // the comment of a merge on local checks was posted
 	oomStops   int               // stops of the memory guard so far: a second leaves the pull request (v2.0 SPEC §3)
 	copilot    string            // waitCopilot's note, added to the reason of the merge (v2.14 SPEC C1); "" for none
+	ci         ciMemo            // what L1 to L3 did before the fix sessions (v2.25 SPEC, ci.go)
 }
 
 // land takes one pull request from its decision to its result, and records it.
@@ -114,6 +115,11 @@ func (x *pr) run() result {
 
 	needSession := dec.Action != landrule.Merge || conflict || len(dec.Failing) > 0
 	pushed := retargeted // a new base: the checks start again
+	// Failing checks alone are decided on before the first fix session, as after a CI wait (v2.25 SPEC L1-L3).
+	var failedNow []core.Check
+	if needSession && !conflict && failingOnly(dec) {
+		failedNow, needSession = dec.Failing, false
+	}
 	for {
 		if needSession {
 			if res, ok := x.fix(conflict); !ok {
@@ -127,11 +133,19 @@ func (x *pr) run() result {
 				return x.askAgain([]string{x.dec.WaitFor}, "fixed and pushed")
 			}
 		}
-		state, failed, checks := x.waitCI(pushed)
+		var state string
+		var failed, checks []core.Check
+		fromDecision := failedNow != nil // the decision's checks: no CI was awaited
+		if fromDecision {
+			state, failed, failedNow = core.CIFail, failedNow, nil
+		} else {
+			state, failed, checks = x.waitCI(pushed)
+		}
 		pushed = false
 		switch state {
 		case core.CIPass:
 			x.billingRan()
+			x.ciPassed()
 		case core.CIBlocked:
 			x.billingBlocked(blockedReason(checks))
 			run, stop := x.runLocal(checks)
@@ -157,7 +171,22 @@ func (x *pr) run() result {
 			}
 			x.local = run
 		case core.CIFail:
-			x.billingRan()
+			if !fromDecision {
+				x.billingRan()
+			}
+			// Before a fix session: a stale branch, flaky jobs, a red base (v2.25 SPEC L1-L3).
+			conflictNow := false
+			if !r.isDraining() {
+				next, stop := x.onFailure(failed)
+				if stop != nil {
+					return *stop
+				}
+				if next == nextChecks {
+					pushed = true
+					continue
+				}
+				conflictNow = next == nextConflict
+			}
 			if x.rounds >= x.maxRounds() {
 				return result{verdict: core.VerdictLeft, stage: core.StageCI, commit: x.head,
 					reason: fmt.Sprintf("checks still failing after %d session(s): %s", x.rounds, names(failed))}
@@ -167,7 +196,7 @@ func (x *pr) run() result {
 			}
 			// One more session, with the failing logs; the comments were dealt with.
 			x.dec.Fix, x.dec.Suggest, x.dec.Failing = nil, nil, failed
-			needSession = true
+			needSession, conflict = true, conflictNow
 			continue
 		case core.CIPending:
 			return x.interrupted()
@@ -282,6 +311,10 @@ func (x *pr) fix(conflict bool) (res result, ok bool) {
 	replies := landReplies(report)
 	if head == start {
 		if needsCommit(dec, conflict, replies) {
+			if why := notInPR(report); why != "" {
+				return result{verdict: core.VerdictLeft, stage: core.StageCI, commit: head, keep: true,
+					reason: "the fix session found the failure outside this pull request: " + why}, false
+			}
 			return result{verdict: core.VerdictFailed, stage: core.StageVerify, commit: head, keep: true,
 				reason: "the session made no commit; nothing was pushed"}, false
 		}

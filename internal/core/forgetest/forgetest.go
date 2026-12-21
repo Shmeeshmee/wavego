@@ -83,6 +83,16 @@ type Fake struct {
 	// FilesOf are the files PRFiles returns, by pull request number (v2.22); MarkViewed sets Viewed on the
 	// ones it marks.
 	FilesOf map[int][]core.PRFile
+	// BaseChecksOf are the checks BaseChecks returns, by commit (v2.25).
+	BaseChecksOf map[string][]core.Check
+	// BehindOf is the base head Behind reports a pull request behind, by number; a pull request not in it is
+	// up to date (v2.25).
+	BehindOf map[int]string
+	// BaseHead is the base head Behind reports for a pull request not in BehindOf; "" by default (v2.25).
+	BaseHead string
+	// OnRerun, when set, is called after RerunFailed records its run ids, outside the fake's lock, so a test
+	// can change the checks the re-run brings (v2.25).
+	OnRerun func(runIDs []string)
 
 	Calls     []Call
 	Replies   []Reply
@@ -93,6 +103,7 @@ type Fake struct {
 	Retargets []Retarget
 	Posted    []Posted         // Comment calls, in order
 	Viewed    map[int][]string // paths MarkViewed marked, by pull request number, in order
+	Reruns    [][]string       // the run ids of each RerunFailed call, in order (v2.25)
 }
 
 // New returns an empty fake signed in as login.
@@ -454,6 +465,48 @@ func (f *Fake) Comment(number int, body string) error {
 	}
 	f.Posted = append(f.Posted, Posted{Number: number, Body: body})
 	return nil
+}
+
+// RerunFailed records the run ids in Reruns, then calls OnRerun when it is set.
+func (f *Fake) RerunFailed(runIDs []string) error {
+	f.Lock()
+	if err := f.call("RerunFailed", 0, strings.Join(runIDs, " ")); err != nil {
+		f.Unlock()
+		return err
+	}
+	f.Reruns = append(f.Reruns, append([]string(nil), runIDs...))
+	hook := f.OnRerun
+	f.Unlock()
+	if hook != nil {
+		hook(runIDs)
+	}
+	return nil
+}
+
+// BaseChecks returns BaseChecksOf[sha], nil when it has none.
+func (f *Fake) BaseChecks(sha string) ([]core.Check, error) {
+	f.Lock()
+	defer f.Unlock()
+	if err := f.call("BaseChecks", 0, sha); err != nil {
+		return nil, err
+	}
+	return append([]core.Check(nil), f.BaseChecksOf[sha]...), nil
+}
+
+// Behind reports a pull request behind when BehindOf has its base head; an unknown pull request is an error.
+func (f *Fake) Behind(number int) (bool, string, error) {
+	f.Lock()
+	defer f.Unlock()
+	if err := f.call("Behind", number, number); err != nil {
+		return false, "", err
+	}
+	if _, ok := f.PRs[number]; !ok {
+		return false, "", ErrNotFound
+	}
+	if head, ok := f.BehindOf[number]; ok {
+		return true, head, nil
+	}
+	return false, f.BaseHead, nil
 }
 
 var _ core.Forge = (*Fake)(nil)
