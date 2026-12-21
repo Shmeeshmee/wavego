@@ -245,3 +245,9 @@ func TestLandReviewedBotCommentsToFix(t *testing.T) {
 		t.Errorf("a bot comment to fix is listed as a suggestion:\n%s", b)
 	}
 }
+
+// TestLandSharedDocument: the land rules say what to do with a conflict in a shared document (v2.26 SPEC S1).
+func TestLandSharedDocument(t *testing.T) {
+	wantIn(t, mustLand(t, landInput()).Brief,
+		"shared document both plans changed", "both plans' additions, in a sensible order, and drop neither.")
+}

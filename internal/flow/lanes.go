@@ -10,6 +10,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/prsize"
 )
 
 // interfacesFile is the plan file whose §1 table gives each package's files.
@@ -230,35 +231,91 @@ func contains(a, b string) bool {
 
 // Overlap reports whether two plans may not run side by side (SPEC F2), with the reason: the "everything"
 // footprint's Why, "shares <path>" (the inner path when one is a folder of the other), "shares the service
-// <name>" or "may start all services".
+// <name>" or "may start all services". It is OverlapWith with no shared files.
 func Overlap(a, b Footprint) (bool, string) {
+	ok, why, _ := OverlapWith(a, b, nil)
+	return ok, why
+}
+
+// OverlapWith is Overlap with the globs of flow.shared_ok (v2.26 SPEC S1): a path that matches them, or a
+// folder they match whole, is left out on both sides, and shared lists the paths the two plans share only
+// through such paths (the inner path when one is a folder of the other), in order and once each. Services are
+// unchanged. With an "everything" footprint shared is nil.
+func OverlapWith(a, b Footprint, sharedOK []string) (overlap bool, why string, shared []string) {
 	switch {
 	case a.Everything:
-		return true, a.Why
+		return true, a.Why, nil
 	case b.Everything:
-		return true, b.Why
+		return true, b.Why, nil
 	}
-	for _, p := range a.Paths {
-		for _, q := range b.Paths {
+	okA, okB := sharedOf(a.Paths, sharedOK), sharedOf(b.Paths, sharedOK)
+	seen := map[string]bool{}
+	for i, p := range a.Paths {
+		for j, q := range b.Paths {
+			inner := ""
 			switch {
 			case contains(p, q):
-				return true, "shares " + q
+				inner = q
 			case contains(q, p):
-				return true, "shares " + p
+				inner = p
+			default:
+				continue
+			}
+			if okA[i] || okB[j] {
+				if !seen[inner] {
+					seen[inner] = true
+					shared = append(shared, inner)
+				}
+				continue
+			}
+			if !overlap {
+				overlap, why = true, "shares "+inner
 			}
 		}
 	}
+	if overlap {
+		return true, why, shared
+	}
 	if hasAll(a.Services) || hasAll(b.Services) {
-		return true, "may start all services"
+		return true, "may start all services", shared
 	}
 	for _, s := range a.Services {
 		for _, t := range b.Services {
 			if s == t {
-				return true, "shares the service " + s
+				return true, "shares the service " + s, shared
 			}
 		}
 	}
-	return false, ""
+	return false, "", shared
+}
+
+// sharedOf tells for each footprint path whether flow.shared_ok leaves it out: a file that matches a glob, or
+// a folder that a glob matches whole ("docs/" for "docs/**": the glob with its trailing ** matching nothing).
+func sharedOf(paths, sharedOK []string) []bool {
+	out := make([]bool, len(paths))
+	if len(sharedOK) == 0 {
+		return out
+	}
+	for i, p := range paths {
+		if dir, ok := strings.CutSuffix(p, "/"); ok {
+			out[i] = dir != "" && dir != "." && wholeFolder(sharedOK, dir)
+			continue
+		}
+		out[i] = prsize.Match(sharedOK, p)
+	}
+	return out
+}
+
+// wholeFolder reports whether a glob of globs matches every path under the folder dir: a glob with a / that
+// ends in a ** segment and matches dir itself, its ** standing for none of the segments.
+func wholeFolder(globs []string, dir string) bool {
+	for _, g := range globs {
+		g = strings.TrimSpace(g)
+		if strings.Contains(g, "/") && strings.HasSuffix(g, "/**") && prsize.Match([]string{g}, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // hasAll reports whether services include "all".
@@ -275,9 +332,17 @@ func hasAll(services []string) bool {
 // a lane for display: a plan with no dependency opens a lane, any other joins the lane of its latest
 // dependency. A plan missing from prints counts as "everything". The reasons read "shares internal/x.go with
 // v2.13", "shares the service db with v2.13", "may start all services with v2.13"; when the earlier plan is
-// "everything", "v2.13: INTERFACES §1 not readable: …"; when the plan itself is, its own Why.
+// "everything", "v2.13: INTERFACES §1 not readable: …"; when the plan itself is, its own Why. It is PlanWith
+// with no shared files.
 func Plan(names []string, prints map[string]Footprint) Lanes {
-	l := Lanes{Deps: map[string][]string{}, Why: map[string][]string{}}
+	return PlanWith(names, prints, nil)
+}
+
+// PlanWith is Plan with the globs of flow.shared_ok (v2.26 SPEC S1): paths they match do not order plans, and
+// a plan that shares only such paths with an earlier plan it is not ordered after, even through other plans,
+// gets one note per path in Shared: "also changes docs/COMMANDS.md with v2.18 (merged at its land)".
+func PlanWith(names []string, prints map[string]Footprint, sharedOK []string) Lanes {
+	l := Lanes{Deps: map[string][]string{}, Why: map[string][]string{}, Shared: map[string][]string{}}
 	fp := func(name string) Footprint {
 		if f, ok := prints[name]; ok {
 			return f
@@ -285,13 +350,19 @@ func Plan(names []string, prints map[string]Footprint) Lanes {
 		return Footprint{Everything: true, Why: "no footprint"}
 	}
 	lane := map[string]int{}
+	after := map[string]map[string]bool{} // plan -> every earlier plan it waits for, directly or not
 	for i, name := range names {
 		me := fp(name)
 		deps, why := []string{}, []string{}
+		type note struct{ plan, path string }
+		var notes []note
 		for _, earlier := range names[:i] {
 			other := fp(earlier)
-			ok, reason := Overlap(me, other)
+			ok, reason, shared := OverlapWith(me, other, sharedOK)
 			if !ok {
+				for _, p := range shared {
+					notes = append(notes, note{earlier, p})
+				}
 				continue
 			}
 			switch {
@@ -306,6 +377,18 @@ func Plan(names []string, prints map[string]Footprint) Lanes {
 			why = append(why, reason)
 		}
 		l.Deps[name], l.Why[name] = deps, why
+		after[name] = map[string]bool{}
+		for _, d := range deps {
+			after[name][d] = true
+			for e := range after[d] {
+				after[name][e] = true
+			}
+		}
+		for _, n := range notes {
+			if !after[name][n.plan] {
+				l.Shared[name] = append(l.Shared[name], "also changes "+n.path+" with "+n.plan+" (merged at its land)")
+			}
+		}
 		if len(deps) == 0 {
 			lane[name] = len(l.Lanes)
 			l.Lanes = append(l.Lanes, []string{name})

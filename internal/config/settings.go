@@ -40,11 +40,12 @@ const (
 	GroupPage     = "The page"
 	GroupLand     = "Pull requests"
 	GroupChecks   = "Checks"
+	GroupFlows    = "Flows"
 	GroupReadOnly = "Changed elsewhere"
 )
 
 // Groups are the group names in the order the page shows them.
-var Groups = []string{GroupSessions, GroupTimeouts, GroupBudget, GroupNotify, GroupPage, GroupLand, GroupChecks, GroupReadOnly}
+var Groups = []string{GroupSessions, GroupTimeouts, GroupBudget, GroupNotify, GroupPage, GroupLand, GroupChecks, GroupFlows, GroupReadOnly}
 
 // Bounds of the changeable settings (SPEC §6).
 const (
@@ -190,6 +191,9 @@ var defs = []settingDef{
 		meaning: "Niceness of a check's command, from 0 (normal priority) to 19 (lowest).", get: intOf(func(c Config) int { return c.Check.Nice })},
 	{key: "check.procs", group: GroupChecks, kind: "int", min: "0", max: "64",
 		meaning: "Cores the Go commands of a check may use; 0 means half the cores of this machine, at least 2.", get: intOf(func(c Config) int { return c.Check.Procs })},
+	{key: "flow.shared_ok", group: GroupFlows, kind: "lines",
+		meaning: "Shared files that do not order the plans of a flow (documents, skills), one glob per line: * within a folder, ** across folders, a glob with no / matches the file name in any folder; plans that share only these run side by side and their land keeps both changes. Empty: every shared file orders plans.",
+		get:     linesOf(func(c Config) []string { return c.Flow.SharedOK })},
 
 	// Read only: SPEC §6 names these, each with what changes it.
 	{key: "mcp.allow_repos", kind: "list", meaning: "Repositories the MCP server may start runs in.",

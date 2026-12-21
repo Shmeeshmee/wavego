@@ -426,9 +426,20 @@ type FlowPreview struct {
 	// Graph is the flow drawn as a tree (flowgraph.go) and AtOnce the line above it; "" with refusals.
 	Graph  template.HTML `json:"graph,omitempty"`
 	AtOnce string        `json:"at_once,omitempty"`
+	// Shared are the shared files each plan changes that did not order it (v2.26 SPEC S1), in the plans' order;
+	// empty with none or with refusals.
+	Shared []FlowShared `json:"shared"`
 	// Estimate is the estimates of the dry run drawn for under the lanes (v2.21 SPEC E2): each plan's line, the
-	// flow's in bold, the basis in small print; "" with refusals or when Create gave none.
+	// flow's in bold, the basis in small print; "" with refusals or when Create gave none. The notes of Shared
+	// are drawn above them, "<plan> also changes <path> with <plan> (merged at its land)".
 	Estimate template.HTML `json:"estimate,omitempty"`
+}
+
+// FlowShared is a plan's notes of the shared files that did not order it: "also changes docs/COMMANDS.md with
+// v2.18 (merged at its land)".
+type FlowShared struct {
+	Plan  string   `json:"plan"`
+	Notes []string `json:"notes"`
 }
 
 // flowEstimateLine is one line of a preview's estimates: whose, the numbers (or why there are none) and the basis.
@@ -445,6 +456,22 @@ func flowEstimateLineOf(plan string, e core.Estimate) flowEstimateLine {
 		}
 	}
 	return l
+}
+
+// flowSharedHTML draws the shared notes of a preview with the page's flow-shared template; "" with none.
+func flowSharedHTML(shared []FlowShared) template.HTML {
+	if len(shared) == 0 {
+		return ""
+	}
+	t, err := flowsTemplates()
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	if err := t.ExecuteTemplate(&b, "flow-shared", shared); err != nil {
+		return ""
+	}
+	return template.HTML(b.String()) // the template escaped every name and note
 }
 
 // flowEstimatesHTML draws the estimates of a preview with the page's flow-estimates template; "" with none.
@@ -473,7 +500,7 @@ func flowEstimatesHTML(es *flow.Estimates) template.HTML {
 }
 
 func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
-	pv := FlowPreview{Target: out.Target, Lanes: out.Lanes.Lanes, Waits: []FlowWait{}, Problems: out.Problems}
+	pv := FlowPreview{Target: out.Target, Lanes: out.Lanes.Lanes, Waits: []FlowWait{}, Shared: []FlowShared{}, Problems: out.Problems}
 	if pv.Lanes == nil {
 		pv.Lanes = [][]string{}
 	}
@@ -487,7 +514,13 @@ func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
 	}
 	if len(pv.Problems) == 0 {
 		pv.Graph, pv.AtOnce = FlowGraph(plans, out.Lanes.Deps, out.Lanes.Why, nil), flowAtOnce(plans, out.Lanes.Deps)
-		pv.Estimate = flowEstimatesHTML(out.Estimates)
+		for _, p := range plans {
+			if notes := out.Lanes.Shared[p]; len(notes) > 0 {
+				pv.Shared = append(pv.Shared, FlowShared{Plan: p, Notes: notes})
+			}
+		}
+		// flows.js shows the estimate's HTML under the lanes; the shared notes go there, above the estimates.
+		pv.Estimate = flowSharedHTML(pv.Shared) + flowEstimatesHTML(out.Estimates)
 	}
 	return pv
 }

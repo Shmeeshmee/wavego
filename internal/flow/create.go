@@ -15,10 +15,11 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
-// footprintOf and planLanes are FootprintOf and Plan of lanes.go; tests replace them.
+// footprintOf, planLanes and planLanesWith are FootprintOf, Plan and PlanWith of lanes.go; tests replace them.
 var (
-	footprintOf = FootprintOf
-	planLanes   = Plan
+	footprintOf   = FootprintOf
+	planLanes     = Plan
+	planLanesWith = PlanWith
 )
 
 // shapeOf is store.ShapeOf: a plan as an estimate sees it.
@@ -160,7 +161,7 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 		out.Problems = problems
 		return out, nil
 	}
-	out.Lanes = planLanes(names, prints)
+	out.Lanes = planLanesWith(names, prints, d.Cfg.Flow.SharedOK)
 	if in.DryRun {
 		out.Estimates = estimates(d, projectOf(d, root), names, loaded, out.Lanes, now)
 		return out, nil
