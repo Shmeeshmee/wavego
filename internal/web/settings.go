@@ -192,6 +192,9 @@ func (s *Server) settingsAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// maxSettingsBody bounds the body of a settings write.
+const maxSettingsBody = 64 << 10
+
 // refuseSetting answers 400 with the reason and the key it is about.
 func refuseSetting(w http.ResponseWriter, key, msg string) {
 	writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg, "key": key})
@@ -205,10 +208,14 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, errors.New("this page was started without a config file, so settings cannot be changed here"))
 		return
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+	dec := bodyDecoder(w, r, maxSettingsBody)
 	dec.UseNumber()
 	var body map[string]any
-	if err := dec.Decode(&body); err != nil || body == nil {
+	err := dec.Decode(&body)
+	if refuseTooLarge(w, err) {
+		return
+	}
+	if err != nil || body == nil {
 		refuseSetting(w, "", "The request must be a JSON object of setting and value, such as {\"run.max\": 3}.")
 		return
 	}

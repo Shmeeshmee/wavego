@@ -143,9 +143,9 @@ func TestViewRoutes(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"name":""}`: "needs a name",
 		`{"name":"` + strings.Repeat("n", 41) + `"}`:    "at most 40 characters",
-		`{"name":"x","range":"forever"}`:                "cannot be saved",
+		`{"name":"x","range":"forever"}`:                "cannot be shown",
 		`{"name":"x","range":"7d","from":"2026-11-01"}`: "not both",
-		`{"name":"x","bucket":"month"}`:                 "cannot be saved",
+		`{"name":"x","bucket":"month"}`:                 "cannot be shown",
 		`not json`:                                      "JSON object",
 	} {
 		if rec := a.do("POST", "/api/views", testToken, body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {

@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
@@ -227,8 +226,10 @@ func (s *Server) questionAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	var b answerBody
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAnswer))
-	if err := dec.Decode(&b); err != nil {
+	if err := bodyDecoder(w, r, maxAnswer).Decode(&b); err != nil {
+		if refuseTooLarge(w, err) {
+			return
+		}
 		failJSON(w, badRequest{"refused: the answer is not a JSON object {\"text\", \"verdict\"}: " + err.Error()})
 		return
 	}
