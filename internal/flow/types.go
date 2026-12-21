@@ -45,6 +45,7 @@ type Footprint struct {
 	Why        string   // when Everything: why
 	Paths      []string // cleaned, folders end in "/"
 	Services   []string // "all" for the whole stack
+	Skipped    []string // backticked §1 tokens not read as paths, in order, once each (SPEC S2)
 }
 
 // Lanes are the plans' dependencies and their display in lanes (SPEC F2).
@@ -52,6 +53,9 @@ type Lanes struct {
 	Deps  map[string][]string // plan -> earlier plans it waits for
 	Why   map[string][]string // plan -> one reason per dependency, same order
 	Lanes [][]string          // for display (SPEC F2)
+	// Shared are the notes of the shared files that did not order a plan (v2.26 SPEC S1): plan -> "also
+	// changes <path> with <plan> (merged at its land)"; a plan with none has no entry.
+	Shared map[string][]string
 }
 
 // Event is one line of a flow's events.jsonl.
@@ -106,6 +110,9 @@ type CreateOut struct {
 	// Estimates is the estimate of each plan and of the flow (v2.21 SPEC E2), in a dry run whose deps' run store
 	// estimates; nil otherwise.
 	Estimates *Estimates
+	// Skipped are each plan's backticked §1 tokens not read as paths (v2.26 SPEC S2): plan -> tokens; a plan
+	// with none has no entry.
+	Skipped map[string][]string
 }
 
 // Estimates are the estimates of a flow's dry run: each plan's, in the order given, and the flow's.

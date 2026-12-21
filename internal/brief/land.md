@@ -20,6 +20,8 @@ else. You run unattended: nobody will answer a question. Decide, say why in the 
    leave it. A suggestion needs no REPLY line; give one only if you want to answer it.
 5. Commit your changes where you are, on the detached head, with a message that says what was fixed. Do not
    create or check out a branch: wavego pushes your commits to `{head}`. Leave the working tree clean.
+6. When a conflict with the base is in a shared document both plans changed (a doc, a README, a skill): keep
+   both plans' additions, in a sensible order, and drop neither.
 
 ## When the failure is not in this pull request
 

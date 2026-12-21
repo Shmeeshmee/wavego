@@ -121,4 +121,10 @@
 {{end}}{{with .Total}}<p class="flow-estimate flow-estimate-total"><strong>The flow: {{.Text}}</strong>{{with .Basis}} <small class="meta">{{.}}</small>{{end}}</p>
 {{end}}</div>{{end}}
 
+{{/* flow-shared is the shared files of a preview that did not order a plan (v2.26 SPEC S1), drawn by
+     flowPreview above its estimates: one line per note, "<plan> also changes <path> with <plan> (merged at its land)". */}}
+{{define "flow-shared"}}<div class="flow-shared">
+{{range .}}{{$plan := .Plan}}{{range .Notes}}<p class="meta flow-shared-note" data-plan="{{$plan}}">{{$plan}} {{.}}</p>
+{{end}}{{end}}</div>{{end}}
+
 {{define "scripts"}}<script src="/static/flows.js"></script>{{end}}

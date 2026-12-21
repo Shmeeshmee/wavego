@@ -269,6 +269,7 @@ func printFlowCreate(w io.Writer, r mcp.FlowCreateOut) {
 		}
 		fmt.Fprintln(w)
 	}
+	printPlanNotes(w, r.Plans)
 	for _, p := range r.Plans { // a dry run's estimates (v2.21 SPEC E2)
 		if p.Estimate != nil {
 			fmt.Fprintf(w, "  %s: %s\n", p.Plan, p.Estimate.Line())
@@ -582,9 +583,23 @@ func printFlowAdd(w io.Writer, r mcp.FlowCreateOut) {
 		}
 		fmt.Fprintln(w)
 	}
+	printPlanNotes(w, r.Plans)
 	if r.DryRun {
 		fmt.Fprintln(w, "next: the same without --dry-run adds the plans")
 	} else {
 		fmt.Fprintf(w, "next: wavego flow status %s\n", r.Flow)
+	}
+}
+
+// printPlanNotes prints each plan's shared files that did not order it and its §1 tokens not read as paths
+// (v2.26 SPEC S1, S2).
+func printPlanNotes(w io.Writer, plans []mcp.FlowPlanOut) {
+	for _, p := range plans {
+		for _, n := range p.Shared {
+			fmt.Fprintf(w, "  %s %s\n", p.Plan, n)
+		}
+		if len(p.Skipped) > 0 {
+			fmt.Fprintf(w, "  %s: not read as paths: %s\n", p.Plan, strings.Join(p.Skipped, ", "))
+		}
 	}
 }

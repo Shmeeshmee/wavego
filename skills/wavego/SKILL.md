@@ -292,8 +292,8 @@ Use it only after a person reviewed the pull requests. Their answer on GitHub de
 | comments, no answer | nothing | fixes the comments, replies under each, waits for CI, merges |
 | request changes | `/hold` | fixes, pushes, replies, asks them for a new review; does not merge |
 
-A pull request with no word and no comment from a reviewer is skipped as not reviewed. Reviewers: the
-config's `land.reviewers`, else the signed-in GitHub user. Call it with `dry_run` first and show the user, per
+A pull request with no word or comment from a reviewer is skipped as not reviewed. Reviewers:
+`land.reviewers`, else the signed-in GitHub user. Call it with `dry_run` first and show the user, per
 PR, the answer read and what would be done; then without it, and follow it with `wave_status` and
 `wave_report` (packages `pr-<number>`: `merged`, `waiting`, `skipped`, `left`, `failed`). A fix
 session may disagree with a comment, with a reason; the pull request then waits for the reviewer. A land never
@@ -336,7 +336,7 @@ are fixed, CI is awaited, and it is merged. An answer on GitHub still wins: `/ho
 fix and wait. The dry run says `answer: reviewed (say-so)`; show the user that line.
 
 **Deploying after a merge.** A repository in `deploy.targets` deploys each merge into its default branch to
-staging by itself, through its own workflow (`wavego deploy [--commit <sha>]`; a run of kind `deploy`, package
+staging through its own workflow (`wavego deploy [--commit <sha>]`; a run of kind `deploy`, package
 `deploy-<short sha>`, shown by `wave_status` and `wave_report`). A failed workflow gets a fix session and
 a pull request it never merges. Never production; see docs/DEPLOY.md.
 
@@ -346,16 +346,19 @@ a pull request it never merges. Never production; see docs/DEPLOY.md.
 when it opens a pull request and around a land's merge; a failed mark is a warning. With `pr.max_lines` set and
 `pr: plan`, a run over it opens stacked parts "(part k of n)".
 
-**Stacked pull requests** are landed bottom up. Once the lower one is merged, an upper one is re-pointed to
-its branch, updated, its CI awaited, then merged. If the lower one was not merged, the upper one waits and says why.
+**Stacked pull requests** land bottom up: once the lower one merged, the upper one is re-pointed, updated, its CI
+awaited, and merged; else it waits and says why.
 
 ### Flows: `wave_flow`, and `wave_sync`
 
 A flow runs stored plans of one repository in order: each plan's run starts when the earlier plans it overlaps
-(by the paths of its `INTERFACES.md §1` and its services) have merged, runs that cannot clash go side by side, and
+(by its `INTERFACES.md §1` paths and services) have merged, runs that cannot clash go side by side, and
 each pull request is landed `--reviewed`. So creating a flow is the owner's blessing: call `create` only when
-they asked for it, with `dry_run` first; show the lanes and each `estimate`. Plans must be stored (`wave_plan put`);
-keep `INTERFACES.md §1` to paths, or the plan counts as touching everything and runs alone. `branch: true` puts
+they asked for it, with `dry_run` first; show the lanes, notes and each `estimate`. Plans must be stored (`wave_plan put`).
+`INTERFACES.md §1` should name files (`internal/x/y.go`, `docs/`), not identifiers (`core.Forge`, listed
+by the dry run as not read as paths); a row with no path counts as touching everything and runs alone. Plans that
+share only docs (`flow.shared_ok`: `docs/**`, `*.md`, `skills/**`) run side by side, noted "also changes <file> with
+<plan>"; a later conflict there keeps both. `branch: true` puts
 the flow on `flow/<name>` with one closing pull request, which the flow never lands. Follow it with `status`. A
 plan whose run was split lands all its parts in order. A plan stuck after its land is a `flow` question in
 `wave_answer`: read it out and answer only with the user's words (`skip` or `retry`).
@@ -413,8 +416,8 @@ There is none after an owner stop, a budget stop, for a cancelled waiting run or
 ### A run stopped by a hold
 
 A run whose status reads "stopped: on hold before 1.1 (batch 2)" did not fail: the plan marks that package `hold`
-because it needs a person's decision, its batch and package are `held` and its integration is `not started`. There
-is no triage for it. Do not treat it as an error and do not propose a fix.
+for a person's decision; its batch and package are `held`, its integration `not started`, and there is no triage.
+Do not treat it as an error or propose a fix.
 
 Tell the owner which package is held and what the hold is for (the plan's notes for it, and the reports of the
 batches before). Release it with `wave_resume` and `unhold: ["1.1"]` (or `["all"]`) **only after the owner says
@@ -423,8 +426,7 @@ refused: read the refusal to the owner.
 
 ### Rate limits
 
-When a session hits a rate limit the machine's queue pauses until the limit resets; the sessions it stopped are
-resumed by themselves once. A run that seems stuck may be paused: `wave_queue` says until when.
+A rate limit pauses the machine's queue until it resets; the sessions it stopped resume by themselves once. A run that seems stuck may be paused: `wave_queue` says until when.
 
 ### Memory
 
@@ -439,7 +441,7 @@ A package stopped this way a third time fails with stage `oom`: suggest fewer se
 ### Budget
 
 A run with a budget (`# budget:`, `run.budget` or `--budget`) drains when its cost reaches it: running sessions
-finish, nothing new starts, and the run ends `stopped` with the reason. It is not a failure. Tell the user the cost so far and that `wavego resume <run-id> --budget <dollars>` continues it;
+finish, nothing new starts, and the run ends `stopped` with the reason. Not a failure: tell the user the cost so far and that `wavego resume <run-id> --budget <dollars>` continues it;
 `wave_resume` keeps the old budget, so it refuses a run already at it.
 
 ### Notifications
@@ -450,7 +452,7 @@ The user is notified when a run ends or needs them. Do not poll.
 
 `wavego watch` shows the active and waiting runs live in the user's terminal.
 
-`wavego serve` (on the command line) shows a local page at `http://127.0.0.1:7878/`; you cannot open it, but
+`wavego serve` shows a local page at `http://127.0.0.1:7878/`; you cannot open it, but
 you can give the user an address to paste. Its parts:
 
 - **Queue** (`/`) and the run and package pages (`/runs/<run-id>`, `/runs/<run-id>/<pkg>`): what runs and waits,
@@ -464,7 +466,7 @@ you can give the user an address to paste. Its parts:
   (`finished|stopped|interrupted|cancelled|running`), `kind` (`plan|land|integration`), `pkg`, `class` (`bare|stack|svc`),
   `type` (`none` for packages without one), `pr` (`merged|open|none`), `outcome` (`resumed|pressure|uncapped|ratelimited`); commas give several values, a
   leading `-` leaves them out, a word without a key matches the run id, plan folder and title. Examples:
-  `/overview?range=30d&q=project:example-app model:opus`, `/overview?q=status:stopped,interrupted -kind:land`. An unknown term is ignored. When the user
+  `/overview?range=30d&q=project:example-app model:opus`, `/overview?q=status:stopped,interrupted -kind:land`. When the user
   asks what runs cost or which packages are slow, give them such an address; its insights say why runs stop.
 - The **run page** has a **timeline** of packages and integrations and, while the run is active, a **forecast**. When the
   user asks when a run will be done, give `wave_status`'s forecast and point them to the run page.
@@ -475,9 +477,8 @@ you can give the user an address to paste. Its parts:
   When the user asks why one run cost or took more than another, give them that address.
 - Whether a smaller model pays off: give them `/overview?range=30d&q=type:docs` ("Models by type").
 - **Settings** (`/settings`): every setting with value, default and meaning. The user can change tuning values
-  there (sessions at once, memory, the inlined reads' sizes, timeouts, budget, desktop notification, the
-  page's refresh, the check limits, land merge method, rounds, CI wait, re-runs and red-base wait); a running run picks a change up for the sessions that
-  start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules, the
+  there (sessions at once, memory, inlined reads, timeouts, budget, notification, refresh, checks, land,
+  flows); a running run picks a change up for the sessions that start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules, the
   default model and effort, reviewers and the page's address stay in the terminal or the config file. It is
   the user's page: never write to it, to `/api/settings`, `/api/views` or a run's actions yourself.
 - **Flows** (`/flows`): the user's flows and their plans; its Start, Stop and Resume buttons are the user's.

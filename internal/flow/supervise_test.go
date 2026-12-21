@@ -212,13 +212,14 @@ func newHarness(t *testing.T) *harness {
 	h.runner.On("git symbolic-ref", core.Response{Stdout: "origin/main\n"})
 	h.runner.On("git rev-parse --verify", core.Response{Exit: 1})
 	h.runner.On("systemctl", core.Response{Exit: 3})
-	oldStore, oldFp, oldLanes, oldExe, oldAlive := storeOf, footprintOf, planLanes, executable, pidAlive
+	oldStore, oldFp, oldLanes, oldLanesWith, oldExe, oldAlive := storeOf, footprintOf, planLanes, planLanesWith, executable, pidAlive
 	t.Cleanup(func() {
-		storeOf, footprintOf, planLanes, executable, pidAlive = oldStore, oldFp, oldLanes, oldExe, oldAlive
+		storeOf, footprintOf, planLanes, planLanesWith, executable, pidAlive = oldStore, oldFp, oldLanes, oldLanesWith, oldExe, oldAlive
 	})
 	storeOf = func(Deps) (flowStore, error) { return h.fs, nil }
 	footprintOf = func(src core.PlanSource) Footprint { return Footprint{Paths: h.paths[src.Name()]} }
 	planLanes = fakeLanes
+	planLanesWith = func(names []string, prints map[string]Footprint, _ []string) Lanes { return fakeLanes(names, prints) }
 	executable = func() (string, error) { return "/bin/wavego", nil }
 	pidAlive = func(int) bool { return false }
 	return h
