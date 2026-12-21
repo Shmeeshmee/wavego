@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"path/filepath"
 	"sort"
@@ -210,8 +211,48 @@ type putOut struct {
 	Batches  [][]string          `json:"batches,omitempty"`
 	Turns    []string            `json:"turns,omitempty"` // each package's turn budget (v2.20 SPEC B1)
 	Warnings []string            `json:"warnings,omitempty"`
+	Estimate *planEstimateOut    `json:"estimate,omitempty"` // the plan's wall time and cost (v2.21 SPEC E2)
 	Stored   bool                `json:"stored"`
 	Problems []planstore.Problem `json:"problems,omitempty"`
+}
+
+// planEstimateOut is a core.Estimate as the tools answer it (v2.21 SPEC E2): the wall times written as the
+// estimate line writes them and the costs in dollars, low, middle and high, with the basis; or only none,
+// the reason it has no numbers.
+type planEstimateOut struct {
+	Wall  []string  `json:"wall,omitempty"`
+	Cost  []float64 `json:"cost,omitempty"`
+	Basis int       `json:"basis,omitempty"`
+	From  string    `json:"from,omitempty"`
+	None  string    `json:"none,omitempty"`
+}
+
+// estimateOf is the answer of an estimate.
+func estimateOf(e core.Estimate) *planEstimateOut {
+	if e.None != "" {
+		return &planEstimateOut{None: e.None}
+	}
+	o := &planEstimateOut{Basis: e.Basis, From: e.From}
+	for i := range e.Wall {
+		o.Wall = append(o.Wall, core.EstimateDuration(e.Wall[i]))
+		o.Cost = append(o.Cost, math.Round(e.Cost[i]*100)/100)
+	}
+	return o
+}
+
+// planEstimate estimates a stored plan through the run store when it is a core.Estimator (*store.Store is),
+// nil when it is not or the plan cannot be read. The session limit is memory.max_sessions as the defaults
+// give it.
+func (s *server) planEstimate(src core.PlanSource, project string) *planEstimateOut {
+	est, ok := s.d.Store.(core.Estimator)
+	if !ok || src == nil {
+		return nil
+	}
+	p, err := plan.Load(src)
+	if err != nil {
+		return nil
+	}
+	return estimateOf(est.EstimatePlan(store.ShapeOf(p, project, config.Default().Memory.MaxSessions), s.d.Now()))
 }
 
 type fileOut struct {
@@ -279,10 +320,11 @@ func (s *server) planPut(repo, project, name string, files map[string]string) (s
 		return jsonResult(putOut{Stored: false, Problems: bad})
 	}
 	var warnings, turns []string
+	var checked core.PlanSource
 	hist := s.planHistory(repo, project)
 	check := func(src core.PlanSource) []planstore.Problem {
 		p, w, tl := checkPlan(src, &hist)
-		warnings, turns = w, tl
+		warnings, turns, checked = w, tl, src
 		return p
 	}
 	info, problems, err := s.d.Plans.Put(project, name, data, check)
@@ -295,7 +337,8 @@ func (s *server) planPut(repo, project, name string, files map[string]string) (s
 	if id := s.activeOfStored(repo, project, name); id != "" {
 		warnings = append(warnings, fmt.Sprintf("run %s of this plan is active; it keeps the version it started with", id))
 	}
-	return jsonResult(putOut{Name: name, Packages: info.Packages, Batches: info.Batches, Turns: turns, Warnings: warnings, Stored: true})
+	return jsonResult(putOut{Name: name, Packages: info.Packages, Batches: info.Batches, Turns: turns, Warnings: warnings,
+		Estimate: s.planEstimate(checked, project), Stored: true})
 }
 
 func (s *server) planGet(project, name, file string) (string, error) {
