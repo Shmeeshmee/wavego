@@ -174,6 +174,7 @@ func TestDisagreementTurnsMergeIntoWaiting(t *testing.T) {
 // logs, and is then left.
 func TestFailingCIGetsOneMoreSessionThenLeft(t *testing.T) {
 	w := newWorld(t)
+	w.cfg.Land.RerunFailed = 0 // no re-run of the failed jobs (v2.25 L2), so every CI wait is a fix session
 	w.pr(7, "feat/demo", "main")
 	w.forge.Lock()
 	w.forge.ChecksOf[7] = []core.Check{{Name: "test", State: "fail", RunID: "r1"}, {Name: "lint", State: "pass"}}
