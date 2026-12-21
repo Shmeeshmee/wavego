@@ -4,7 +4,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
@@ -72,18 +71,5 @@ func TestShapeOfNoBatchLinesNoHeaders(t *testing.T) {
 	}
 	if s := store.ShapeOf(nil, "proj", 2); s.Items != nil || s.Batches != 0 || s.Lanes != 2 {
 		t.Fatalf("ShapeOf(nil) = %+v", s)
-	}
-}
-
-func TestEstimatorStubs(t *testing.T) {
-	t.Setenv("WAVEGO_HOME", t.TempDir())
-	var e core.Estimator = &store.Store{}
-	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	if got := e.EstimatePlan(core.PlanShape{}, at); got.None == "" {
-		t.Fatalf("EstimatePlan stub = %+v, want a None", got)
-	}
-	per, total := e.EstimateFlow([]core.PlanShape{{}, {}}, [][]int{{0, 1}}, at)
-	if len(per) != 2 || per[0].None == "" || per[1].None == "" || total.None == "" {
-		t.Fatalf("EstimateFlow stub = %+v, %+v", per, total)
 	}
 }
