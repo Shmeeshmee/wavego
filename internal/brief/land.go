@@ -24,6 +24,7 @@ type LandInput struct {
 	Worktree, ReportPath, BriefPath string
 	Round                           int
 	Note                            string // the owner's note for every fix session of the land (v2.16 SPEC N1); "" for none
+	CINote                          string // what the land found about the failing checks before this session (v2.25 SPEC L4), such as "re-run failed again"; "" for none
 }
 
 // MaxLandNote is the most characters a land's note may have (v2.16 SPEC N1).
@@ -189,6 +190,10 @@ func Land(in LandInput) (Output, error) {
 	if len(in.Decision.Failing) > 0 {
 		var l strings.Builder
 		l.WriteString("# Failing checks\n\nMake each pass. The log is the tail of the check's output.")
+		if note := strings.TrimRight(oneLine(in.CINote), "."); note != "" {
+			l.WriteString("\n\nWhat wavego found before this session: " + note + ". If the cause is outside this " +
+				"pull request's changes, see \"When the failure is not in this pull request\" above.")
+		}
 		for _, ch := range in.Decision.Failing {
 			fmt.Fprintf(&l, "\n\n## Check `%s`\n\n", ch.Name)
 			log := strings.TrimSpace(in.Logs[ch.Name])

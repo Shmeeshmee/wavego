@@ -35,6 +35,7 @@ type pr struct {
 	commented  bool              // the comment of a merge on local checks was posted
 	oomStops   int               // stops of the memory guard so far: a second leaves the pull request (v2.0 SPEC §3)
 	copilot    string            // waitCopilot's note, added to the reason of the merge (v2.14 SPEC C1); "" for none
+	ciNote     string            // what the CI loop found before the fix session ("re-run failed again", "passes on main"), for its brief (v2.25 SPEC L4); "" for none
 }
 
 // land takes one pull request from its decision to its result, and records it.
@@ -282,6 +283,10 @@ func (x *pr) fix(conflict bool) (res result, ok bool) {
 	replies := landReplies(report)
 	if head == start {
 		if needsCommit(dec, conflict, replies) {
+			if why := notInPR(report); why != "" {
+				return result{verdict: core.VerdictLeft, stage: core.StageCI, commit: head, keep: true,
+					reason: "the fix session found the failure outside this pull request: " + why}, false
+			}
 			return result{verdict: core.VerdictFailed, stage: core.StageVerify, commit: head, keep: true,
 				reason: "the session made no commit; nothing was pushed"}, false
 		}
