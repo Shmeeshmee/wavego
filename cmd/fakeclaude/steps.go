@@ -67,6 +67,10 @@ func defaultScript(c place, resumed bool) []step {
 		return []step{mk("merge", []string{}), mk("report", report)}
 	}
 	report := fmt.Sprintf("PACKAGE: %s\nSTATUS: done\n", c.pkg)
+	if c.findings != "" && !resumed {
+		// A test session: it tests, finds nothing and changes nothing in its worktree.
+		return []step{mk("findings", []any{}), mk("report", report)}
+	}
 	if resumed && c.pkg != "" && c.fakeDir != "" {
 		return []step{mk("record_prompt", c.name+".resumed.md"), mk("report", report)}
 	}
@@ -178,6 +182,15 @@ func (e *executor) do(st step, c sub) (code int, stop bool) {
 		e.turnsOn(n, files, str(st["tool"]), time.Duration(ms)*time.Millisecond, c)
 	case st["report"] != nil:
 		e.report(str(st["report"]), c)
+	case st["findings"] != nil:
+		// {"findings": [{"title": ..., "area": ..., "evidence": ["shot.png"]}], "files": {"shot.png": "..."}}: a
+		// test session's result (v2.23 T2): each file is written relative to the folder of $WAVEGO_FINDINGS, as
+		// the evidence the findings name, then the findings as findings.json at $WAVEGO_FINDINGS.
+		countTurn()
+		if err := e.findings(st["findings"], st["files"], c); err != nil {
+			warn("fakeclaude: findings step: %v", err)
+			return 2, true
+		}
 	case st["ask"] != nil:
 		// {"ask": ["question", ...], "default": "what it would do"}: the session writes a report with
 		// STATUS: question, QUESTION: (numbered) and DEFAULT:, and ends there (v2.12 SPEC Q2). Commit first
@@ -424,6 +437,44 @@ func (e *executor) write(rel, text string, c sub) {
 		return
 	}
 	e.s.toolResult(id, "File created successfully at: "+path, false, "Write", c)
+}
+
+// findings writes the evidence files next to $WAVEGO_FINDINGS, then the findings there, each as a Write call.
+func (e *executor) findings(list, files json.RawMessage, c sub) error {
+	path := e.ctx.findings
+	if path == "" {
+		return errors.New("$WAVEGO_FINDINGS is not set: only a test session writes findings")
+	}
+	var fs []json.RawMessage
+	if err := json.Unmarshal(list, &fs); err != nil {
+		return fmt.Errorf("findings: want a list: %v", err)
+	}
+	var evidence map[string]string
+	if files != nil {
+		if err := json.Unmarshal(files, &evidence); err != nil {
+			return fmt.Errorf("files: want an object of relative path to text: %v", err)
+		}
+	}
+	names := make([]string, 0, len(evidence))
+	for name := range evidence {
+		if filepath.IsAbs(name) || !filepath.IsLocal(name) {
+			return fmt.Errorf("files: %q is not a path inside the findings folder", name)
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		e.write(filepath.Join(filepath.Dir(path), name), evidence[name], c)
+	}
+	if fs == nil {
+		fs = []json.RawMessage{}
+	}
+	b, err := json.MarshalIndent(fs, "", "  ")
+	if err != nil {
+		return err
+	}
+	e.write(path, string(b)+"\n", c)
+	return nil
 }
 
 // bash shows one Bash call and runs the git commands behind it in order.
