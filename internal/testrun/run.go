@@ -20,6 +20,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/queue"
+	"github.com/Shmeeshmee/wavego/internal/session"
 )
 
 // The test run (v2.23 T2): one package per area, all in one batch, each session in a detached worktree of the
@@ -645,7 +646,7 @@ func (t *run) area(ctx context.Context, p core.PackageID, a Area) areaResult {
 		AddDirs:  []string{dir}, StrictMCP: d.Cfg.Run.MCP == "none", Env: env,
 		StreamPath: filepath.Join(dir, "stream.jsonl"), StderrPath: filepath.Join(dir, "stderr.log"),
 		Timeout: timeout, IdleTimeout: d.Cfg.Run.StallTimeout, RequireCap: d.Cfg.Memory.RequireCap,
-		SessionID: newUUID(),
+		SessionID: newUUID(), Scope: ScopeName(t.id, string(p)),
 	}
 	var lease core.SessionLease
 	if d.Leaser != nil {
@@ -667,8 +668,15 @@ func (t *run) area(ctx context.Context, p core.PackageID, a Area) areaResult {
 		if i, ok := l.(interface{ ID() string }); ok {
 			id = i.ID()
 		}
+		if d.Cfg.Memory.Cap {
+			spec.MemMax = session.CapFor(est)
+		}
 		t.emit(core.EvPkgQueued, 1, p, core.PkgQueuedData{Lease: id, Estimate: est, Class: core.ClassStack})
 		t.emit(core.EvPkgAdmitted, 1, p, core.PkgAdmittedData{WaitedMS: d.Clock.Since(started).Milliseconds()})
+	}
+	if spec.MemMax == 0 && d.Cfg.Memory.Cap {
+		// No queue estimate (no leaser): the floor of a package session's cap.
+		spec.MemMax = session.CapFor(0)
 	}
 	if d.Launcher == nil {
 		return areaResult{status: core.VerdictFailed, reason: "no session launcher; this is a bug in wavego"}
@@ -723,6 +731,18 @@ func (t *run) area(ctx context.Context, p core.PackageID, a Area) areaResult {
 		out = areaResult{status: core.VerdictFailed, reason: err.Error()}
 	}
 	return out
+}
+
+// ScopeName is the systemd unit of a test session (v2.24 X3): wavego-<run>-<area>.scope, as a package
+// session's, with every character outside letters, digits, - and _ made _.
+func ScopeName(runID, pkg string) string {
+	clean := strings.Map(func(c rune) rune {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' {
+			return c
+		}
+		return '_'
+	}, runID+"-"+pkg)
+	return "wavego-" + clean + ".scope"
 }
 
 // sessionFailure says in a line why a session did not end well.

@@ -13,9 +13,13 @@ import (
 // WriteStatus prints the status of one run: a header and the table of its batches and packages.
 func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 	s := v.State
-	if v.IsLand() {
+	switch {
+	case v.IsTest():
+		t := v.Test()
+		fmt.Fprintf(w, "run %s  %s  test of %s on %s %s\n", v.ID, s.Project, dash(short(t.Commit)), dash(t.Where), dash(t.BaseURL))
+	case v.IsLand():
 		fmt.Fprintf(w, "run %s  %s  land of %d pull requests\n", v.ID, s.Project, len(v.LandRows()))
-	} else {
+	default:
 		fmt.Fprintf(w, "run %s  %s  %s  %s\n", v.ID, s.Project, s.Plan, s.Feature)
 	}
 	status := statusText(s, s.Reason)
@@ -63,6 +67,9 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", b.N, p.ID, p.Status, dash(p.Session.Model),
 				dash(p.Session.Effort), Dur(pkgTime(p, now)), wait, Tokens(p.Session.Usage.Total()),
 				UsageCost(p.Session.Usage), Bytes(p.Session.PeakBytes), dash(note))
+		}
+		if v.IsTest() {
+			continue // a test run never integrates (v2.24 X3)
 		}
 		status, note := v.integrationResult(b), ""
 		if f, ok := v.IntFail[b.N]; ok {
@@ -186,7 +193,7 @@ func dash(s string) string {
 // StatusDoc is the --json form of one run's status.
 type StatusDoc struct {
 	ID      string     `json:"id"`
-	Kind    string     `json:"kind"` // "plan" | "land"
+	Kind    string     `json:"kind"` // "plan" | "land" | "test"
 	Project string     `json:"project"`
 	Repo    string     `json:"repo"`
 	Plan    string     `json:"plan"`
@@ -207,6 +214,8 @@ type StatusDoc struct {
 	Batches   []BatchDoc `json:"batches"`
 	// PullRequests is a land run's table: one row per pull request (absent for a plan run).
 	PullRequests []LandRow `json:"pull_requests,omitempty"`
+	// Test is a test run's header and outcome (v2.24 X3; absent for any other run).
+	Test *TestInfo `json:"test,omitempty"`
 }
 
 // BatchDoc is one batch in a StatusDoc.
@@ -279,6 +288,10 @@ func (v *View) Doc(now time.Time) StatusDoc {
 	}
 	if v.IsLand() {
 		d.Kind, d.PullRequests = core.RunKindLand, v.LandRows()
+	}
+	if v.IsTest() {
+		t := v.Test()
+		d.Kind, d.Test = core.RunKindTest, &t
 	}
 	for _, b := range s.Batches {
 		bd := BatchDoc{N: b.N, Status: b.Status, PreHead: b.PreHead, Head: b.Head, Packages: []PkgDoc{}}
