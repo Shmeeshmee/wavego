@@ -141,6 +141,7 @@ var toolDefs = []toolDef{
 			`"branch":{"type":"string","description":"the branch to switch to and fast-forward; default the remote's default branch"}` +
 			`},"required":["repo"],"additionalProperties":false}`)},
 	ticketsDef,
+	testDef,
 }
 
 // call runs one tool with its raw arguments. ok is false when the tool does not exist.

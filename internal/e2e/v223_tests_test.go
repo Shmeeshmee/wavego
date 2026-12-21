@@ -322,9 +322,7 @@ func TestE2EV223DeployTestsFile(t *testing.T) {
 	// The findings became issues.
 	for _, w := range eventsOf[core.WarningData](t, evs, core.EvWarning) {
 		if strings.Contains(w.Text, noIssueForge) {
-			// Remove this check with the fix: testDeps in internal/cli/test.go takes its issues from forge.New,
-			// which is no core.IssueForge, so `wavego test` files nothing.
-			t.Skipf("integration: `wavego test` has no issue forge (%q); the rest of this scenario needs it", w.Text)
+			t.Errorf("`wavego test` had no issue forge: %q", w.Text)
 		}
 	}
 	s := issueState(t, f)

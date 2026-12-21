@@ -19,6 +19,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	bg "github.com/Shmeeshmee/wavego/internal/detach"
+	"github.com/Shmeeshmee/wavego/internal/forge"
 	"github.com/Shmeeshmee/wavego/internal/gitx"
 	"github.com/Shmeeshmee/wavego/internal/questions"
 	"github.com/Shmeeshmee/wavego/internal/queue"
@@ -70,6 +71,9 @@ var startTest = func(cmd *cobra.Command, o testrun.Options) error {
 // testJira is the Jira forge of a repository of tickets.jira_projects; tests replace it.
 var testJira = questions.JiraForge
 
+// newIssues returns the issue forge of a repository whose forge files none; tests replace it.
+var newIssues = func(root string) core.IssueForge { return forge.NewIssues(root, core.ExecRunner{}) }
+
 // testDeps are the deps of a test run from those of the command line: its sessions under the machine's queue
 // as kind test (T2), its findings filed through the repository's forge.
 func testDeps(d sched.Deps, f core.Forge, out io.Writer) testrun.Deps {
@@ -77,6 +81,8 @@ func testDeps(d sched.Deps, f core.Forge, out io.Writer) testrun.Deps {
 		Pub: d.Publisher, Clock: d.Clock, Runner: d.Runner, Out: out}
 	if i, ok := f.(core.IssueForge); ok {
 		td.Issues = i
+	} else if f != nil {
+		td.Issues = newIssues(d.Repo.Root())
 	}
 	if root := d.Repo.Root(); d.Cfg.Tickets.JiraProject(root) != "" {
 		// A repository of tickets.jira_projects files its findings as Jira tickets, never as GitHub issues.

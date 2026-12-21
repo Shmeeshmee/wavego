@@ -147,6 +147,20 @@ func TestTestDeps(t *testing.T) {
 	}
 }
 
+// TestTestDepsPlainForge: a forge that files no issues (the gh forge of newForge) gets the repository's issue
+// forge, so `wavego test` files its findings.
+func TestTestDepsPlainForge(t *testing.T) {
+	iss := forgetest.NewIssues("bot")
+	old := newIssues
+	t.Cleanup(func() { newIssues = old })
+	var root string
+	newIssues = func(r string) core.IssueForge { root = r; return iss }
+	d := sched.Deps{Repo: fakeRootRepo{root: "/src/app"}}
+	if td := testDeps(d, forgetest.New("bot"), nil); td.Issues != iss || root != "/src/app" {
+		t.Errorf("plain forge: Issues %v, root %q", td.Issues, root)
+	}
+}
+
 // TestTestDepsJira: a repository of tickets.jira_projects files its findings through its Jira project, never on
 // GitHub; when Jira cannot be reached it files them nowhere, with a warning.
 func TestTestDepsJira(t *testing.T) {

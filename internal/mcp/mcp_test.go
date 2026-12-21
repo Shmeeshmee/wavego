@@ -341,6 +341,7 @@ func TestRepositoryOutsideTheListIsRefusedByEveryTool(t *testing.T) {
 		ToolAnswer:   {"action": "answer", "id": "p:" + alphaRun + ":1.1", "text": "yes"},
 		ToolFlow:     {"action": "create", "repo": outside, "plans": []string{"demo"}},
 		ToolSync:     {"repo": outside},
+		ToolTest:     {"repo": outside},
 	}
 	if len(cases) != len(Tools) {
 		t.Fatalf("a tool is missing from the cases")

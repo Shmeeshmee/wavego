@@ -355,6 +355,9 @@ func (x *deployer) test(ctx context.Context, emit func(string, int, core.Package
 		Pub: d.Pub, Clock: d.Clock, Runner: d.Runner, Out: d.Out}
 	if f, ok := d.Forge.(core.IssueForge); ok {
 		td.Issues = f
+	} else if d.Forge != nil && d.Runner != nil {
+		// The gh forge files no issues itself; the repository's issue forge does.
+		td.Issues = forge.NewIssues(d.Repo.Root(), d.Runner)
 	}
 	_, err := startTests(ctx, td, testrun.Options{Where: testrun.WhereStaging, Commit: sha,
 		After: testrun.Link{Deploy: id}, Detach: true})

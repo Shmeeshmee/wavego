@@ -10,7 +10,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/mcp"
 )
 
-// TestSkillTools: the skill's opening list names all thirteen tools, every wave_* name in it is a tool of the server,
+// TestSkillTools: the skill's opening list names all fourteen tools, every wave_* name in it is a tool of the server,
 // every parameter it shows as `name: value` or after a tool name exists in the MCP schemas, it has a short
 // "Setting up" section, and it stays under 40 000 bytes.
 func TestSkillTools(t *testing.T) {
@@ -23,8 +23,8 @@ func TestSkillTools(t *testing.T) {
 	if len(b) >= 40000 {
 		t.Errorf("SKILL.md is %d bytes, limit 40000", len(b))
 	}
-	if len(mcp.Tools) != 13 {
-		t.Fatalf("the server has %d tools, want 13", len(mcp.Tools))
+	if len(mcp.Tools) != 14 {
+		t.Fatalf("the server has %d tools, want 14", len(mcp.Tools))
 	}
 	opening, _, _ := strings.Cut(s, "## When to use it")
 	known := map[string]bool{}
