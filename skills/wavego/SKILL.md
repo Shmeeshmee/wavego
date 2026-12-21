@@ -42,7 +42,7 @@ The loop:
 2. **`wave_plan` with `action: "put"`**: `repo`, `name` (lowercase letters, digits, `.`, `-`, `_`; at most 64
    characters, not starting with a dot or `.put-` and not ending in `.prev`) and `files`, a map of file name to
    text.
-3. **Show the owner the answer**: the number of packages, the batches and every warning. With `stored: false`
+3. **Show the owner the answer**: the packages, batches, warnings and the `estimate` (time and cost, low to high, basis): read it out before a start. With `stored: false`
    fix all the `problems` it lists and put it again.
 4. When the owner says go, **`wave_start` by name** (`plan: "<name>"`). No commit and no `prepare` is needed, and
    the owner's folder may be on any branch with any changes. wavego makes the feature branch from the plan's
@@ -284,7 +284,7 @@ SPEC that sessions rarely need to ask.
 the feature branch is checked out in a folder that has changes or is another tool's worktree: tell the user what
 it said (it names the folder). A name that is also a folder of the repository is refused until you say which. A
 plan that builds on an earlier plan's branch not yet merged names that branch in `# base:` (it is then also the
-pull request's target). A run works in `../<repo>-<prefix>-run` and never touches the owner's folder.
+pull request's target). A run works in `../<repo>-<prefix>-run`, never in the owner's folder.
 
 ### Landing reviewed pull requests: `wave_land`
 
@@ -351,7 +351,7 @@ the upper one waits and says why.
 A flow runs stored plans of one repository in order: each plan's run starts when the earlier plans it overlaps
 (by the paths of its `INTERFACES.md §1` and its services) have merged, runs that cannot clash go side by side, and
 each pull request is landed `--reviewed`. So creating a flow is the owner's blessing: call `create` only when
-they asked for it, with `dry_run` first; show the lanes. Plans must be stored (`wave_plan put`);
+they asked for it, with `dry_run` first; show the lanes and each `estimate`. Plans must be stored (`wave_plan put`);
 keep `INTERFACES.md §1` to paths, or the plan counts as touching everything and runs alone. `branch: true` puts
 the flow on `flow/<name>` with one closing pull request, which the flow never lands. Follow it with `status`. A
 plan stuck after its land is a `flow` question in `wave_answer`: read it out and answer only with the user's

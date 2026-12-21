@@ -134,6 +134,8 @@ nothing and the `claude` command uses its own default. Values are passed unchang
 
 ### Turn budgets
 
+`wave_plan put` and `wavego run --dry-run` also give an estimate of the plan's wall time and cost from past runs
+([Estimates](COMMANDS.md#estimates)).
 A package finishes in about 40 turns. `wave_plan put` and `wavego run --dry-run` list each package's estimate and
 warn about each one over `run.turn_too_big` (default 60): split it. A package that passes its budget times
 `run.turn_budget_margin` is asked to wrap up; see [SETTINGS.md](SETTINGS.md#turn-budgets-and-the-wrap-up).
