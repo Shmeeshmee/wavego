@@ -48,6 +48,7 @@ func newMCPCmd() *cobra.Command {
 				AllowParents: cfg.MCP.AllowParents,
 				LoadConfig:   loadMCPConfig,
 				TurnTooBig:   loadTurnTooBig,
+				MaxSessions:  loadMaxSessions,
 				Store:        st,
 				OpenQueue:    func() (core.Queue, error) { return queue.Open(cfg.Home, cfg.Memory, mem.NewProbe()) },
 				Runner:       core.ExecRunner{},
@@ -75,4 +76,14 @@ func loadTurnTooBig() int {
 		return 0
 	}
 	return c.Run.TurnTooBig
+}
+
+// loadMaxSessions reads memory.max_sessions of the config file again, for every estimate of wave_plan put; 0
+// (the default) when the file cannot be read.
+func loadMaxSessions() int {
+	c, err := config.Load()
+	if err != nil {
+		return 0
+	}
+	return c.Memory.MaxSessions
 }

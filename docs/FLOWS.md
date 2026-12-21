@@ -28,7 +28,8 @@ branch `flow/<name>` that already exists.
 The id is `flow-<YYYYMMDD>-<HHMMSS>`; `--name` defaults to the date and time part of it. A flow lives in
 `$WAVEGO_HOME/flows/<project>/<id>/`: `flow.json` (repository, plans in order, target, branch flag, created) and
 `events.jsonl`, one JSON event per line, appended. `--dry-run` checks the same, writes nothing and returns the
-lanes. The supervisor starts detached as the unit `wavego-flow-<id>` (log `supervisor.log` in the flow's folder).
+lanes and an estimate per plan and for the flow (`estimate`, [Commands](COMMANDS.md#estimates)): the plans' runs plus their lands,
+lanes side by side, lands one at a time. The supervisor starts detached as the unit `wavego-flow-<id>` (log `supervisor.log` in the flow's folder).
 
 ## F2 Lanes: which plans may run side by side
 

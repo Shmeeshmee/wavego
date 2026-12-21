@@ -85,6 +85,9 @@ type Deps struct {
 	// TurnTooBig reads run.turn_too_big for the turn warnings of wave_plan put (v2.20 SPEC B1); it is called
 	// at every plan check. Nil, or 0: the default.
 	TurnTooBig func() int
+	// MaxSessions reads memory.max_sessions for the estimate of wave_plan put (v2.21 SPEC E2); it is called at
+	// every put. Nil, or 0: the default.
+	MaxSessions func() int
 	// Project names the project of a repository; nil: the run store's name for it (as runs are named).
 	Project func(repo string) (string, error)
 	// ResolvePlan is cli.ResolvePlan for the repository at repo; nil: wave_start takes plan folders only.

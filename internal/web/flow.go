@@ -408,6 +408,50 @@ type FlowPreview struct {
 	// Graph is the flow drawn as a tree (flowgraph.go) and AtOnce the line above it; "" with refusals.
 	Graph  template.HTML `json:"graph,omitempty"`
 	AtOnce string        `json:"at_once,omitempty"`
+	// Estimate is the estimates of the dry run drawn for under the lanes (v2.21 SPEC E2): each plan's line, the
+	// flow's in bold, the basis in small print; "" with refusals or when Create gave none.
+	Estimate template.HTML `json:"estimate,omitempty"`
+}
+
+// flowEstimateLine is one line of a preview's estimates: whose, the numbers (or why there are none) and the basis.
+type flowEstimateLine struct {
+	Plan, Text, Basis string
+}
+
+func flowEstimateLineOf(plan string, e core.Estimate) flowEstimateLine {
+	text := strings.TrimPrefix(e.Line(), "estimate: ")
+	l := flowEstimateLine{Plan: plan, Text: text}
+	if e.None == "" {
+		if i := strings.LastIndex(text, ", from "); i >= 0 {
+			l.Text, l.Basis = text[:i], text[i+2:]
+		}
+	}
+	return l
+}
+
+// flowEstimatesHTML draws the estimates of a preview with the page's flow-estimates template; "" with none.
+func flowEstimatesHTML(es *flow.Estimates) template.HTML {
+	if es == nil {
+		return ""
+	}
+	t, err := flowsTemplates()
+	if err != nil {
+		return ""
+	}
+	data := struct {
+		Plans []flowEstimateLine
+		Total *flowEstimateLine
+	}{}
+	for _, p := range es.Plans {
+		data.Plans = append(data.Plans, flowEstimateLineOf(p.Plan, p.Estimate))
+	}
+	total := flowEstimateLineOf("", es.Total)
+	data.Total = &total
+	var b strings.Builder
+	if err := t.ExecuteTemplate(&b, "flow-estimates", data); err != nil {
+		return ""
+	}
+	return template.HTML(b.String()) // the template escaped every name and line
 }
 
 func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
@@ -425,6 +469,7 @@ func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
 	}
 	if len(pv.Problems) == 0 {
 		pv.Graph, pv.AtOnce = FlowGraph(plans, out.Lanes.Deps, out.Lanes.Why, nil), flowAtOnce(plans, out.Lanes.Deps)
+		pv.Estimate = flowEstimatesHTML(out.Estimates)
 	}
 	return pv
 }

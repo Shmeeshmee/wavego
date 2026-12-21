@@ -11,6 +11,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/session"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // dryRun prints what a run would do and changes nothing: batches, settings, memory and admission, the
@@ -123,6 +124,9 @@ func (r *runner) dryRun() error {
 	} else {
 		fmt.Fprintf(w, "\n%d package(s) off the plan's default model (%s):\n%s\n", len(off), orDefault(defModel), strings.Join(off, "\n"))
 	}
+	if line := r.estimateLine(histProject); line != "" {
+		fmt.Fprintln(w, line)
+	}
 	for _, msg := range tooBig {
 		fmt.Fprintf(w, "warning: %s\n", msg)
 	}
@@ -131,6 +135,20 @@ func (r *runner) dryRun() error {
 		fmt.Fprintf(w, "warning: %s\n", msg)
 	}
 	return nil
+}
+
+// estimateLine is the plan's estimate line (v2.21 SPEC E2) through the run store when it is a core.Estimator
+// (*store.Store is), "" when it is not. The session limit is --max when given, else memory.max_sessions.
+func (r *runner) estimateLine(project string) string {
+	est, ok := r.d.Store.(core.Estimator)
+	if !ok {
+		return ""
+	}
+	lanes := r.d.Cfg.Memory.MaxSessions
+	if r.maxGiven || lanes <= 0 {
+		lanes = r.max
+	}
+	return est.EstimatePlan(store.ShapeOf(r.plan, project, lanes), r.d.Clock.Now()).Line()
 }
 
 // historyProject is the project the history names the repository's runs by: the store's name for it, else

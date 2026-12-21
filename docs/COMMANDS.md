@@ -39,6 +39,8 @@ Flags of `run`: `--max N` (sessions of this run at once, default 3), `--pr none|
 although memory says no), `--replace` (start although an unfinished run of the same prefix exists; that run is
 left as it is), `--after <run-id|plan>` and `--branch <name>` (below), `--budget 25` (the dollars the run may
 spend, see "Cost and rate limits") and `--require-cap` (refuse to start a session that cannot get a memory cap).
+`run --dry-run` also prints one line, `estimate: 1h35m (1h10m to 2h20m), $24.90 ($18.40 to $33.00), from 41 past
+packages of this project`, or the "not enough past packages" line (see "Estimates").
 Without `--replace`, `run` refuses while an unfinished run of the plan's prefix exists and says how to resume
 it. `resume` takes `--max`, `--detach`, `--dry-run`, `--no-push`, `--timeout`, `--idle-timeout`, `--force`,
 `--trust-git`, `--reload-plan`, `--unhold`, `--budget` and `--note <text>` (a note for the sessions of this resume, see
@@ -272,7 +274,8 @@ buttons, `wave_stop`), not after a budget stop, not for a cancelled waiting run 
 ([Flows](FLOWS.md#f6-adding-plans-to-a-running-flow)).
 `wavego flow create <plan>... [--name N] [--branch] [--dry-run] [--json]` makes a [flow](FLOWS.md) of stored plans of
 this repository and starts its supervisor (unit `wavego-flow-<id>`); `--branch` runs the flow on `flow/<name>` and
-opens one closing pull request, `--dry-run` writes nothing and prints the lanes. `flow status <flow> [--json]`,
+opens one closing pull request, `--dry-run` writes nothing and prints the lanes, then each plan's estimate line and
+`the flow:` line ([Estimates](#estimates)). `flow status <flow> [--json]`,
 `flow list [--all] [--json]`, `flow stop <flow>` (nothing new starts; what runs ends), `flow resume <flow>` and
 `flow answer <flow> <plan> <text>` (`skip`; `retry` to land again; any other text lands again with it as the
 fix sessions' note, `land --note`) follow and steer it. `run` also takes `--base
@@ -385,3 +388,14 @@ run `wavego tickets timer install` again), for a repository on Jira a `jira` lin
 and estimate with the estimates the queue has learned, which notifications a run sends, the page's address and
 refresh periods, a `remote` line (on or off, the address, the certificate's fingerprint and expiry, the paired devices), the limits of `wavego check` (slots and how many are in use now, niceness, cores), the store folder, the purge settings, and for the current repository the preconditions of a run
 and each plan it finds. It exits 1 only when an item failed.
+
+### Estimates
+
+An estimate is a wall time and a cost, each as a low, a middle and a high value (the 25th, 50th and 75th percentile of past packages of the project with the same model, effort and type, plus one integration per batch), with its basis. With fewer than 5 matching packages in the project it uses all projects with the same model and type and says so; with fewer than 5 there, it gives no numbers and says "not enough past packages to estimate (n found)".
+
+A flow adds each plan's land: the median, 25th and 75th percentile land time per pull request of the project's past lands
+(20, 15 and 40 minutes with fewer than 3 lands), one per plan (a flow runs each plan with `--pr plan`). Lanes run side
+by side, lands one at a time, so the flow's wall time is the longest lane (its plans' runs and lands), or the sum of every
+land if larger. Costs add up.
+Shown by `wave_plan put`, `run --dry-run`, `wave_flow create` with `dry_run`, `flow create --dry-run` and the Flows page's
+Preview lanes. Estimates are not on the Queue page, and costs are taken as they were.

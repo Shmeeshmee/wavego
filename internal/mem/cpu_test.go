@@ -68,10 +68,18 @@ func TestTreeCPUOfThisProcess(t *testing.T) {
 	if _, err := os.Stat("/proc/self/stat"); err != nil {
 		t.Skip("no /proc")
 	}
-	for i, x := 0, 0; i < 5e7; i++ {
-		x += i
+	// Spin until the kernel has counted at least one clock tick: a fixed loop can finish inside one tick.
+	var d time.Duration
+	var err error
+	for deadline, x := time.Now().Add(10*time.Second), 0; time.Now().Before(deadline); {
+		for i := 0; i < 1e7; i++ {
+			x += i
+		}
+		if d, err = CPU("", os.Getpid()); err != nil || d > 0 {
+			break
+		}
 	}
-	if d, err := CPU("", os.Getpid()); err != nil || d <= 0 {
+	if err != nil || d <= 0 {
 		t.Fatalf("CPU(self) = %s, %v", d, err)
 	}
 }

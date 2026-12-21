@@ -247,7 +247,8 @@ func newFlowCreateCmd() *cobra.Command {
 	return cmd
 }
 
-// printFlowCreate writes what create made, or would make: the lanes and what each plan waits for.
+// printFlowCreate writes what create made, or would make: the lanes, what each plan waits for, and in a dry
+// run each plan's estimate and the flow's.
 func printFlowCreate(w io.Writer, r mcp.FlowCreateOut) {
 	switch {
 	case r.DryRun:
@@ -267,6 +268,14 @@ func printFlowCreate(w io.Writer, r mcp.FlowCreateOut) {
 			fmt.Fprintf(w, " (%s)", strings.Join(p.Why, "; "))
 		}
 		fmt.Fprintln(w)
+	}
+	for _, p := range r.Plans { // a dry run's estimates (v2.21 SPEC E2)
+		if p.Estimate != nil {
+			fmt.Fprintf(w, "  %s: %s\n", p.Plan, p.Estimate.Line())
+		}
+	}
+	if r.Estimate != nil {
+		fmt.Fprintf(w, "  the flow: %s\n", r.Estimate.Line())
 	}
 	if r.DryRun {
 		fmt.Fprintln(w, "next: the same without --dry-run makes the flow and starts it")
