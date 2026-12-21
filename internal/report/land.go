@@ -72,6 +72,7 @@ func (v *View) Address(n int) string {
 // LandRows returns one row per pull request of a land run, in the run's order.
 func (v *View) LandRows() []LandRow {
 	var out []LandRow
+	red := v.baseRedReasons()
 	for _, b := range v.State.Batches {
 		for _, p := range b.Packages {
 			n := core.LandNumber(p.ID)
@@ -85,6 +86,9 @@ func (v *View) LandRows() []LandRow {
 				if r.Reason == "" {
 					r.Reason = l.Reason
 				}
+			}
+			if why := red[p.ID]; why != "" {
+				r.Reason = why // waiting for a red base (v2.25 SPEC L3)
 			}
 			if n > 0 {
 				r.Address = v.Address(n)
@@ -165,6 +169,96 @@ func (v *View) writeLandMarkdown(b *strings.Builder) {
 		}
 		b.WriteString("| " + strings.Join(cells, " | ") + " |\n")
 	}
+	v.writeFlakyMarkdown(b)
+}
+
+// FlakyCheck is one land.flaky of a land run (v2.25 SPEC L2): checks that failed, then passed when their jobs
+// were re-run, with the first failure lines of the earlier log.
+type FlakyCheck struct {
+	Pkg           core.PackageID `json:"pkg"`
+	Number        int            `json:"number"`
+	Checks        []string       `json:"checks"`
+	FirstFailures []string       `json:"first_failures"`
+}
+
+// FlakyChecks returns the land.flaky events of the run, in order.
+func (v *View) FlakyChecks() []FlakyCheck {
+	var out []FlakyCheck
+	for _, e := range v.Events {
+		if e.Type != core.EvLandFlaky {
+			continue
+		}
+		var d core.LandFlakyData
+		if e.Decode(&d) != nil {
+			continue
+		}
+		n := d.Number
+		if n == 0 {
+			n = core.LandNumber(e.Pkg)
+		}
+		out = append(out, FlakyCheck{Pkg: e.Pkg, Number: n, Checks: d.Checks, FirstFailures: d.FirstFailures})
+	}
+	return out
+}
+
+// writeFlakyMarkdown writes the "Flaky checks" section of a land report, so the owner can fix the tests;
+// nothing when no check was flaky.
+func (v *View) writeFlakyMarkdown(b *strings.Builder) {
+	flaky := v.FlakyChecks()
+	if len(flaky) == 0 {
+		return
+	}
+	b.WriteString("\n## Flaky checks\n\nThese failed, then passed when their jobs were re-run; the pull requests went on to merge. Fix the tests.\n\n")
+	for _, f := range flaky {
+		fmt.Fprintf(b, "- %s: %s\n", v.Address(f.Number), strings.Join(f.Checks, ", "))
+		for _, l := range f.FirstFailures {
+			b.WriteString("  - `" + strings.ReplaceAll(strings.Join(strings.Fields(l), " "), "`", "'") + "`\n")
+		}
+	}
+}
+
+// baseRed is what the report reads of land.base_red: the land adds the base's name and its waiting reason.
+type baseRed struct {
+	Checks []string `json:"checks"`
+	SHA    string   `json:"sha"`
+	Base   string   `json:"base"`
+	Reason string   `json:"reason"`
+}
+
+// baseRedReasons returns the waiting reason of each pull request a land is waiting on a red base for (v2.25
+// SPEC L3): "main is red: <check> fails on <sha>", from its last land.base_red, until its land.base_green or
+// its end.
+func (v *View) baseRedReasons() map[core.PackageID]string {
+	out := map[core.PackageID]string{}
+	for _, e := range v.Events {
+		switch e.Type {
+		case core.EvLandBaseRed:
+			var d baseRed
+			if e.Decode(&d) != nil {
+				continue
+			}
+			why := d.Reason
+			if why == "" {
+				sha := d.SHA
+				if len(sha) > 7 {
+					sha = sha[:7]
+				}
+				why = fmt.Sprintf("%s is red: %s fails on %s", orBase(d.Base), strings.Join(d.Checks, ", "), sha)
+			}
+			out[e.Pkg] = why
+		case core.EvLandBaseGreen, core.EvPkgFinalized:
+			delete(out, e.Pkg)
+		}
+	}
+	return out
+}
+
+// orBase is the base's name, "the base" when the event did not give it.
+func orBase(base string) string {
+	if base == "" {
+		return "the base"
+	}
+	return base
 }
 
 // landLeftToDo lists what is left after a land: first the pull requests waiting on the owner, one action
