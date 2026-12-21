@@ -182,6 +182,8 @@ func (s *server) call(ctx context.Context, name string, args json.RawMessage) (o
 		return run(ctx, args, s.sync)
 	case ToolTickets:
 		return run(ctx, args, s.tickets)
+	case ToolTest:
+		return run(ctx, args, s.test)
 	}
 	return "", false, nil
 }
