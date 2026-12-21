@@ -326,6 +326,7 @@ func (r *runner) openParts(max int) bool {
 	for k := range parts {
 		q := req(k)
 		res, err := r.d.Publisher.Open(q)
+		r.publisherWarnings(0)
 		if err != nil {
 			r.warn(0, "", fmt.Sprintf("opening the pull request %s -> %s failed: %v; the later parts are not opened", q.Head, q.Base, err))
 			break
@@ -341,7 +342,9 @@ func (r *runner) openParts(max int) bool {
 	}
 	// Each earlier part learns the link of the part after it.
 	for k := 0; k < opened-1; k++ {
-		if _, err := r.d.Publisher.Open(req(k)); err != nil {
+		_, err := r.d.Publisher.Open(req(k))
+		r.publisherWarnings(0)
+		if err != nil {
 			r.warn(0, "", fmt.Sprintf("adding the next part's link to %s failed: %v", urls[k], err))
 		}
 	}
@@ -444,11 +447,21 @@ func (r *runner) title() string {
 	return r.plan.Prefix
 }
 
+// publisherWarnings hands the publisher's kept warnings (marks that failed, v2.22 SPEC V1) to the run's report.
+func (r *runner) publisherWarnings(n int) {
+	if w, ok := r.d.Publisher.(pr.Warner); ok {
+		for _, t := range w.Warnings() {
+			r.warn(n, "", t)
+		}
+	}
+}
+
 func batchBranch(prefix string, n int) string { return fmt.Sprintf("pr/%s/batch-%d", prefix, n) }
 
 func (r *runner) openPR(n int, mode core.PRMode, head, base, title string) {
 	req := r.forTicket(n, core.PRRequest{Head: head, Base: base, Title: title, Body: r.prBody()})
 	res, err := r.d.Publisher.Open(req)
+	r.publisherWarnings(n)
 	if err != nil {
 		r.warn(n, "", fmt.Sprintf("opening the pull request %s -> %s failed: %v", head, base, err))
 		return
