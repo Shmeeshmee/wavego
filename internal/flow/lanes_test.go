@@ -237,3 +237,52 @@ func TestPlanEmpty(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestFootprintRealPathsOnly(t *testing.T) {
+	cases := []struct {
+		name          string
+		rows          []string
+		paths, skippd []string
+	}{
+		{"paths and identifiers", []string{
+			"| 1.1 | `internal/x/y.go`, `CreateOut.Estimates`, `cmd/fakegh/`, `core.Forge` |",
+			"| 1.2 | `docs/*.md`, `.css`, `.wavego/RUNNER.md`, `flow.State`, `go.sum`, `v2.18`, `core.Forge` |",
+		}, []string{".wavego/RUNNER.md", "cmd/fakegh/", "docs/", "go.sum", "internal/x/y.go"},
+			[]string{"CreateOut.Estimates", "core.Forge", ".css", "flow.State", "v2.18"}},
+		{"nothing skipped", []string{"| 1.1 | `a/b.go` |"}, []string{"a/b.go"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := FootprintOf(memSource{name: "p", files: map[string]string{interfacesFile: interfaces(c.rows...), "RUN.tsv": runTSV}})
+			if f.Everything {
+				t.Fatalf("everything: %s", f.Why)
+			}
+			if !reflect.DeepEqual(f.Paths, c.paths) || !reflect.DeepEqual(f.Skipped, c.skippd) {
+				t.Fatalf("paths %q skipped %q, want %q and %q", f.Paths, f.Skipped, c.paths, c.skippd)
+			}
+		})
+	}
+}
+
+func TestFootprintSkippedWhenEverything(t *testing.T) {
+	f := FootprintOf(memSource{name: "p", files: map[string]string{interfacesFile: interfaces("| 1.1 | `a/b.go` |", "| 1.2 | `core.Forge` |"), "RUN.tsv": runTSV}})
+	if !f.Everything || !strings.HasSuffix(f.Why, "the row for 1.2 names no path") || !reflect.DeepEqual(f.Skipped, []string{"core.Forge"}) {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestLooksLikePath(t *testing.T) {
+	cases := map[string]bool{
+		"internal/x/y.go": true, "cmd/fakegh/": true, "docs/*.md": true, ".wavego/RUNNER.md": true, "go.sum": true,
+		"go.mod": true, "RUN.tsv": true, "README.md": true, "*.md": true, "./internal/flow/...": true, "a.mp4": true,
+		"internal/x/": true, "x.123abc": true,
+		"CreateOut.Estimates": false, "core.Forge": false, ".css": false, "flow.State": false, "v2.18": false,
+		"Makefile": false, "Lanes.why": false, "internal/core.Forge": false, "x.1234567": false, "x.": false,
+		".gitignore": false, "go test ./x": false, "": false, "a.b-c": false,
+	}
+	for tok, want := range cases {
+		if got := looksLikePath(tok); got != want {
+			t.Errorf("looksLikePath(%q) = %v, want %v", tok, got, want)
+		}
+	}
+}

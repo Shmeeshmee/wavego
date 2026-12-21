@@ -45,6 +45,7 @@ type Footprint struct {
 	Why        string   // when Everything: why
 	Paths      []string // cleaned, folders end in "/"
 	Services   []string // "all" for the whole stack
+	Skipped    []string // backticked §1 tokens not read as paths, in order, once each (SPEC S2)
 }
 
 // Lanes are the plans' dependencies and their display in lanes (SPEC F2).
