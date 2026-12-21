@@ -1,23 +1,167 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	bg "github.com/Shmeeshmee/wavego/internal/detach"
 	"github.com/Shmeeshmee/wavego/internal/gitx"
+	"github.com/Shmeeshmee/wavego/internal/queue"
+	"github.com/Shmeeshmee/wavego/internal/sched"
 	"github.com/Shmeeshmee/wavego/internal/testrun"
 )
 
-// startTest starts a test run (v2.23 T2). Tests replace it to see what test parsed. A stub until package 1.2
-// of v2.23 wires the run's deps.
+func init() {
+	testrun.Detach = func(ctx context.Context, d testrun.Deps, o testrun.Options) (string, error) {
+		return detachTest(d.Out, d.Repo.Root(), o)
+	}
+}
+
+// startTest starts a test run (v2.23 T2), in the foreground or, with --detach, through testrun.Detach once
+// the request is checked. Tests replace it to see what test parsed.
 var startTest = func(cmd *cobra.Command, o testrun.Options) error {
-	_, err := testrun.Start(cmd.Context(), testrun.Deps{Out: cmd.OutOrStdout()}, o)
+	d, closeDeps, err := openDeps(cmd)
+	if err != nil {
+		return err
+	}
+	defer closeDeps()
+	ctx, cancel := context.WithCancel(cmd.Context())
+	defer cancel()
+	ints, stop := interrupts()
+	defer stop()
+	go func() {
+		select {
+		case <-ints:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	id, err := testrun.Start(ctx, testDeps(d, newForge(d.Repo.Root()), cmd.OutOrStdout()), o)
+	if !o.Detach {
+		runReport(cmd, d, id, err, os.Getenv(testChildEnv) == "")
+	}
 	return err
+}
+
+// testDeps are the deps of a test run from those of the command line: its sessions under the machine's queue
+// as kind test (T2), its findings filed through the repository's forge.
+func testDeps(d sched.Deps, f core.Forge, out io.Writer) testrun.Deps {
+	td := testrun.Deps{Cfg: d.Cfg, Repo: d.Repo, Store: d.Store, Queue: d.Queue, Launcher: d.Launcher,
+		Pub: d.Publisher, Clock: d.Clock, Runner: d.Runner, Out: out}
+	if i, ok := f.(core.IssueForge); ok {
+		td.Issues = i
+	}
+	if d.Queue != nil {
+		project, err := projectOf(d.Store, d.Repo.Root())
+		if err != nil || project == "" {
+			project = filepath.Base(d.Repo.Root())
+		}
+		// Every area at once (one batch), as many as the machine's memory admits.
+		td.Leaser = &queue.Leaser{Q: d.Queue, Project: project, Clock: d.Clock}
+	}
+	return td
+}
+
+// testChildEnv marks the background process of a detached test run.
+const testChildEnv = "WAVEGO_TEST_DETACHED"
+
+// testArgs returns the command line of the background process of a detached test run: the request Start
+// checked, with its place, commit and areas spelled out.
+func testArgs(o testrun.Options) []string {
+	args := []string{"test", "--" + o.Where}
+	if o.Commit != "" {
+		args = append(args, "--commit", o.Commit)
+	}
+	for _, a := range o.Areas {
+		args = append(args, "--area", a)
+	}
+	for _, f := range []struct{ flag, v string }{{"since", o.Since}, {"after-deploy", o.After.Deploy},
+		{"after-land", o.After.Land}, {"after-flow", o.After.Flow}, {"after-plan-run", o.After.PlanRun}} {
+		if f.v != "" {
+			args = append(args, "--"+f.flag, f.v)
+		}
+	}
+	return args
+}
+
+// testStarted finds the run id in the lines a test run prints ("test <id>: ...").
+var testStarted = regexp.MustCompile(`test (test-[0-9A-Za-z-]+): `)
+
+// detachTest starts the test run of o detached, as `deploy --detach` does, from the repository's folder dir,
+// prints its run id once the background process made the run and returns it; "" when the background process
+// ended first (a request left to the test run that runs) or has not named its run yet.
+var detachTest = func(out io.Writer, dir string, o testrun.Options) (string, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return "", core.UsageErr(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("find the wavego binary: %w; run without --detach", err)
+	}
+	logDir := filepath.Join(cfg.Home, "test")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return "", err
+	}
+	stamp := time.Now().Format("20060102-150405.000000000")
+	logPath := filepath.Join(logDir, "test-"+stamp+".log")
+	unit := "wavego-test-" + strings.ReplaceAll(stamp, ".", "-")
+	var pid int
+	how, warning, err := startDetached(bg.Options{
+		Unit: unit, Argv: append([]string{exe}, testArgs(o)...), Dir: dir, LogPath: logPath,
+		Env: append(os.Environ(), testChildEnv+"=1"), Started: func(p int) { pid = p },
+	})
+	if err != nil {
+		return "", fmt.Errorf("start the test run in the background: %w; run without --detach", err)
+	}
+	if warning != "" {
+		fmt.Fprintln(out, "warning: "+warning)
+	}
+	where := "unit " + unit
+	alive := func() bool { return landUnitActive(unit) }
+	if how != bg.HowUnit {
+		where = fmt.Sprintf("pid %d", pid)
+		alive = func() bool { return syscall.Kill(pid, 0) == nil }
+	}
+	deadline := time.Now().Add(detachWait)
+	for {
+		b, _ := os.ReadFile(logPath)
+		if m := testStarted.FindSubmatch(b); m != nil {
+			id := string(m[1])
+			fmt.Fprintf(out, "test %s started in the background (%s); follow it with `wavego status %s`, "+
+				"stop it with `wavego stop %s`; its log is %s\n", id, where, id, id, logPath)
+			return id, nil
+		}
+		if !alive() {
+			b, _ := os.ReadFile(logPath)
+			if testStarted.Match(b) {
+				continue // it named its run as it ended
+			}
+			fmt.Fprint(out, string(bytes.TrimSpace(b))+"\n")
+			if landFailed.Match(b) {
+				return "", fmt.Errorf("the test run ended before it started; its log is %s", logPath)
+			}
+			return "", nil
+		}
+		if time.Now().After(deadline) {
+			fmt.Fprintf(out, "test run started in the background (%s) and has not named its run yet; its log is %s\n", where, logPath)
+			return "", nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // checkTests is `wavego test --check`: it prints the problems of the current repository's TESTS.md (T1).
@@ -89,5 +233,14 @@ func newTestCmd() *cobra.Command {
 	f.StringVar(&o.Commit, "commit", "", "the commit under test; default the head of the default branch")
 	f.BoolVar(&o.Detach, "detach", false, "run in the background; follow it with status, logs, stop")
 	f.BoolVar(&check, "check", false, "only report the problems of .wavego/TESTS.md")
+	// What a background test run, or one after a deploy, is given by the process that checked it.
+	for _, h := range []struct {
+		name string
+		v    *string
+	}{{"since", &o.Since}, {"after-deploy", &o.After.Deploy}, {"after-land", &o.After.Land},
+		{"after-flow", &o.After.Flow}, {"after-plan-run", &o.After.PlanRun}} {
+		f.StringVar(h.v, h.name, "", "")
+		_ = f.MarkHidden(h.name)
+	}
 	return cmd
 }
