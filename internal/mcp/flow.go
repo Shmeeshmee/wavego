@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -79,7 +80,53 @@ type FlowPlanOut struct {
 	Todo     string   `json:"todo,omitempty"`
 	Question string   `json:"question,omitempty"`
 	Note     string   `json:"note,omitempty"` // status: the owner's note given to the land (SPEC N2)
+	// Estimate is the plan's estimate in a dry run of create (v2.21 SPEC E2).
+	Estimate *FlowEstimate `json:"estimate,omitempty"`
 }
+
+// FlowEstimate is an estimate as wave_flow's dry run answers it (v2.21 SPEC E2):
+// {"wall": ["1h10m", "1h35m", "2h20m"], "cost": [18.4, 24.9, 33.0], "basis": 41, "from": "this project"}, or
+// {"none": "not enough past packages to estimate (3 found)"}.
+type FlowEstimate struct {
+	Wall  []string  `json:"wall,omitempty"`
+	Cost  []float64 `json:"cost,omitempty"`
+	Basis int       `json:"basis,omitempty"`
+	From  string    `json:"from,omitempty"`
+	None  string    `json:"none,omitempty"`
+}
+
+// FlowEstimateOf is e as wave_flow answers it; costs to the cent.
+func FlowEstimateOf(e core.Estimate) *FlowEstimate {
+	if e.None != "" {
+		return &FlowEstimate{None: e.None}
+	}
+	out := &FlowEstimate{Basis: e.Basis, From: e.From}
+	for i := range e.Wall {
+		out.Wall = append(out.Wall, core.EstimateDuration(e.Wall[i]))
+		out.Cost = append(out.Cost, math.Round(e.Cost[i]*100)/100)
+	}
+	return out
+}
+
+// Estimate is the estimate e says, back from its answer (durations to the minute, costs to the cent).
+func (e FlowEstimate) Estimate() core.Estimate {
+	if e.None != "" {
+		return core.Estimate{None: e.None}
+	}
+	out := core.Estimate{Basis: e.Basis, From: e.From}
+	for i := 0; i < 3; i++ {
+		if i < len(e.Wall) {
+			out.Wall[i], _ = time.ParseDuration(e.Wall[i])
+		}
+		if i < len(e.Cost) {
+			out.Cost[i] = e.Cost[i]
+		}
+	}
+	return out
+}
+
+// Line is the one-line text of the estimate (v2.21 SPEC E2).
+func (e FlowEstimate) Line() string { return e.Estimate().Line() }
 
 // FlowCreateOut is the answer of create.
 type FlowCreateOut struct {
@@ -89,7 +136,9 @@ type FlowCreateOut struct {
 	DryRun bool          `json:"dry_run,omitempty"`
 	Lanes  [][]string    `json:"lanes"`
 	Plans  []FlowPlanOut `json:"plans"`
-	Next   string        `json:"next"`
+	// Estimate is the flow's estimate in a dry run (v2.21 SPEC E2); each plan's is in Plans.
+	Estimate *FlowEstimate `json:"estimate,omitempty"`
+	Next     string        `json:"next"`
 }
 
 // FlowStatusOut is the answer of status, stop and resume.
@@ -186,6 +235,18 @@ func CreateResult(repo string, plans []string, out flow.CreateOut, dryRun bool) 
 	}
 	for _, p := range plans {
 		res.Plans = append(res.Plans, FlowPlanOut{Plan: p, Lane: lane[p], WaitsFor: out.Lanes.Deps[p], Why: out.Lanes.Why[p]})
+	}
+	if out.Estimates != nil {
+		per := map[string]core.Estimate{}
+		for _, pe := range out.Estimates.Plans {
+			per[pe.Plan] = pe.Estimate
+		}
+		for i := range res.Plans {
+			if e, ok := per[res.Plans[i].Plan]; ok {
+				res.Plans[i].Estimate = FlowEstimateOf(e)
+			}
+		}
+		res.Estimate = FlowEstimateOf(out.Estimates.Total)
 	}
 	if dryRun {
 		res.Next = "wave_flow create without dry_run makes the flow and starts it"

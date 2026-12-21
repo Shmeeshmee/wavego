@@ -114,4 +114,11 @@
 {{end}}
 {{end}}
 
+{{/* flow-estimates is the estimates of a preview (v2.21 SPEC E2), drawn by flowPreview and put under the lanes
+     by flows.js: each plan's line, then the flow's in bold, each with its basis in small print. */}}
+{{define "flow-estimates"}}<div class="flow-estimates">
+{{range .Plans}}<p class="flow-estimate" data-plan="{{.Plan}}">{{.Plan}}: {{.Text}}{{with .Basis}} <small class="meta">{{.}}</small>{{end}}</p>
+{{end}}{{with .Total}}<p class="flow-estimate flow-estimate-total"><strong>The flow: {{.Text}}</strong>{{with .Basis}} <small class="meta">{{.}}</small>{{end}}</p>
+{{end}}</div>{{end}}
+
 {{define "scripts"}}<script src="/static/flows.js"></script>{{end}}

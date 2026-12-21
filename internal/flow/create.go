@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/detach"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // footprintOf and planLanes are FootprintOf and Plan of lanes.go; tests replace them.
@@ -18,6 +20,9 @@ var (
 	footprintOf = FootprintOf
 	planLanes   = Plan
 )
+
+// shapeOf is store.ShapeOf: a plan as an estimate sees it.
+var shapeOf = store.ShapeOf
 
 // loadPlan is plan.Load; one name for both files.
 var loadPlan = plan.Load
@@ -65,6 +70,7 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 	}
 	names := make([]string, 0, len(in.Plans))
 	prints := map[string]Footprint{}
+	loaded := map[string]*core.Plan{}
 	prefixes := map[string]string{} // prefix -> the first plan with it
 	for _, raw := range in.Plans {
 		n := strings.TrimPrefix(strings.TrimSpace(raw), storePrefix)
@@ -88,6 +94,7 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 			continue
 		}
 		prints[n] = footprintOf(src)
+		loaded[n] = pl
 		if first, ok := prefixes[pl.Prefix]; ok {
 			add("plans %s and %s have the same prefix %s", first, n, pl.Prefix)
 		} else {
@@ -155,6 +162,7 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 	}
 	out.Lanes = planLanes(names, prints)
 	if in.DryRun {
+		out.Estimates = estimates(d, projectOf(d, root), names, loaded, out.Lanes, now)
 		return out, nil
 	}
 
@@ -189,6 +197,40 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 		return out, err
 	}
 	return out, nil
+}
+
+// estimates is the estimate of each plan and of the flow (v2.21 SPEC E1, E2), the plans laid in the lanes the
+// dry run found, each over the session limit (memory.max_sessions); nil when the run store does not estimate.
+func estimates(d Deps, project string, names []string, loaded map[string]*core.Plan, l Lanes, at time.Time) *Estimates {
+	est, ok := d.Runs.(core.Estimator)
+	if !ok || est == nil {
+		return nil
+	}
+	index := make(map[string]int, len(names))
+	shapes := make([]core.PlanShape, len(names))
+	for i, n := range names {
+		index[n] = i
+		shapes[i] = shapeOf(loaded[n], project, d.Cfg.Memory.MaxSessions)
+	}
+	lanes := make([][]int, 0, len(l.Lanes))
+	for _, lane := range l.Lanes {
+		ix := make([]int, 0, len(lane))
+		for _, n := range lane {
+			if i, ok := index[n]; ok {
+				ix = append(ix, i)
+			}
+		}
+		lanes = append(lanes, ix)
+	}
+	per, total := est.EstimateFlow(shapes, lanes, at)
+	out := &Estimates{Plans: make([]PlanEstimate, len(names)), Total: total}
+	for i, n := range names {
+		out.Plans[i].Plan = n
+		if i < len(per) {
+			out.Plans[i].Estimate = per[i]
+		}
+	}
+	return out
 }
 
 // depsOrEmpty keeps "no dependency" apart from "not recorded" in flow.created.
