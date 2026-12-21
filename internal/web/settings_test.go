@@ -120,7 +120,7 @@ func TestSettingsPageShowsEverySetting(t *testing.T) {
 		}
 	}
 	inputs := map[string]bool{}
-	for _, m := range regexp.MustCompile(`<(?:input|select) id="set-[^"]+" name="([^"]+)"`).FindAllStringSubmatch(page, -1) {
+	for _, m := range regexp.MustCompile(`<(?:input|select|textarea) id="set-[^"]+" name="([^"]+)"`).FindAllStringSubmatch(page, -1) {
 		inputs[m[1]] = true
 	}
 	for _, st := range config.Settings(config.Default()) {

@@ -99,4 +99,16 @@ type Forge interface {
 	ByHead(branch string) (pr PullRequest, found bool, err error)
 	// RequestedReviewers returns the logins still requested to review the pull request (v2.14 SPEC C1).
 	RequestedReviewers(number int) ([]string, error)
+	// PRFiles lists the files a pull request changes, every page, with whether the signed-in user marked each
+	// viewed and it has not changed since (v2.22 SPEC V1).
+	PRFiles(number int) ([]PRFile, error)
+	// MarkViewed marks the paths of a pull request viewed for the signed-in user; marked is how many were
+	// (v2.22 SPEC V1).
+	MarkViewed(number int, paths []string) (marked int, err error)
+}
+
+// PRFile is one file a pull request changes.
+type PRFile struct {
+	Path   string
+	Viewed bool // marked viewed and unchanged since: GitHub's viewerViewedState VIEWED
 }

@@ -134,3 +134,30 @@ func TestFakeSetBase(t *testing.T) {
 		t.Fatalf("an error must leave the base: %v %q", err, f.PRs[4].Base)
 	}
 }
+
+// PRFiles and MarkViewed (v2.22): the fake lists what was put in and marks the paths it is given.
+func TestFakeFilesAndMarks(t *testing.T) {
+	f := New("octo-user")
+	f.FilesOf = map[int][]core.PRFile{5: {{Path: "a.go"}, {Path: "a_test.go"}, {Path: "README.md", Viewed: true}}}
+	files, err := f.PRFiles(5)
+	if err != nil || len(files) != 3 || files[2].Viewed != true || files[1].Viewed {
+		t.Fatalf("PRFiles: %+v %v", files, err)
+	}
+	n, err := f.MarkViewed(5, []string{"a_test.go"})
+	if n != 1 || err != nil {
+		t.Fatalf("MarkViewed: %d %v", n, err)
+	}
+	if files, _ = f.PRFiles(5); !files[1].Viewed || files[0].Viewed {
+		t.Fatalf("after: %+v", files)
+	}
+	if !reflect.DeepEqual(f.Viewed, map[int][]string{5: {"a_test.go"}}) {
+		t.Fatalf("Viewed %v", f.Viewed)
+	}
+	f.Errs["MarkViewed 5"] = errors.New("boom")
+	if _, err := f.MarkViewed(5, []string{"a.go"}); err == nil {
+		t.Fatal("no error")
+	}
+	if got := f.CallLog(); !reflect.DeepEqual(got, []string{"PRFiles(5)", "MarkViewed(5, a_test.go)", "PRFiles(5)", "MarkViewed(5, a.go)"}) {
+		t.Fatalf("calls %v", got)
+	}
+}

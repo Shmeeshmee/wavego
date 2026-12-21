@@ -80,6 +80,9 @@ type Fake struct {
 	// RequestedOf are the logins RequestedReviewers returns, by pull request number; empty by default
 	// (v2.14). RequestReview does not add to it: it records into Requested.
 	RequestedOf map[int][]string
+	// FilesOf are the files PRFiles returns, by pull request number (v2.22); MarkViewed sets Viewed on the
+	// ones it marks.
+	FilesOf map[int][]core.PRFile
 
 	Calls     []Call
 	Replies   []Reply
@@ -88,7 +91,8 @@ type Fake struct {
 	Updated   []int
 	Merged    []Merge
 	Retargets []Retarget
-	Posted    []Posted // Comment calls, in order
+	Posted    []Posted         // Comment calls, in order
+	Viewed    map[int][]string // paths MarkViewed marked, by pull request number, in order
 }
 
 // New returns an empty fake signed in as login.
@@ -246,6 +250,39 @@ func (f *Fake) RequestedReviewers(number int) ([]string, error) {
 		return nil, err
 	}
 	return append([]string(nil), f.RequestedOf[number]...), nil
+}
+
+// PRFiles returns FilesOf[number], nil when it has none.
+func (f *Fake) PRFiles(number int) ([]core.PRFile, error) {
+	f.Lock()
+	defer f.Unlock()
+	if err := f.call("PRFiles", number, number); err != nil {
+		return nil, err
+	}
+	return append([]core.PRFile(nil), f.FilesOf[number]...), nil
+}
+
+// MarkViewed records the paths in Viewed and sets Viewed on the files of FilesOf it names; marked counts
+// every path given.
+func (f *Fake) MarkViewed(number int, paths []string) (int, error) {
+	f.Lock()
+	defer f.Unlock()
+	if err := f.call("MarkViewed", number, number, strings.Join(paths, " ")); err != nil {
+		return 0, err
+	}
+	if f.Viewed == nil {
+		f.Viewed = map[int][]string{}
+	}
+	f.Viewed[number] = append(f.Viewed[number], paths...)
+	files := f.FilesOf[number]
+	for i := range files {
+		for _, p := range paths {
+			if files[i].Path == p {
+				files[i].Viewed = true
+			}
+		}
+	}
+	return len(paths), nil
 }
 
 // Comments returns what was put in for number, with the threads resolved so far marked.
