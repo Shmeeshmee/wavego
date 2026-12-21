@@ -20,7 +20,6 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/queue"
-	"github.com/Shmeeshmee/wavego/internal/report"
 )
 
 // The test run (v2.23 T2): one package per area, all in one batch, each session in a detached worktree of the
@@ -57,8 +56,9 @@ var (
 	// StartLocal starts the app for a local run (T1): it returns at once when url already answers, else runs
 	// command in dir and waits up to wait for url to answer. stop ends what it started.
 	StartLocal = startLocal
-
-	writeReport = report.Write
+	// WriteReport writes a finished run's report.md; the command line sets it to report.Write (report imports
+	// brief, which imports this package). nil: no report.
+	WriteReport func(r core.Run, now time.Time) (string, error)
 )
 
 // The limits of T1 and T2.
@@ -467,8 +467,7 @@ func (x *tester) one(ctx context.Context, o Options) (string, error) {
 			if f.URL == "" {
 				continue
 			}
-			filed++
-			t.emit(core.EvTestFiled, 1, pkgOf(pkgs, areas, f.Finding.Area), core.TestFiledData{Area: f.Finding.Area, URL: f.URL, Again: f.Again})
+			filed++ // FileFindings records test.filed itself
 		}
 	}
 	t.emit(core.EvTestFinished, 1, "", core.TestFinishedData{Findings: len(all), Filed: filed})
@@ -483,7 +482,10 @@ func (x *tester) one(ctx context.Context, o Options) (string, error) {
 	}
 	t.emit(core.EvRunFinished, 0, "", core.RunFinishedData{Status: status, Reason: reason})
 	x.say("test %s %s: %s", t.id, status, reason)
-	if _, err := writeReport(r, d.Clock.Now()); err != nil {
+	if WriteReport == nil {
+		return t.id, runErr
+	}
+	if _, err := WriteReport(r, d.Clock.Now()); err != nil {
 		fmt.Fprintf(d.Out, "warning: writing the report of %s failed: %v\n", t.id, err)
 	}
 	return t.id, runErr
@@ -508,16 +510,23 @@ func pkgOf(pkgs []core.PackageID, areas []Area, area string) core.PackageID {
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
+// AreaPkg is the package of the area named name in a test run: its name in lower case with every other run of
+// characters a dash; "area" when nothing is left. FileFindings finds an area's findings and evidence in it.
+func AreaPkg(name string) core.PackageID {
+	base := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if base == "" {
+		base = "area"
+	}
+	return core.PackageID(base)
+}
+
 // pkgIDs names the package of each area: its name in lower case with every other run of characters a dash,
 // made unique with -2, -3...
 func pkgIDs(areas []Area) []core.PackageID {
 	seen := map[string]bool{}
 	out := make([]core.PackageID, len(areas))
 	for i, a := range areas {
-		base := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(a.Name), "-"), "-")
-		if base == "" {
-			base = "area"
-		}
+		base := string(AreaPkg(a.Name))
 		id := base
 		for n := 2; seen[id]; n++ {
 			id = fmt.Sprintf("%s-%d", base, n)

@@ -36,10 +36,10 @@ const TestLogMax = 64 << 10
 const (
 	TestOptWhere   = "where"
 	TestOptCommit  = "commit"
-	TestOptDeploy  = "deploy"
-	TestOptLand    = "land"
-	TestOptFlow    = "flow"
-	TestOptPlanRun = "plan_run"
+	TestOptDeploy  = "after_deploy"
+	TestOptLand    = "after_land"
+	TestOptFlow    = "after_flow"
+	TestOptPlanRun = "after_plan_run"
 )
 
 // TestLink is one run a test run follows: its kind (deploy, land, flow, plan run), its id and its page.

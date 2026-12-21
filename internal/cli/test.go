@@ -15,16 +15,27 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	bg "github.com/Shmeeshmee/wavego/internal/detach"
 	"github.com/Shmeeshmee/wavego/internal/gitx"
+	"github.com/Shmeeshmee/wavego/internal/questions"
 	"github.com/Shmeeshmee/wavego/internal/queue"
+	"github.com/Shmeeshmee/wavego/internal/report"
 	"github.com/Shmeeshmee/wavego/internal/sched"
 	"github.com/Shmeeshmee/wavego/internal/testrun"
 )
 
 func init() {
+	// internal/brief imports internal/testrun, so the test session's brief is wired here.
+	testrun.Brief = func(in testrun.BriefInput) (string, string, error) {
+		out, err := brief.Test(brief.TestInput{Area: in.Area, File: in.File, Where: in.Where, BaseURL: in.BaseURL,
+			Commit: in.Commit, Changes: in.Changes, FindingsPath: in.FindingsPath, ReportPath: in.ReportPath,
+			BriefPath: in.BriefPath, Worktree: in.Worktree})
+		return out.Brief, out.Prompt, err
+	}
+	testrun.WriteReport = report.Write
 	testrun.Detach = func(ctx context.Context, d testrun.Deps, o testrun.Options) (string, error) {
 		return detachTest(d.Out, d.Repo.Root(), o)
 	}
@@ -56,6 +67,9 @@ var startTest = func(cmd *cobra.Command, o testrun.Options) error {
 	return err
 }
 
+// testJira is the Jira forge of a repository of tickets.jira_projects; tests replace it.
+var testJira = questions.JiraForge
+
 // testDeps are the deps of a test run from those of the command line: its sessions under the machine's queue
 // as kind test (T2), its findings filed through the repository's forge.
 func testDeps(d sched.Deps, f core.Forge, out io.Writer) testrun.Deps {
@@ -63,6 +77,15 @@ func testDeps(d sched.Deps, f core.Forge, out io.Writer) testrun.Deps {
 		Pub: d.Publisher, Clock: d.Clock, Runner: d.Runner, Out: out}
 	if i, ok := f.(core.IssueForge); ok {
 		td.Issues = i
+	}
+	if root := d.Repo.Root(); d.Cfg.Tickets.JiraProject(root) != "" {
+		// A repository of tickets.jira_projects files its findings as Jira tickets, never as GitHub issues.
+		td.Issues = nil
+		if j, err := testJira(d.Cfg.Tickets, root); err != nil {
+			fmt.Fprintf(out, "warning: the Jira project of %s cannot be reached: %v; findings will not be filed\n", root, err)
+		} else {
+			td.Jira = j
+		}
 	}
 	if d.Queue != nil {
 		project, err := projectOf(d.Store, d.Repo.Root())

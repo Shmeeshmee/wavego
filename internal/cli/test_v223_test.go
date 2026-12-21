@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/core/forgetest"
 	bg "github.com/Shmeeshmee/wavego/internal/detach"
 	"github.com/Shmeeshmee/wavego/internal/sched"
 	"github.com/Shmeeshmee/wavego/internal/testrun"
@@ -143,6 +146,38 @@ func TestTestDeps(t *testing.T) {
 		t.Errorf("no queue: %+v", td)
 	}
 }
+
+// TestTestDepsJira: a repository of tickets.jira_projects files its findings through its Jira project, never on
+// GitHub; when Jira cannot be reached it files them nowhere, with a warning.
+func TestTestDepsJira(t *testing.T) {
+	old := testJira
+	t.Cleanup(func() { testJira = old })
+	var jira core.IssueForge = forgetest.NewIssues("bot")
+	testJira = func(tk config.Tickets, repo string) (core.IssueForge, error) { return jira, nil }
+	d := sched.Deps{Repo: fakeRootRepo{root: "/src/app"}}
+	d.Cfg.Tickets.JiraProjects = map[string]string{"/src/app": "APP"}
+	gh := issueForge{forgetest.New("bot"), forgetest.NewIssues("bot")}
+	var out bytes.Buffer
+	if td := testDeps(d, gh, &out); td.Jira != jira || td.Issues != nil {
+		t.Errorf("mapped repository: Jira %v, Issues %v", td.Jira, td.Issues)
+	}
+	testJira = func(tk config.Tickets, repo string) (core.IssueForge, error) { return nil, errors.New("no token") }
+	if td := testDeps(d, gh, &out); td.Jira != nil || td.Issues != nil || !strings.Contains(out.String(), "no token") {
+		t.Errorf("unreachable Jira: %+v, %q", td, out.String())
+	}
+	d.Cfg.Tickets.JiraProjects = nil
+	if td := testDeps(d, gh, &out); td.Jira != nil || td.Issues == nil {
+		t.Errorf("GitHub repository: %+v", td)
+	}
+}
+
+// issueForge is a forge that also files issues, as the gh forge does.
+type issueForge struct {
+	*forgetest.Fake
+	*forgetest.Issues
+}
+
+func (f issueForge) Me() (string, error) { return f.Fake.Me() }
 
 type fakeRootRepo struct {
 	core.Repo

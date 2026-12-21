@@ -50,7 +50,7 @@ var FindingsDir = func(r core.Run, area string) string {
 	if !safeName(area) {
 		return ""
 	}
-	return r.PkgDir(core.PackageID(area))
+	return r.PkgDir(AreaPkg(area))
 }
 
 // runInfo is what an issue body tells of the run a finding came from.
@@ -163,7 +163,7 @@ func fileFindings(ctx context.Context, d Deps, runID string, fs []Finding) []Fil
 				continue
 			}
 			out[i].URL, out[i].Again = url, true
-			emitFiled(d, run, f.Area, url, true)
+			emitFiled(d, run, f.Area, Fingerprint(f), url, true)
 			continue
 		}
 		iss, err := forge.CreateIssue(TitlePrefix+oneLine(f.Title), body(f, info, evidenceDir(run, f.Area)), labels)
@@ -173,7 +173,7 @@ func fileFindings(ctx context.Context, d Deps, runID string, fs []Finding) []Fil
 			continue
 		}
 		out[i].URL = iss.URL
-		emitFiled(d, run, f.Area, iss.URL, false)
+		emitFiled(d, run, f.Area, Fingerprint(f), iss.URL, false)
 		ledger[source+":"+fp] = ledgerEntry{Number: iss.Number, Key: iss.Key, URL: iss.URL, Area: f.Area, Title: f.Title}
 		if err := writeLedger(ledgerPath, ledger); err != nil {
 			warn(d, "remember the issue %s: %v; the finding may be filed again next time", ref(iss), err)
@@ -312,13 +312,20 @@ func evidenceDir(run core.Run, area string) string {
 	return FindingsDir(run, area)
 }
 
-// emitFiled records test.filed on the run.
-func emitFiled(d Deps, run core.Run, area, url string, again bool) {
+// filedEvent is the data of test.filed as written here: core.TestFiledData and the finding's fingerprint, so
+// that the Tests page puts the issue on its own finding.
+type filedEvent struct {
+	core.TestFiledData
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// emitFiled records test.filed on the run, on the area's package.
+func emitFiled(d Deps, run core.Run, area, fp, url string, again bool) {
 	if run == nil {
 		return
 	}
-	data, _ := json.Marshal(core.TestFiledData{Area: area, URL: url, Again: again})
-	if err := run.Emit(core.Event{Type: core.EvTestFiled, Data: data}); err != nil {
+	data, _ := json.Marshal(filedEvent{TestFiledData: core.TestFiledData{Area: area, URL: url, Again: again}, Fingerprint: fp})
+	if err := run.Emit(core.Event{Type: core.EvTestFiled, Batch: 1, Pkg: AreaPkg(area), Data: data}); err != nil {
 		warn(d, "record the filed issue %s: %v", url, err)
 	}
 }

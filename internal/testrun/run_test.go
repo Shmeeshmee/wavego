@@ -168,9 +168,9 @@ func newRig(t *testing.T) *rig {
 		Areas: []Area{{Name: "Auth", Kind: KindAPI, Text: "sign in"}, {Name: "Billing", Kind: KindAPI, Text: "pay"},
 			{Name: "Dashboard", Kind: KindBrowser, Text: "charts"}}}
 
-	oldLoad, oldBrief, oldFile, oldDetach, oldStart, oldReport := Load, Brief, FileFindings, Detach, StartLocal, writeReport
+	oldLoad, oldBrief, oldFile, oldDetach, oldStart, oldReport := Load, Brief, FileFindings, Detach, StartLocal, WriteReport
 	t.Cleanup(func() {
-		Load, Brief, FileFindings, Detach, StartLocal, writeReport = oldLoad, oldBrief, oldFile, oldDetach, oldStart, oldReport
+		Load, Brief, FileFindings, Detach, StartLocal, WriteReport = oldLoad, oldBrief, oldFile, oldDetach, oldStart, oldReport
 	})
 	Load = func(root string) (File, bool, []string) {
 		if root != r.root {
@@ -199,7 +199,7 @@ func newRig(t *testing.T) *rig {
 		t.Errorf("StartLocal called for a staging run")
 		return func() {}, nil
 	}
-	writeReport = func(core.Run, time.Time) (string, error) { return "", nil }
+	WriteReport = func(core.Run, time.Time) (string, error) { return "", nil }
 	return r
 }
 
@@ -338,8 +338,8 @@ func TestRunAreasInParallel(t *testing.T) {
 	if s := ofType(evs, core.EvTestFinished); len(s) != 1 || s[0].Decode(&fin) != nil || fin.Findings != 3 || fin.Filed != 3 {
 		t.Errorf("test.finished %+v", fin)
 	}
-	if n := len(ofType(evs, core.EvTestFiled)); n != 3 {
-		t.Errorf("%d test.filed events", n)
+	if n := len(ofType(evs, core.EvTestFiled)); n != 0 {
+		t.Errorf("%d test.filed events: FileFindings records them, not Start", n)
 	}
 	state, err := mustRun(t, r.st, id).State()
 	if err != nil || state.Kind != core.RunKindTest || state.Status != core.RunFinished {
