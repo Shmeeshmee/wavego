@@ -107,3 +107,24 @@ func TestPlanPutEstimateNotOnProblems(t *testing.T) {
 		t.Errorf("answer %s", out)
 	}
 }
+
+// The put estimate lays the plan over memory.max_sessions as Deps.MaxSessions reads it.
+func TestPlanPutEstimateMaxSessions(t *testing.T) {
+	var es *estStore
+	fp := newFakePlans()
+	e := setupWith(t, 0, func(d *Deps) {
+		es = &estStore{Store: d.Store, est: core.Estimate{None: "x"}}
+		d.Store = es
+		d.Plans = fp
+		d.Project = func(string) (string, error) { return "example-app", nil }
+		d.MaxSessions = func() int { return 7 }
+	})
+	if out, isErr := e.call(ToolPlan, map[string]any{"action": "put", "repo": e.repo, "name": "demo", "files": planFiles()}); isErr {
+		t.Fatal(out)
+	}
+	es.mu.Lock()
+	defer es.mu.Unlock()
+	if es.shape.Lanes != 7 {
+		t.Errorf("lanes %d, want 7", es.shape.Lanes)
+	}
+}

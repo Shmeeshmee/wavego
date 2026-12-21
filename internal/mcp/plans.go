@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"path"
 	"path/filepath"
 	"sort"
@@ -211,39 +210,15 @@ type putOut struct {
 	Batches  [][]string          `json:"batches,omitempty"`
 	Turns    []string            `json:"turns,omitempty"` // each package's turn budget (v2.20 SPEC B1)
 	Warnings []string            `json:"warnings,omitempty"`
-	Estimate *planEstimateOut    `json:"estimate,omitempty"` // the plan's wall time and cost (v2.21 SPEC E2)
+	Estimate *FlowEstimate       `json:"estimate,omitempty"` // the plan's wall time and cost (v2.21 SPEC E2)
 	Stored   bool                `json:"stored"`
 	Problems []planstore.Problem `json:"problems,omitempty"`
 }
 
-// planEstimateOut is a core.Estimate as the tools answer it (v2.21 SPEC E2): the wall times written as the
-// estimate line writes them and the costs in dollars, low, middle and high, with the basis; or only none,
-// the reason it has no numbers.
-type planEstimateOut struct {
-	Wall  []string  `json:"wall,omitempty"`
-	Cost  []float64 `json:"cost,omitempty"`
-	Basis int       `json:"basis,omitempty"`
-	From  string    `json:"from,omitempty"`
-	None  string    `json:"none,omitempty"`
-}
-
-// estimateOf is the answer of an estimate.
-func estimateOf(e core.Estimate) *planEstimateOut {
-	if e.None != "" {
-		return &planEstimateOut{None: e.None}
-	}
-	o := &planEstimateOut{Basis: e.Basis, From: e.From}
-	for i := range e.Wall {
-		o.Wall = append(o.Wall, core.EstimateDuration(e.Wall[i]))
-		o.Cost = append(o.Cost, math.Round(e.Cost[i]*100)/100)
-	}
-	return o
-}
-
 // planEstimate estimates a stored plan through the run store when it is a core.Estimator (*store.Store is),
-// nil when it is not or the plan cannot be read. The session limit is memory.max_sessions as the defaults
-// give it.
-func (s *server) planEstimate(src core.PlanSource, project string) *planEstimateOut {
+// nil when it is not or the plan cannot be read. The session limit is memory.max_sessions, read through
+// Deps.MaxSessions (the default when it is nil or gives 0). The answer has wave_flow's estimate shape.
+func (s *server) planEstimate(src core.PlanSource, project string) *FlowEstimate {
 	est, ok := s.d.Store.(core.Estimator)
 	if !ok || src == nil {
 		return nil
@@ -252,7 +227,13 @@ func (s *server) planEstimate(src core.PlanSource, project string) *planEstimate
 	if err != nil {
 		return nil
 	}
-	return estimateOf(est.EstimatePlan(store.ShapeOf(p, project, config.Default().Memory.MaxSessions), s.d.Now()))
+	lanes := config.Default().Memory.MaxSessions
+	if s.d.MaxSessions != nil {
+		if n := s.d.MaxSessions(); n > 0 {
+			lanes = n
+		}
+	}
+	return FlowEstimateOf(est.EstimatePlan(store.ShapeOf(p, project, lanes), s.d.Now()))
 }
 
 type fileOut struct {
