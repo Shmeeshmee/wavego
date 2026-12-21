@@ -110,6 +110,10 @@ const (
 	EvDeployFinished      = "deploy.finished" // v2.18: a deploy ended (DeployFinishedData)
 	EvDeployFix           = "deploy.fix"      // v2.18: a fix session opened a pull request (DeployFixData)
 	EvPkgWrapUp           = "pkg.wrapup"      // v2.20: a session past its turn budget was asked to wrap up (PkgWrapUpData)
+	EvTestStarted         = "test.started"    // v2.23: a test run took its commit and areas (TestStartedData)
+	EvTestArea            = "test.area"       // v2.23: one area's session ended (TestAreaData)
+	EvTestFiled           = "test.filed"      // v2.23: a finding became an issue or ticket, or a comment on one (TestFiledData)
+	EvTestFinished        = "test.finished"   // v2.23: a test run ended (TestFinishedData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -125,6 +129,7 @@ var EventTypes = []string{
 	EvLandCopilot, EvBillingBlocked, EvBillingCleared,
 	EvDeployStarted, EvDeployRun, EvDeployFinished, EvDeployFix,
 	EvPkgWrapUp,
+	EvTestStarted, EvTestArea, EvTestFiled, EvTestFinished,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -610,6 +615,34 @@ func DeployPkg(sha string) PackageID {
 		sha = sha[:7]
 	}
 	return PackageID("deploy-" + sha)
+}
+
+// TestStartedData is the data of test.started (v2.23 T2): where the run tests, the commit and its areas.
+type TestStartedData struct {
+	Where  string   `json:"where"` // local | staging
+	Commit string   `json:"commit"`
+	Areas  []string `json:"areas"`
+}
+
+// TestAreaData is the data of test.area (v2.23 T2): how one area's session ended and how many findings it wrote.
+type TestAreaData struct {
+	Area     string `json:"area"`
+	Status   string `json:"status"` // the package's verdict: done | failed | interrupted
+	Findings int    `json:"findings"`
+}
+
+// TestFiledData is the data of test.filed (v2.23 T3): the issue or ticket a finding became; Again when it was
+// already open and got a comment instead.
+type TestFiledData struct {
+	Area  string `json:"area"`
+	URL   string `json:"url"`
+	Again bool   `json:"again"`
+}
+
+// TestFinishedData is the data of test.finished (v2.23 T2, T3): the findings of the run and how many were filed.
+type TestFinishedData struct {
+	Findings int `json:"findings"`
+	Filed    int `json:"filed"`
 }
 
 // LandMergedData is the data of land.merged.

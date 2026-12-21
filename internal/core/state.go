@@ -47,7 +47,12 @@ const (
 const (
 	RunKindPlan = "plan"
 	RunKindLand = "land"
+	RunKindTest = "test" // v2.23 T2: one package per area of .wavego/TESTS.md, all in one batch
 )
+
+// TestPrefix is the prefix of every test run (v2.23 T2). A test run has one batch, whose packages are the areas
+// it tests, and never integrates.
+const TestPrefix = "test"
 
 // LandPrefix is the prefix of every land run. A land run has one batch, whose packages are its pull requests
 // ("pr-<number>"), and never integrates.
@@ -70,13 +75,15 @@ func LandNumber(pkg PackageID) int {
 }
 
 // RunKind returns the kind of a run with the given prefix: "land" for LandPrefix, "deploy" for DeployPrefix
-// (v2.18), else "plan".
+// (v2.18), "test" for TestPrefix (v2.23), else "plan".
 func RunKind(prefix string) string {
 	switch prefix {
 	case LandPrefix:
 		return RunKindLand
 	case DeployPrefix:
 		return RunKindDeploy
+	case TestPrefix:
+		return RunKindTest
 	}
 	return RunKindPlan
 }

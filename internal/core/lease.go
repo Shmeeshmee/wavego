@@ -32,6 +32,10 @@ const (
 // TicketPlanPkg of the issue, which TicketPlanLabel shows as "ticket plan #<n>".
 const KindTicketPlan = "ticketplan"
 
+// KindTest is the kind of a test run's session, one per area (v2.23 T2). Until a peak is measured the queue
+// estimates it as a "bare" session, 2 GB by default.
+const KindTest = "test"
+
 // TicketPlanPkg is the run and package of the planning session of issue n in the queue: "issue-<n>".
 func TicketPlanPkg(n int) PackageID { return PackageID("issue-" + strconv.Itoa(n)) }
 
