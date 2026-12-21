@@ -126,7 +126,7 @@ func Add(ctx context.Context, d Deps, project, id string, in AddIn) (CreateOut, 
 
 	// The dependencies: Plan over the whole flow, then for an added plan only the plans not merged or skipped.
 	all := append(append([]string(nil), f.meta.Plans...), names...)
-	computed := planLanes(all, prints)
+	computed := planLanesWith(all, prints, d.Cfg.Flow.SharedOK)
 	view := &supervisor{f: f}
 	deps := map[string][]string{}
 	why := map[string][]string{}
@@ -149,7 +149,8 @@ func Add(ctx context.Context, d Deps, project, id string, in AddIn) (CreateOut, 
 		}
 		deps[n], why[n] = ds, ws
 	}
-	out.Lanes = Lanes{Deps: deps, Why: why, Lanes: lanesOf(all, deps)}
+	out.Lanes = Lanes{Deps: deps, Why: why, Lanes: lanesOf(all, deps), Shared: computed.Shared}
+	out.Skipped = skippedOf(names, prints)
 	if in.DryRun {
 		return out, nil
 	}
@@ -179,4 +180,18 @@ func lanesOf(names []string, deps map[string][]string) [][]string {
 		lanes[k] = append(lanes[k], n)
 	}
 	return lanes
+}
+
+// skippedOf are the skipped tokens of the footprints of names (v2.26 SPEC S2); nil when none has any.
+func skippedOf(names []string, prints map[string]Footprint) map[string][]string {
+	var out map[string][]string
+	for _, n := range names {
+		if s := prints[n].Skipped; len(s) > 0 {
+			if out == nil {
+				out = map[string][]string{}
+			}
+			out[n] = s
+		}
+	}
+	return out
 }

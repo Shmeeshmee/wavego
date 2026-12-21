@@ -70,7 +70,9 @@ type FlowPlanOut struct {
 	Plan     string   `json:"plan"`
 	Lane     int      `json:"lane,omitempty"` // create: 1-based
 	WaitsFor []string `json:"waits_for,omitempty"`
-	Why      []string `json:"why,omitempty"` // one reason per plan waited for
+	Why      []string `json:"why,omitempty"`     // one reason per plan waited for
+	Shared   []string `json:"shared,omitempty"`  // create: the shared files that did not order it (v2.26 SPEC S1)
+	Skipped  []string `json:"skipped,omitempty"` // create: its §1 tokens not read as paths (v2.26 SPEC S2)
 	State    string   `json:"state,omitempty"`
 	Run      string   `json:"run,omitempty"`
 	Land     string   `json:"land,omitempty"`
@@ -236,7 +238,8 @@ func CreateResult(repo string, plans []string, out flow.CreateOut, dryRun bool) 
 		}
 	}
 	for _, p := range plans {
-		res.Plans = append(res.Plans, FlowPlanOut{Plan: p, Lane: lane[p], WaitsFor: out.Lanes.Deps[p], Why: out.Lanes.Why[p]})
+		res.Plans = append(res.Plans, FlowPlanOut{Plan: p, Lane: lane[p], WaitsFor: out.Lanes.Deps[p], Why: out.Lanes.Why[p],
+			Shared: out.Lanes.Shared[p], Skipped: out.Skipped[p]})
 	}
 	if out.Estimates != nil {
 		per := map[string]core.Estimate{}

@@ -110,6 +110,9 @@ type CreateOut struct {
 	// Estimates is the estimate of each plan and of the flow (v2.21 SPEC E2), in a dry run whose deps' run store
 	// estimates; nil otherwise.
 	Estimates *Estimates
+	// Skipped are each plan's backticked §1 tokens not read as paths (v2.26 SPEC S2): plan -> tokens; a plan
+	// with none has no entry.
+	Skipped map[string][]string
 }
 
 // Estimates are the estimates of a flow's dry run: each plan's, in the order given, and the flow's.

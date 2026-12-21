@@ -162,6 +162,7 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 		return out, nil
 	}
 	out.Lanes = planLanesWith(names, prints, d.Cfg.Flow.SharedOK)
+	out.Skipped = skippedOf(names, prints)
 	if in.DryRun {
 		out.Estimates = estimates(d, projectOf(d, root), names, loaded, out.Lanes, now)
 		return out, nil
