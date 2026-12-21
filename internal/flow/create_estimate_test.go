@@ -35,7 +35,7 @@ func (e *estimatingRuns) EstimateFlow(plans []core.PlanShape, lanes [][]int, at 
 // lanes it found, the session limit of the config and the clock's time; a real create gives none.
 func TestCreateDryRunEstimates(t *testing.T) {
 	h := newHarness(t)
-	planLanes = Plan
+	planLanes, planLanesWith = Plan, PlanWith
 	h.plan("a", "pa", "internal/a/")
 	h.plan("b", "pb", "internal/b/")
 	h.plan("c", "pc", "internal/a/")

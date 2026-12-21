@@ -52,6 +52,9 @@ type Lanes struct {
 	Deps  map[string][]string // plan -> earlier plans it waits for
 	Why   map[string][]string // plan -> one reason per dependency, same order
 	Lanes [][]string          // for display (SPEC F2)
+	// Shared are the notes of the shared files that did not order a plan (v2.26 SPEC S1): plan -> "also
+	// changes <path> with <plan> (merged at its land)"; a plan with none has no entry.
+	Shared map[string][]string
 }
 
 // Event is one line of a flow's events.jsonl.

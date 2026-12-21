@@ -34,6 +34,7 @@ type Config struct {
 	Deploy    Deploy
 	Tests     Tests
 	PR        PR
+	Flow      Flow
 	// Warnings are what Parse noticed without refusing the file: keys read as aliases of newer ones (v2.5).
 	// Whoever loads the config shows them.
 	Warnings []string
@@ -214,6 +215,14 @@ var DefaultAutoViewed = []string{
 	"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "*.golden", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.svg", "*.webp",
 }
 
+// Flow is the [flow] table: how a flow orders its plans (v2.26).
+type Flow struct {
+	SharedOK []string // flow.shared_ok: globs of the shared files that do not order plans; empty: every shared path orders
+}
+
+// DefaultSharedOK is flow.shared_ok when the config file does not set it: documents and skills.
+var DefaultSharedOK = []string{"docs/**", "*.md", "skills/**"}
+
 // MaxPRLines is the most pr.max_lines takes.
 const MaxPRLines = 1000000
 
@@ -386,6 +395,7 @@ func Default() Config {
 		Deploy: Deploy{Targets: map[string]Target{}, Timeout: 30 * time.Minute, Rounds: 2},
 		Tests:  Tests{Timeout: 30 * time.Minute, MaxFindings: 10},
 		PR:     PR{AutoViewed: append([]string{}, DefaultAutoViewed...)},
+		Flow:   Flow{SharedOK: append([]string{}, DefaultSharedOK...)},
 	}
 	c.Home, _ = Home()
 	c.Claude = Claude()
@@ -545,6 +555,9 @@ type file struct {
 		AutoViewed *[]string
 		MaxLines   *int
 	}
+	Flow struct {
+		SharedOK *[]string
+	}
 }
 
 // fields maps each "section.key" of config.toml to the type it takes and where it goes in f.
@@ -646,6 +659,7 @@ func (f *file) fields() map[string]struct {
 		"tests.max_findings":       num(&f.Tests.MaxFindings),
 		"pr.auto_viewed":           list(&f.PR.AutoViewed),
 		"pr.max_lines":             num(&f.PR.MaxLines),
+		"flow.shared_ok":           list(&f.Flow.SharedOK),
 	}
 }
 
@@ -1003,7 +1017,31 @@ func Parse(c *Config, text string) error {
 	errs = append(errs, parseDeploy(c, &f)...)
 	errs = append(errs, parseTests(c, &f)...)
 	errs = append(errs, parsePR(c, &f)...)
+	if g, bad := parseGlobs("flow.shared_ok", f.Flow.SharedOK); g != nil {
+		c.Flow.SharedOK = g
+		errs = append(errs, bad...)
+	}
 	return errors.Join(errs...)
+}
+
+// parseGlobs reads a list of globs set in the file (nil when it is not): blank ones left out, the ones that
+// cannot be used refused. An empty list stays empty, not nil.
+func parseGlobs(key string, list *[]string) ([]string, []error) {
+	if list == nil {
+		return nil, nil
+	}
+	out, errs := []string{}, []error(nil)
+	for _, x := range *list {
+		if x = strings.TrimSpace(x); x == "" {
+			continue
+		}
+		if why := prsize.BadGlob(x); why != "" {
+			errs = append(errs, fmt.Errorf("%s: %q cannot be used: %s", key, x, why))
+			continue
+		}
+		out = append(out, x)
+	}
+	return out, errs
 }
 
 // parsePR applies the [pr] table over c.PR and checks it (v2.22). An empty pr.auto_viewed turns marking off.
