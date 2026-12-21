@@ -93,6 +93,7 @@ type Server struct {
 	remote *Remote        // the remote listener; nil: off
 	pages  map[string]*template.Template
 	mux    *http.ServeMux
+	routes []string // the patterns registered on mux, for the page-list test
 }
 
 // New returns the handler of the page; it fails only when a template does not parse.
@@ -136,7 +137,7 @@ func New(opt Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := http.NewServeMux()
+	m := newRouteMux()
 	m.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	m.HandleFunc("GET /{$}", s.page("queue", s.queueData))
 	m.HandleFunc("GET /api/queue", s.api(s.queueData))
@@ -183,10 +184,9 @@ func New(opt Options) (*Server, error) {
 	m.HandleFunc("GET /runs/{id}/{pkg}/containers", s.containersFragment)
 	m.HandleFunc("GET /api/runs/{id}/{pkg}/containers", s.containersAPI)
 	m.HandleFunc("GET /api/runs/{id}/{pkg}/containers/{service}/logs", s.containerLogsAPI)
-	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, r, errNotFound("no page at "+r.URL.Path+"; the pages are /, /overview, /settings, /tickets, /questions, /flows, /tests and /runs/<id>"))
-	})
-	s.mux = m
+	m.HandleFunc("/", s.notFound)
+	s.mux = m.ServeMux
+	s.routes = m.patterns
 	return s, nil
 }
 
