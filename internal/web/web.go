@@ -125,7 +125,7 @@ func New(opt Options) (*Server, error) {
 	if opt.RefreshIdle > 0 {
 		s.idle = int(opt.RefreshIdle / time.Millisecond)
 	}
-	for _, p := range []string{"queue", "run", "pkg", "error", "tickets"} {
+	for _, p := range []string{"queue", "run", "pkg", "error", "tickets", "tests", "testrun"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS, "templates/layout.html", "templates/pager.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, fmt.Errorf("web: template %s: %w", p, err)
@@ -158,6 +158,11 @@ func New(opt Options) (*Server, error) {
 	m.HandleFunc("GET /api/overview", s.overviewAPI)
 	m.HandleFunc("GET /tickets", s.page("tickets", s.ticketsData))
 	m.HandleFunc("GET /api/tickets", s.api(s.ticketsData))
+	m.HandleFunc("GET /tests", s.page("tests", s.testsData))
+	m.HandleFunc("GET /api/tests", s.api(s.testsData))
+	m.HandleFunc("GET /tests/{id}", s.page("testrun", s.testRunData))
+	m.HandleFunc("GET /api/tests/{id}", s.api(s.testRunData))
+	m.HandleFunc("GET /tests/{id}/files/{pkg}/{file...}", s.testFile)
 	m.HandleFunc("GET /settings", s.settingsPage)
 	m.HandleFunc("GET /api/settings", s.settingsAPI)
 	m.HandleFunc("POST /api/settings", s.guardWrite(s.settingsPost))
@@ -179,7 +184,7 @@ func New(opt Options) (*Server, error) {
 	m.HandleFunc("GET /api/runs/{id}/{pkg}/containers", s.containersAPI)
 	m.HandleFunc("GET /api/runs/{id}/{pkg}/containers/{service}/logs", s.containerLogsAPI)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, r, errNotFound("no page at "+r.URL.Path+"; the pages are /, /overview, /settings, /tickets, /questions, /flows and /runs/<id>"))
+		s.fail(w, r, errNotFound("no page at "+r.URL.Path+"; the pages are /, /overview, /settings, /tickets, /questions, /flows, /tests and /runs/<id>"))
 	})
 	s.mux = m
 	return s, nil
