@@ -25,7 +25,7 @@ type settingRow struct {
 	config.Setting
 	Shown, ShownDefault string // the value and the default with their unit
 	Bounds              string // what the input takes, with its unit; "" for a choice
-	Input               string // "number" | "text" | "select"; "" for a read-only setting
+	Input               string // "number" | "text" | "select" | "textarea"; "" for a read-only setting
 	Options             []string
 }
 
@@ -80,9 +80,11 @@ func shown(s config.Setting, v string) string {
 			return "0 (off)"
 		}
 		return v
+	case "lines":
+		v = strings.Join(config.Lines(v), ", ")
 	}
 	if v == "" {
-		if s.Kind == "list" {
+		if s.Kind == "list" || s.Kind == "lines" {
 			return "none"
 		}
 		return "not set"
@@ -139,6 +141,8 @@ func (s *Server) settingsView() (settingsView, error) {
 					r.Input, r.Options = "select", []string{"true", "false"}
 				case "choice":
 					r.Input, r.Options = "select", st.Choices
+				case "lines":
+					r.Input, r.Bounds = "textarea", "one per line; empty: none"
 				}
 				r.Bounds = strings.TrimSpace(r.Bounds)
 			}

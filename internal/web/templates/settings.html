@@ -50,6 +50,7 @@
 {{range .Options}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{if eq $k "bool"}}{{if eq . "true"}}yes{{else}}no{{end}}{{else}}{{.}}{{end}}</option>
 {{end}}</select>
 {{else if eq .Input "number"}}<input id="set-{{.Key}}" name="{{.Key}}" type="number" inputmode="numeric" step="1" min="{{.Min}}" max="{{.Max}}" value="{{.Value}}" data-value="{{.Value}}">
+{{else if eq .Input "textarea"}}<textarea id="set-{{.Key}}" name="{{.Key}}" rows="6" spellcheck="false" data-value="{{.Value}}">{{.Value}}</textarea>
 {{else}}<input id="set-{{.Key}}" name="{{.Key}}" type="text" spellcheck="false" size="10" value="{{.Value}}" data-value="{{.Value}}">
 {{end}}<p class="settings-error log-error" hidden></p>
 </td>
