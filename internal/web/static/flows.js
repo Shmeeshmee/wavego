@@ -120,6 +120,12 @@
       p.textContent = l;
       out.appendChild(p);
     });
+    if (d && d.estimate && !(d.problems && d.problems.length)) {
+      var est = document.createElement('div');
+      est.className = 'flow-estimate-out';
+      est.innerHTML = d.estimate; // the server drew it and escaped every name and line in it
+      out.appendChild(est);
+    }
     if (d && d.graph && !(d.problems && d.problems.length)) {
       var line = document.createElement('p');
       line.className = 'meta flow-atonce';
