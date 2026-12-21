@@ -230,3 +230,30 @@ paired, last seen and **Remove**, which ends that device at once. The data: `POS
 the page itself. The phone's listener never serves these boxes. From a phone the page can stop and resume runs and
 answer questions, but never start a plan, land, roll back or change the allow list, on either listener. See
 [REMOTE](REMOTE.md).
+
+### API routes
+
+Every route answers JSON. A request under `/api/` that no route matches answers 404 with
+`{"error": "no API route <METHOD> <path>; ..."}`; a known path with another method answers 405 with an `Allow`
+header. The writes (`POST`) are accepted only from the page itself; a `POST` body over its limit answers 413 with the limit in KB.
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/queue` | the Queue |
+| GET | `/api/runs/<id>` | a run |
+| GET | `/api/runs/<id>/timeline` | a run's timeline |
+| GET | `/api/runs/<id>/<pkg>` | a package |
+| GET | `/api/runs/<id>/<pkg>/containers` | a package's containers |
+| GET | `/api/runs/<id>/<pkg>/containers/<service>/logs` | a container's log |
+| POST | `/api/runs/<id>/stop`, `/resume`, `/cancel` | stop, resume or cancel a run (404 for an unknown run) |
+| GET | `/api/compare` | Compare |
+| GET | `/api/overview` | the Overview |
+| GET | `/api/tickets` | Tickets |
+| GET | `/api/tests`, `/api/tests/<id>` | test runs, a test run |
+| GET, POST | `/api/settings` | Settings |
+| POST | `/api/pair`, `/api/devices/remove` | pair a phone, remove a device (loopback only) |
+| GET, POST | `/api/views` | saved views (checked as the Overview's parameters) |
+| POST | `/api/views/remove` | remove a saved view |
+| GET | `/api/questions` | Questions |
+| POST | `/api/questions/<id>/answer` | answer a question |
+| GET, POST | `/api/flows` | flows, and preview, start, stop, resume or add |

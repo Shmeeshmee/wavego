@@ -23,9 +23,14 @@ func Summary(v *View, now time.Time) string {
 	fmt.Fprintf(&b, "# Run summary: %s\n\n", v.ID)
 	fmt.Fprintf(&b, "- Status: **%s**\n", StatusLine(s))
 	fmt.Fprintf(&b, "- Project: %s (%s)\n", s.Project, s.Repo)
-	if v.IsLand() {
+	switch {
+	case v.IsTest():
+		for _, l := range v.TestHeader() {
+			fmt.Fprintf(&b, "- %s\n", l)
+		}
+	case v.IsLand():
 		fmt.Fprintf(&b, "- Land of %s\n", prCount(len(v.LandRows())))
-	} else {
+	default:
 		fmt.Fprintf(&b, "- Plan: %s, feature branch %s\n", s.Plan, s.Feature)
 	}
 	if v.Active() {
@@ -46,7 +51,11 @@ func Summary(v *View, now time.Time) string {
 	}
 
 	v.writeTriage(&b, false)
-	v.writeOutcome(&b)
+	if v.IsTest() {
+		v.writeTestOutcome(&b)
+	} else {
+		v.writeOutcome(&b)
+	}
 
 	if v.IsLand() {
 		v.writeLandMarkdown(&b)
@@ -57,6 +66,9 @@ func Summary(v *View, now time.Time) string {
 			for _, p := range bt.Packages {
 				row(&b, fmt.Sprint(bt.N), string(p.ID), p.Status, Dur(pkgTime(p, now)), UsageCost(p.Session.Usage),
 					clip(pkgFailedAt(p), 80))
+			}
+			if v.IsTest() {
+				continue // a test run never integrates
 			}
 			where := ""
 			if f, ok := v.IntFail[bt.N]; ok {
