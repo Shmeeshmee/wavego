@@ -28,20 +28,35 @@ branch `flow/<name>` that already exists.
 The id is `flow-<YYYYMMDD>-<HHMMSS>`; `--name` defaults to the date and time part of it. A flow lives in
 `$WAVEGO_HOME/flows/<project>/<id>/`: `flow.json` (repository, plans in order, target, branch flag, created) and
 `events.jsonl`, one JSON event per line, appended. `--dry-run` checks the same, writes nothing and returns the
-lanes and an estimate per plan and for the flow (`estimate`, [Commands](COMMANDS.md#estimates)): the plans' runs plus their lands,
+lanes, each plan's shared files that did not order it and its §1 tokens not read as paths (F2), and an estimate per plan and for the flow (`estimate`, [Commands](COMMANDS.md#estimates)): the plans' runs plus their lands,
 lanes side by side, lands one at a time. The supervisor starts detached as the unit `wavego-flow-<id>` (log `supervisor.log` in the flow's folder).
 
 ## F2 Lanes: which plans may run side by side
 
-Each plan's footprint is the paths in the table of its `INTERFACES.md §1` (every backticked token of the files
-column that contains `/` or `.`; a glob such as `docs/*.md` counts as the folder before the first `*`; a
-trailing `/` marks a folder), plus the services it may start (the `services` and `integrate-services` headers
-and the `services` column of RUN.tsv; `none` and empty add nothing).
+Each plan's footprint is the paths in the table of its `INTERFACES.md §1`, plus the services it may start (the
+`services` and `integrate-services` headers and the `services` column of RUN.tsv; `none` and empty add nothing).
+A backticked token of the files column is a path when it contains a `/`, or ends in a file extension (1 to 6
+letters or digits, at least one a letter, after its last `.`, with something before that `.`), and does not look
+like a Go or JS identifier with a dot: an upper-case letter right after a dot of its last segment
+(`core.Forge`, `CreateOut.Estimates`, `internal/core.Forge`), or, with no `/`, a mixed-case name before the dot
+that starts upper-case (`Lanes.why`; `README.md` and `RUN.tsv` are paths). A token that starts with `.` and has no `/` (`.css`) is not a path, nor `v2.18`, nor one with
+neither `/` nor `.` (`Makefile`); `internal/x/`, `cmd/fakegh/`, `.wavego/RUNNER.md`, `go.mod`, `docs/*.md` are. A glob
+such as `docs/*.md` counts as the folder before the first `*`; a trailing `/` marks a folder. The tokens left
+out are listed by the dry run and the Flows preview as "not read as paths", so a planner can name files instead.
+Write paths in §1, not identifiers.
 
 A plan without `INTERFACES.md`, without a §1 table, or with a row whose files column names no path has the
 footprint "everything". Two plans overlap when either is "everything"; when a path of one equals a path of the
 other or is a folder that contains it (whole path segments: `internal/flow` contains `internal/flow/x.go`, not
 `internal/flowx.go`); or when both may start the same service, or either may start `all`.
+
+Shared documents do not order plans: a path that matches `flow.shared_ok` ([Settings](SETTINGS.md#settings);
+default `docs/**`, `*.md`, `skills/**`, globs as in `pr.auto_viewed`) is left out of the comparison on both sides,
+and so is a folder whose whole contents match (`docs/` when `docs/**` is listed). Services are compared as
+before. An empty `flow.shared_ok` makes every shared path order plans. Plans that share only such files run side
+by side, and the dry run and the Flows preview say so per plan: `also changes docs/COMMANDS.md with v2.18 (merged
+at its land)`. When the later plan's land then conflicts on that file, its usual conflict round runs a fix session
+whose brief says to keep both plans' additions, in a sensible order.
 
 Plan *i* depends on every earlier plan of the list it overlaps: it starts when each of them has merged (or was
 skipped) and starts from the merged code. For display the plans are put in lanes: a plan with no dependency

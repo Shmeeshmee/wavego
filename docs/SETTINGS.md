@@ -113,6 +113,9 @@ auto_viewed = ["*_test.go", "**/test/**", "**/tests/**", "*.test.*", "*.spec.*",
                "*.gif", "*.svg", "*.webp"]   # files marked viewed on pull requests; [] marks none
 max_lines = 0                 # most lines of real code one plan pull request may change; 0: no limit
 
+[flow]
+shared_ok = ["docs/**", "*.md", "skills/**"]  # shared files that do not order a flow's plans; []: every shared file does
+
 [tests]
 timeout = "30m"              # how long one area's session of a test run may take, 1m to 24h
 tickets = false               # give the issues a test run files the ticket label
@@ -156,6 +159,13 @@ See [Deploying to staging](DEPLOY.md).
 `pr.auto_viewed` and `pr.max_lines` (page: group Land; the first is a text area, one glob per line) are described
 in [Landing](LANDING.md#viewed-marks-and-the-size-limit). An empty `pr.auto_viewed` turns marking off; a glob that
 cannot be used, or a `pr.max_lines` outside 0 to 1000000, is an error that names the key.
+
+`flow.shared_ok` (page: group Flows, a text area, one glob per line) lists the files plans of a flow may share
+without waiting for each other: documents and skills by default. Its globs read like `pr.auto_viewed`'s: `*`
+within a folder, `**` across folders, a glob with no `/` matches the file name in any folder. A footprint path
+that matches, or a folder whose whole contents match, is left out when lanes are planned; the dry run and the
+Flows preview name the shared files each plan also changes. An empty list makes every shared file order plans,
+as before v2.26; a glob that cannot be used is an error that names the key. See [Flows](FLOWS.md#f2-lanes-which-plans-may-run-side-by-side).
 
 wavego has no built-in model or effort: without a setting in the package row, the plan header or the config it
 passes neither, and the `claude` command uses its own default. The config file is read by wavego's own parser:
