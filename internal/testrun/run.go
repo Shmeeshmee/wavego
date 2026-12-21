@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/report"
 )
 
@@ -402,6 +403,10 @@ func (x *tester) one(ctx context.Context, o Options) (string, error) {
 	}
 	t := &run{x: x, r: r, id: r.ID(), o: o, base: base}
 	project := filepath.Base(filepath.Dir(filepath.Dir(r.Dir())))
+	if x.d.Leaser == nil && x.d.Queue != nil {
+		// Every area at once (one batch), as many as the machine's memory admits.
+		x.d.Leaser = &queue.Leaser{Q: x.d.Queue, Project: project, Clock: x.d.Clock}
+	}
 	pkgs := pkgIDs(areas)
 	t.emit(core.EvRunStarted, 0, "", core.RunStartedData{ID: t.id, Project: project, Repo: x.root, Prefix: core.TestPrefix,
 		Max: len(areas), PID: os.Getpid(), Argv: os.Args, Batches: [][]core.PackageID{pkgs}})
