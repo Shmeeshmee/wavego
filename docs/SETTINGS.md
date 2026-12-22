@@ -85,6 +85,7 @@ claude_transcripts = true     # delete the transcripts Claude Code kept for the 
 [land]
 reviewers = []                # logins whose word lands a pull request; empty: the signed-in user
 merge = "squash"              # squash, merge or rebase
+merge_by_repo = []            # "<repository path>=<method>": the method for that repository instead of merge
 delete_branch = true          # delete the head branch after the merge, unless something is stacked on it
 ci_timeout = "30m"            # how long a land waits for the checks of a pull request
 keep_going_billing = true     # CI that cannot start (billing) is replaced by local checks; a Copilot blocked by billing is not waited for
@@ -148,6 +149,12 @@ questions = true              # also notify through both when a package or a tic
 `land.keep_going_billing` (page: "Keep going when GitHub billing is down", group Land) replaces `land.ci_blocked` on
 the page. `land.ci_blocked` stays readable: `wait` with no `keep_going_billing` set means off, and the new key wins
 when both are set. See [Landing](LANDING.md#copilot-and-billing).
+
+`land.merge_by_repo` (page: group Land, a text area, one `<absolute repository path>=<method>` entry per line, next to
+`land.merge`) sets the merge method per repository, method `squash`, `merge` or `rebase`. A land uses the listed method
+for its repository, else `land.merge`, else `squash`. An entry that is not an absolute path, has no `=` or names an
+unknown method is an error that names the entry; paths are cleaned, and a repository listed twice is an error. See
+[Landing](LANDING.md#merge-method).
 
 `land.rerun_failed`, `land.base_wait` and `land.base_poll` (page: group Land) steer what a land does with failing
 checks before a fix session: re-run, wait for a red base, update a stale branch. See

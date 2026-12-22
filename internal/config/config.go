@@ -150,6 +150,27 @@ type Land struct {
 	BaseWait time.Duration
 	// BasePoll is land.base_poll: how often a land reads the base branch's checks while it waits (v2.25 SPEC L3).
 	BasePoll time.Duration
+	// MergeByRepo is land.merge_by_repo: repository path -> merge method, for the repositories whose method is
+	// not land.merge (v2.27 SPEC M1); empty: none. Read it through MergeFor.
+	MergeByRepo map[string]string
+}
+
+// MergeFor returns the merge method of a land in repo (v2.27 SPEC M1): the one land.merge_by_repo lists for
+// it, else land.merge, else "squash".
+func (l Land) MergeFor(repo string) string {
+	if m := l.MergeByRepo[filepath.Clean(repo)]; m != "" && repo != "" {
+		return m
+	}
+	if l.Merge != "" {
+		return l.Merge
+	}
+	return "squash"
+}
+
+// MergeListed reports whether land.merge_by_repo lists repo, so its method comes from there and not from
+// land.merge.
+func (l Land) MergeListed(repo string) bool {
+	return repo != "" && l.MergeByRepo[filepath.Clean(repo)] != ""
 }
 
 // KeepGoing reports whether a land keeps going when GitHub billing is down (v2.14 SPEC B1): CI that cannot
@@ -386,7 +407,7 @@ func Default() Config {
 		Notify:    Notify{Desktop: true, Questions: true},
 		Land: Land{Reviewers: []string{}, Merge: "squash", DeleteBranch: true, CITimeout: 30 * time.Minute, Rounds: 2, BotComments: true,
 			CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: DefaultCopilotWait,
-			RerunFailed: DefaultRerunFailed, BaseWait: DefaultBaseWait, BasePoll: DefaultBasePoll},
+			RerunFailed: DefaultRerunFailed, BaseWait: DefaultBaseWait, BasePoll: DefaultBasePoll, MergeByRepo: map[string]string{}},
 		Check:  Check{Max: 2, Nice: 10, Procs: 0, Memory: DefaultCheckMemory},
 		Triage: Triage{Mode: "on", Timeout: 10 * time.Minute, MaxTurns: 25},
 		Tickets: Tickets{Repos: []string{}, Trusted: []string{}, Sensitive: append([]string{}, DefaultSensitive...),
@@ -511,6 +532,8 @@ type file struct {
 		RerunFailed *int
 		BaseWait    *string
 		BasePoll    *string
+		// MergeByRepo is land.merge_by_repo (v2.27).
+		MergeByRepo *[]string
 	}
 	Check struct {
 		Max    *int
@@ -628,6 +651,7 @@ func (f *file) fields() map[string]struct {
 		"land.rerun_failed":        num(&f.Land.RerunFailed),
 		"land.base_wait":           str(&f.Land.BaseWait),
 		"land.base_poll":           str(&f.Land.BasePoll),
+		"land.merge_by_repo":       list(&f.Land.MergeByRepo),
 		"check.max":                num(&f.Check.Max),
 		"check.nice":               num(&f.Check.Nice),
 		"check.procs":              num(&f.Check.Procs),
@@ -944,6 +968,11 @@ func Parse(c *Config, text string) error {
 		}
 	}
 	oneOf("land.merge", f.Land.Merge, &c.Land.Merge, MergeMethods...)
+	if f.Land.MergeByRepo != nil {
+		m, mErrs := ParseMergeByRepo(*f.Land.MergeByRepo)
+		c.Land.MergeByRepo = m
+		errs = append(errs, mErrs...)
+	}
 	if f.Land.DeleteBranch != nil {
 		c.Land.DeleteBranch = *f.Land.DeleteBranch
 	}
@@ -1363,6 +1392,51 @@ func parseJira(c *Config, f *file) []error {
 		}
 	}
 	return errs
+}
+
+// ParseMergeByRepo reads the entries of land.merge_by_repo (v2.27 SPEC M1), blank ones left out. Each error
+// names its entry: not `<path>=<method>`, a path that is not absolute, an unknown method, a repository listed
+// twice. Paths are cleaned.
+func ParseMergeByRepo(entries []string) (map[string]string, []error) {
+	out := map[string]string{}
+	var errs []error
+	for _, e := range entries {
+		if e = strings.TrimSpace(e); e == "" {
+			continue
+		}
+		repo, method, err := ParseMergeEntry(e)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("land.merge_by_repo: %w", err))
+		case out[repo] != "":
+			errs = append(errs, fmt.Errorf("land.merge_by_repo: %q lists %s a second time; give each repository one method", e, repo))
+		default:
+			out[repo] = method
+		}
+	}
+	return out, errs
+}
+
+// ParseMergeEntry reads one entry of land.merge_by_repo, `<absolute repository path>=<method>`, the method
+// one of MergeMethods. The error names the entry.
+func ParseMergeEntry(entry string) (repo, method string, err error) {
+	e := strings.TrimSpace(entry)
+	i := strings.LastIndex(e, "=")
+	if i < 0 {
+		return "", "", fmt.Errorf("%q: write it like /home/user/src/app=merge", entry)
+	}
+	repo, method = strings.TrimSpace(e[:i]), strings.TrimSpace(e[i+1:])
+	if !filepath.IsAbs(repo) {
+		return "", "", fmt.Errorf("%q: the repository is not an absolute path; write it like /home/user/src/app=merge", entry)
+	}
+	ok := false
+	for _, m := range MergeMethods {
+		ok = ok || m == method
+	}
+	if !ok {
+		return "", "", fmt.Errorf("%q: %q is not a merge method; use one of %s", entry, method, strings.Join(MergeMethods, ", "))
+	}
+	return filepath.Clean(repo), method, nil
 }
 
 // ParseJiraProject reads one entry of tickets.jira_projects, `<absolute repository path>=<project key>`; the

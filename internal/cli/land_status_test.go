@@ -25,7 +25,7 @@ func TestStatusAndReportOfALand(t *testing.T) {
 	}
 	out, errOut, code = textRun("report", id)
 	if code != 0 || !strings.Contains(out, "## Pull requests") ||
-		!strings.Contains(out, "| pr-1 | approved | fix, merge | merged | merged by squash | 1 | $1.25 | "+storetest.LandPRBase+"1 |") {
+		!strings.Contains(out, "| pr-1 | approved | fix, merge | merged (squash) | merged by squash | 1 | $1.25 | "+storetest.LandPRBase+"1 |") {
 		t.Fatalf("report: exit %d\n%s%s", code, out, errOut)
 	}
 	out, _, code = textRun("status", "--all")

@@ -156,6 +156,9 @@ var defs = []settingDef{
 		meaning: "How often the page refreshes when nothing runs.", get: durOf(func(c Config) time.Duration { return c.Serve.RefreshIdle })},
 	{key: "land.merge", group: GroupLand, kind: "choice", choices: MergeMethods,
 		meaning: "How wavego land merges a pull request.", get: strOf(func(c Config) string { return c.Land.Merge })},
+	{key: "land.merge_by_repo", group: GroupLand, kind: "lines",
+		meaning: "Repositories that merge another way than land.merge, one <absolute repository path>=<method> per line, the method squash, merge or rebase; empty: every repository uses land.merge.",
+		get:     linesOf(func(c Config) []string { return mergeByRepoList(c.Land.MergeByRepo) })},
 	{key: "land.rounds", group: GroupLand, kind: "int", min: "1", max: "10",
 		meaning: "Fix rounds per pull request in one land.", get: intOf(func(c Config) int { return c.Land.Rounds })},
 	{key: "land.ci_timeout", group: GroupLand, kind: "duration",
@@ -306,6 +309,16 @@ func DeployTargetList(m map[string]Target) []string {
 	return out
 }
 
+// mergeByRepoList writes land.merge_by_repo back as its sorted <path>=<method> entries.
+func mergeByRepoList(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for repo, method := range m {
+		out = append(out, repo+"="+method)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // jiraProjectList writes tickets.jira_projects back as its sorted <path>=<key> entries.
 func jiraProjectList(m map[string]string) []string {
 	out := make([]string, 0, len(m))
@@ -435,6 +448,12 @@ func Validate(key, value string, totalMem int64) error {
 		}
 		return fmt.Errorf("%s takes one of %s, not %q.", key, strings.Join(d.choices, ", "), value)
 	case "lines":
+		if key == "land.merge_by_repo" {
+			if _, errs := ParseMergeByRepo(Lines(v)); len(errs) > 0 {
+				return fmt.Errorf("%v.", errs[0])
+			}
+			return nil
+		}
 		for _, g := range Lines(v) {
 			if why := prsize.BadGlob(g); why != "" {
 				return fmt.Errorf("%s takes one glob per line, such as *_test.go or docs/**; %q cannot be used: %s.", key, g, why)
