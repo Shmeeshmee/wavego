@@ -71,6 +71,17 @@ instead, and a pass counts as CI:
 - `wavego doctor` in a repository with a remote shows, on its `ci` line, what a land would run there (read
   from the remote's default branch) or how to add `.wavego/checks` when there is nothing to run.
 
+### Merge method
+
+Every merge a land makes (`wavego land`, `wave_land`, a flow's lands, and ticket mode's lands under the merge label)
+uses the method for the land's repository: the one listed for it in `land.merge_by_repo`
+(`<absolute repository path>=<method>`, one per line on the Settings page), else `land.merge`, else `squash`. A
+stacked pull request is the exception: the lower one is always merged with a merge commit and keeps its branch,
+whatever either setting says, so the stack stays valid. The dry run and the report name the method per pull
+request, for example `would merge #12 (merge commit, from land.merge_by_repo)`. When GitHub refuses the method
+because the repository does not allow it, the pull request is left with the reason `the repository does not allow
+<method> merges; change land.merge_by_repo or the repository's settings`.
+
 ### When checks fail
 
 Failing checks do not start a fix session at once. The land first decides whether the failure is the pull
