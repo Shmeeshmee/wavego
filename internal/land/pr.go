@@ -468,6 +468,9 @@ func (x *pr) merge() (res result, late bool) {
 	method, del := r.mergeMethod(x.p)
 	if err := r.d.Forge.Merge(x.p.Number, method, del); err != nil {
 		switch {
+		case methodRefusal(err.Error()):
+			return result{verdict: core.VerdictLeft, stage: core.StagePR, commit: x.head,
+				reason: fmt.Sprintf("the repository does not allow %s merges; change land.merge_by_repo or the repository's settings", method)}, false
 		case protectedRefusal(err.Error()):
 			x.billingProtected()
 			return result{verdict: core.VerdictWaiting, stage: core.StageProtected, commit: x.head,
@@ -535,6 +538,19 @@ func protectedRefusal(msg string) bool {
 	msg = strings.ToLower(msg)
 	for _, p := range []string{"required status check", "required check", "base branch policy", "protected branch",
 		"status checks are required", "repository rule"} {
+		if strings.Contains(msg, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// methodRefusal reports whether the forge refused a merge because the repository does not allow its method
+// ("Squash merges are not allowed on this repository.", "Merge commits are not allowed on this repository.").
+func methodRefusal(msg string) bool {
+	msg = strings.ToLower(msg)
+	for _, p := range []string{"not allowed on this repository", "merges are not allowed", "merge commits are not allowed",
+		"merging is not allowed"} {
 		if strings.Contains(msg, p) {
 			return true
 		}

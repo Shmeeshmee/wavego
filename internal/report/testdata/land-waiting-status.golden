@@ -2,13 +2,13 @@ run land-20261202-090000  alpha  land of 6 pull requests
 status finished (6 pull requests: 1 merged, 3 waiting on you, 1 left, 1 failed)  started 2026-12-02 09:00:00Z  took 20s
 tokens in 1.0k  out 100  cache read 0  cache write 0  cost $0.50
 
-PR     ANSWER             ACTION      RESULT          REASON                                                    SESSIONS  COST   ADDRESS
-pr-11  approved           merge       merged          merged by squash                                          1         $0.50  https://github.com/example-org/example-app/pull/11
-pr-12  changes requested  fix, wait   waiting on you  waits for octo-user to review again                       0         $0.00  https://github.com/example-org/example-app/pull/12
-pr-13  approved           merge       waiting on you  CI could not start: the account's payments failed         0         $0.00  https://github.com/example-org/example-app/pull/13
-pr-14  approved           merge       waiting on you  the forge refused the merge: required checks did not run  0         $0.00  https://github.com/example-org/example-app/pull/14
-pr-15  changes requested  fix, wait   left            the fix needs a decision                                  0         $0.00  https://github.com/example-org/example-app/pull/15
-pr-16  approved           fix, merge  failed          the push was refused                                      0         $0.00  https://github.com/example-org/example-app/pull/16
+PR     ANSWER             ACTION      RESULT           REASON                                                    SESSIONS  COST   ADDRESS
+pr-11  approved           merge       merged (squash)  merged by squash                                          1         $0.50  https://github.com/example-org/example-app/pull/11
+pr-12  changes requested  fix, wait   waiting on you   waits for octo-user to review again                       0         $0.00  https://github.com/example-org/example-app/pull/12
+pr-13  approved           merge       waiting on you   CI could not start: the account's payments failed         0         $0.00  https://github.com/example-org/example-app/pull/13
+pr-14  approved           merge       waiting on you   the forge refused the merge: required checks did not run  0         $0.00  https://github.com/example-org/example-app/pull/14
+pr-15  changes requested  fix, wait   left             the fix needs a decision                                  0         $0.00  https://github.com/example-org/example-app/pull/15
+pr-16  approved           fix, merge  failed           the push was refused                                      0         $0.00  https://github.com/example-org/example-app/pull/16
 
 waiting on you:
   pr-12 waiting on you at https://github.com/example-org/example-app/pull/12: waits for octo-user to review again; review it again on its page; the next `wavego land` merges it once it is approved

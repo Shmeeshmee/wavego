@@ -24,9 +24,10 @@ type LandRow struct {
 	Replies  int            `json:"replies"` // replies posted
 	Sessions int            `json:"sessions"`
 	Usage    core.Usage     `json:"usage"`
-	Address  string         `json:"address"`         // the pull request's address, or "#<number>" when it is not known
-	Stage    string         `json:"stage,omitempty"` // where it stopped: a waiting one's stage (review | ci_blocked | protected)
-	Todo     string         `json:"todo,omitempty"`  // a waiting one: what the owner does next (WaitingText)
+	Address  string         `json:"address"`          // the pull request's address, or "#<number>" when it is not known
+	Stage    string         `json:"stage,omitempty"`  // where it stopped: a waiting one's stage (review | ci_blocked | protected)
+	Todo     string         `json:"todo,omitempty"`   // a waiting one: what the owner does next (WaitingText)
+	Method   string         `json:"method,omitempty"` // a merged one: its land.merged method (squash | merge | rebase)
 }
 
 // IsLand tells whether the view is of a land run.
@@ -73,6 +74,7 @@ func (v *View) Address(n int) string {
 func (v *View) LandRows() []LandRow {
 	var out []LandRow
 	red := v.baseRedReasons()
+	methods := v.mergeMethods()
 	for _, b := range v.State.Batches {
 		for _, p := range b.Packages {
 			n := core.LandNumber(p.ID)
@@ -87,6 +89,7 @@ func (v *View) LandRows() []LandRow {
 					r.Reason = l.Reason
 				}
 			}
+			r.Method = methods[p.ID]
 			if why := red[p.ID]; why != "" {
 				r.Reason = why // waiting for a red base (v2.25 SPEC L3)
 			}
@@ -123,7 +126,35 @@ func (r LandRow) resultText() (result, reason string) {
 	if r.Result == core.PkgWaiting {
 		return waitingResult, r.Todo
 	}
-	return r.Result, r.Reason
+	return r.mergedText(), r.Reason
+}
+
+// mergedText is the result of a merged pull request with its method (v2.27 SPEC M2), "merged (merge
+// commit)"; any other result as it is.
+func (r LandRow) mergedText() string {
+	if r.Result != core.PkgMerged || r.Method == "" {
+		return r.Result
+	}
+	m := r.Method
+	if m == "merge" {
+		m = "merge commit"
+	}
+	return r.Result + " (" + m + ")"
+}
+
+// mergeMethods returns the method of each pull request's last land.merged event.
+func (v *View) mergeMethods() map[core.PackageID]string {
+	out := map[core.PackageID]string{}
+	for _, e := range v.Events {
+		if e.Type != core.EvLandMerged {
+			continue
+		}
+		var d core.LandMergedData
+		if e.Decode(&d) == nil && d.Method != "" {
+			out[e.Pkg] = d.Method
+		}
+	}
+	return out
 }
 
 // writeLandStatus prints the table of a land run's pull requests, for WriteStatus, then the action of each
@@ -132,7 +163,7 @@ func (v *View) writeLandStatus(w io.Writer) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "PR\tANSWER\tACTION\tRESULT\tREASON\tSESSIONS\tCOST\tADDRESS")
 	for _, r := range v.LandRows() {
-		result := r.Result
+		result := r.mergedText()
 		if result == core.PkgWaiting {
 			result = waitingResult
 		}
