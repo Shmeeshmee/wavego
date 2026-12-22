@@ -18,7 +18,7 @@
 
 | Pull request | Answer | Action | Result | Reason | Sessions | Cost | Address |
 |---|---|---|---|---|---|---|---|
-| pr-11 | approved | merge | merged | merged by squash | 1 | $0.50 | https://github.com/example-org/example-app/pull/11 |
+| pr-11 | approved | merge | merged (squash) | merged by squash | 1 | $0.50 | https://github.com/example-org/example-app/pull/11 |
 | pr-12 | changes requested | fix, wait | waiting on you | waits for octo-user to review again; review it again on its page; the next `wavego land` merges it once it is approved | 0 | $0.00 | https://github.com/example-org/example-app/pull/12 |
 | pr-13 | approved | merge | waiting on you | CI could not start: the account's payments failed; clear the account's block on CI and re-run the checks, or add `.wavego/checks` (one command per line) to the base branch; then run `wavego land` again | 0 | $0.00 | https://github.com/example-org/example-app/pull/13 |
 | pr-14 | approved | merge | waiting on you | the forge refused the merge: required checks did not run; clear the account's block on CI and re-run the checks, or change the base branch's rule on required checks; then run `wavego land` again | 0 | $0.00 | https://github.com/example-org/example-app/pull/14 |

@@ -13,7 +13,7 @@ func TestV14Defaults(t *testing.T) {
 	t.Setenv("WAVEGO_HOME", t.TempDir())
 	c := Default()
 	want := Land{Reviewers: []string{}, Merge: "squash", DeleteBranch: true, CITimeout: 30 * time.Minute, Rounds: 2, BotComments: true,
-		CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: 15 * time.Minute, RerunFailed: 1, BaseWait: 2 * time.Hour, BasePoll: 5 * time.Minute}
+		CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: 15 * time.Minute, RerunFailed: 1, BaseWait: 2 * time.Hour, BasePoll: 5 * time.Minute, MergeByRepo: map[string]string{}}
 	if !reflect.DeepEqual(c.Land, want) {
 		t.Fatalf("land %+v", c.Land)
 	}
@@ -44,7 +44,7 @@ bot_comments = false
 		t.Fatal(err)
 	}
 	want := Land{Reviewers: []string{"octo-user", "second-user"}, Merge: "rebase", DeleteBranch: false, CITimeout: time.Hour, Rounds: 3, BotComments: false,
-		CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: 15 * time.Minute, RerunFailed: 1, BaseWait: 2 * time.Hour, BasePoll: 5 * time.Minute}
+		CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: 15 * time.Minute, RerunFailed: 1, BaseWait: 2 * time.Hour, BasePoll: 5 * time.Minute, MergeByRepo: map[string]string{}}
 	if !reflect.DeepEqual(c.Land, want) {
 		t.Fatalf("land %+v", c.Land)
 	}

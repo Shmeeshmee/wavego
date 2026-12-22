@@ -44,7 +44,7 @@ func landFixture(t *testing.T) (*store.Store, *report.View, []core.RunSummary) {
 // landWant is what every land table must say of each pull request: answer, action, result, reason,
 // sessions, cost and address.
 var landWant = [][]string{
-	{"pr-1", "approved", "fix, merge", "merged", "merged by squash", "1", "$1.25", storetest.LandPRBase + "1"},
+	{"pr-1", "approved", "fix, merge", "merged (squash)", "merged by squash", "1", "$1.25", storetest.LandPRBase + "1"},
 	{"pr-2", "changes requested", "fix, wait", "waiting", "waits for octo-user to review again", "2", "$1.50", storetest.LandPRBase + "2"},
 	{"pr-3", "none", "skip", "skipped", "not reviewed", "0", "$0.00", storetest.LandPRBase + "3"},
 }

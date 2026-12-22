@@ -452,7 +452,35 @@ func (r *runner) dryRun() {
 			fmt.Fprintf(w, "  %s\n", line)
 		}
 		fmt.Fprintf(w, "  would: %s\n", r.would(pr, dec))
+		if line := r.dryMerge(pr, dec); line != "" {
+			fmt.Fprintf(w, "  %s\n", line)
+		}
 	}
+}
+
+// dryMerge says in the dry run how pr would be merged and where the method comes from (v2.27 SPEC M2):
+// "would merge #12 (merge commit, from land.merge_by_repo)"; "" when the land would not merge it.
+func (r *runner) dryMerge(pr core.PullRequest, dec landrule.Decision) string {
+	if r.o.NoMerge || (dec.Action != landrule.Merge && dec.Action != landrule.FixMerge) {
+		return ""
+	}
+	method, _ := r.mergeMethod(pr)
+	from := "from land.merge"
+	switch {
+	case r.hasStacked(pr):
+		from = "others are stacked on it, so its branch is kept"
+	case r.d.Cfg.Land.MergeListed(r.root):
+		from = "from land.merge_by_repo"
+	}
+	return fmt.Sprintf("would merge #%d (%s, %s)", pr.Number, MethodText(method), from)
+}
+
+// MethodText is how a merge method reads for the owner: "merge commit" for merge, else the method itself.
+func MethodText(method string) string {
+	if method == "merge" {
+		return "merge commit"
+	}
+	return method
 }
 
 // dryBlocked says in the dry run, for a pull request whose checks cannot start on the forge, what would be
@@ -554,13 +582,10 @@ func (r *runner) would(pr core.PullRequest, dec landrule.Decision) string {
 	return strings.Join(append(steps, m+")"), ", ")
 }
 
-// mergeMethod returns how pr is merged: the config's method, but "merge" for a pull request others are
-// stacked on, whose branch is then kept.
+// mergeMethod returns how pr is merged: the method of the land's repository (config.Land.MergeFor, v2.27
+// SPEC M2), but "merge" for a pull request others are stacked on, whose branch is then kept.
 func (r *runner) mergeMethod(pr core.PullRequest) (method string, deleteBranch bool) {
-	method = r.d.Cfg.Land.Merge
-	if method == "" {
-		method = "squash"
-	}
+	method = r.d.Cfg.Land.MergeFor(r.root)
 	deleteBranch = r.d.Cfg.Land.DeleteBranch
 	if r.hasStacked(pr) {
 		return "merge", false
