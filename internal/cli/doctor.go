@@ -29,6 +29,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/jira"
 	"github.com/Shmeeshmee/wavego/internal/land"
 	"github.com/Shmeeshmee/wavego/internal/mem"
+	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/notify"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
@@ -257,7 +258,8 @@ func doctor(e doctorEnv) []doctorLine {
 type addFn func(level, item, format string, args ...any)
 
 // doctorModel says where a session's model and effort come from, and says so plainly when the config sets
-// none: wavego has no built-in model or effort, and passes neither when nothing sets them.
+// none: wavego has no built-in model or effort, and passes neither when nothing sets them. Then one line per
+// project of models.by_repo, and a warning for every setting that pins a model version (v2.30 SPEC S1, S2).
 func doctorModel(e doctorEnv, add addFn) {
 	r := e.Cfg.Run
 	switch {
@@ -269,6 +271,40 @@ func doctorModel(e doctorEnv, add addFn) {
 		add(levelOK, "model", "run.effort = %s in the config, no run.model: without one in the plan the claude command chooses the model", r.Effort)
 	default:
 		add(levelOK, "model", "no run.model or run.effort in the config: where a plan sets none either, wavego passes none and the claude command uses its own default")
+	}
+	warn := func(where, name string) {
+		if w := models.Warning(where, name); w != "" {
+			add(levelWarning, "model", "%s", w)
+		}
+	}
+	warn("run.model", r.Model)
+	warn("tickets.plan_model", e.Cfg.Tickets.PlanModel)
+	byRepo := e.Cfg.Models.ByRepo
+	repos := make([]string, 0, len(byRepo))
+	for repo := range byRepo {
+		repos = append(repos, repo)
+	}
+	sort.Strings(repos)
+	for _, repo := range repos {
+		var uses []string
+		for _, use := range config.Uses {
+			m, ok := byRepo[repo][use]
+			if !ok {
+				continue
+			}
+			s := string(use)
+			if m.Model != "" {
+				s += " " + m.Model
+			}
+			if m.Effort != "" {
+				s += " at effort " + m.Effort
+			}
+			uses = append(uses, s)
+		}
+		add(levelOK, "models", "%s: %s (models.by_repo); before the machine's settings, after what a plan names", repo, strings.Join(uses, ", "))
+		for _, use := range config.Uses {
+			warn(fmt.Sprintf("models.by_repo %s:%s", repo, use), byRepo[repo][use].Model)
+		}
 	}
 }
 
@@ -289,11 +325,12 @@ func doctorTimeouts(e doctorEnv, add addFn) {
 }
 
 // unsetModel lists the packages of p for which no model is set anywhere: not in the row, not in the plan's
-// header, not in the config.
-func unsetModel(p *core.Plan, cfg config.Config) []string {
+// header, not in the config for the repository whose main checkout is repo.
+func unsetModel(p *core.Plan, cfg config.Config, repo string) []string {
+	c := cfg.ChoiceFor(repo, config.UsePackage)
 	var out []string
 	for _, pk := range p.Packages {
-		if p.Resolve(pk.ID, core.Settings{Model: cfg.Run.Model, Effort: cfg.Run.Effort}).Model == "" {
+		if p.Resolve(pk.ID, core.Settings{Model: c.Model, Effort: c.Effort}).Model == "" {
 			out = append(out, string(pk.ID))
 		}
 	}
@@ -343,6 +380,9 @@ func doctorClaude(e doctorEnv, add addFn) {
 	out, errOut, exit, err := e.run("", name, "--version")
 	if err != nil || exit != 0 {
 		add(levelFailed, "claude", "%s --version failed: %s; check the installation", name, firstLine(errOut, err))
+	} else if need, old := models.TooOld(out); old {
+		add(levelWarning, "claude", "%s %s is too old for the newest models: %s need %s; update Claude Code",
+			name, strings.TrimSpace(out), need.Models, need.ClaudeCode)
 	} else {
 		add(levelOK, "claude", "%s %s", name, strings.TrimSpace(out))
 	}
@@ -1234,7 +1274,7 @@ func doctorPlans(e doctorEnv, repo core.Repo, branch string, add addFn) {
 				}
 			}
 		}
-		if none := unsetModel(p, e.Cfg); len(none) == len(p.Packages) && len(none) > 0 {
+		if none := unsetModel(p, e.Cfg, repo.MainCheckout()); len(none) == len(p.Packages) && len(none) > 0 {
 			notes = append(notes, "no model is set anywhere (package rows, plan header, config): the claude command's default model runs every package")
 		} else if len(none) > 0 {
 			notes = append(notes, fmt.Sprintf("no model is set anywhere for %s: the claude command's default model runs them", strings.Join(none, " ")))

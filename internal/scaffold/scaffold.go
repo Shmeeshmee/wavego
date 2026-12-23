@@ -140,9 +140,10 @@ func runTSV(v vars) string {
 # The prefix above names the branches (feat/<<prefix>> for the plan, wt/<<prefix>>/<package> per package)
 # and starts every commit message. The base is the branch the plan starts from.
 #
-# Leave out the model and effort settings and the claude command decides; add a line for either one, in the
-# same form as the prefix line, to set it for every session of the plan. The model and effort columns below
-# set them for one package; "-" means unset.
+# Leave out the model and effort settings, as here, and the project's setting decides, then the machine's, then
+# the claude command. Add a line for either one, in the same form as the prefix line, to set it for every
+# session of the plan. The model and effort columns below set them for one package; "-" means unset. Name a
+# model by its short alias, which follows the newest version, not by a full version.
 #
 # Batches run one after another; the packages of a batch run at the same time, each in its own worktree.
 # Add batches as more lines like the one below, and give every package of a batch a row.

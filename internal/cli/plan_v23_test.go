@@ -27,24 +27,24 @@ func writeModelPlan(t *testing.T, tsv string) string {
 // v2.3 SPEC §4: put compares a package's model with the plan's own "# model:".
 func TestPlanPutModelWarnings(t *testing.T) {
 	fakePlanEnv(t, newFakeStore())
-	head := "# prefix: sp\n# title: a stored plan\n# model: claude-opus-5-5\n# effort: high\n# batch: 1.1\n# batch: 1.2\n" +
+	head := "# prefix: sp\n# title: a stored plan\n# model: opus\n# effort: high\n# batch: 1.1\n# batch: 1.2\n" +
 		"# package\ttickets\ttitle\tmodel\teffort\n"
 
 	// Packages on the plan's own model, or with an empty model column: no warning.
-	same := writeModelPlan(t, head+"1.1\t-\tone\tclaude-opus-5-5\thigh\n1.2\t-\ttwo\t\t\n")
+	same := writeModelPlan(t, head+"1.1\t-\tone\topus\thigh\n1.2\t-\ttwo\t\t\n")
 	out, errOut, code := run(t, "plan", "put", same, "--name", "same")
 	if code != 0 || strings.Contains(out, "warning") {
 		t.Fatalf("same model: %d %s%s", code, out, errOut)
 	}
 
 	// A package on another model: one warning naming the package and both models.
-	other := writeModelPlan(t, head+"1.1\t-\tone\t\t\n1.2\t-\ttwo\tclaude-sonnet-5-5\t\n")
+	other := writeModelPlan(t, head+"1.1\t-\tone\t\t\n1.2\t-\ttwo\tsonnet\t\n")
 	out, errOut, code = run(t, "plan", "put", other, "--name", "other")
 	if code != 0 {
 		t.Fatalf("other model: %d %s%s", code, out, errOut)
 	}
 	if n := strings.Count(out, "warning:"); n != 1 ||
-		!strings.Contains(out, "warning: package 1.2 runs on the model claude-sonnet-5-5, not the plan's claude-opus-5-5") {
+		!strings.Contains(out, "warning: package 1.2 runs on the model sonnet, not the plan's opus") {
 		t.Fatalf("other model warnings: %s", out)
 	}
 }

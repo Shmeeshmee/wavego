@@ -80,7 +80,7 @@ func okEnv(t *testing.T) (doctorEnv, *core.FakeRunner) {
 	}
 	r := &core.FakeRunner{}
 	r.On("git --version", core.Response{Stdout: "git version 2.43.0\n"})
-	r.On("claude --version", core.Response{Stdout: "2.1.337 (Claude Code)\n"})
+	r.On("claude --version", core.Response{Stdout: "2.1.354 (Claude Code)\n"})
 	r.On("claude --help", core.Response{Stdout: string(help)})
 	r.On("gh auth status", core.Response{Stdout: "Logged in\n"})
 	r.On("gh pr edit --help", core.Response{Stdout: "  --add-reviewer login   Add reviewers\n"})
@@ -681,11 +681,11 @@ func TestDoctorModel(t *testing.T) {
 	cfg := config.Default()
 	cfg.Run.Model = ""
 	p := &core.Plan{Packages: []core.Package{{ID: "1.1", Settings: core.Settings{Model: "m"}}, {ID: "2.1"}}}
-	if got := unsetModel(p, cfg); strings.Join(got, " ") != "2.1" {
+	if got := unsetModel(p, cfg, "/src/example-app"); strings.Join(got, " ") != "2.1" {
 		t.Errorf("unsetModel = %q, want 2.1", got)
 	}
 	p.Defaults.Model = "m"
-	if got := unsetModel(p, cfg); len(got) != 0 {
+	if got := unsetModel(p, cfg, "/src/example-app"); len(got) != 0 {
 		t.Errorf("with a plan default: %q, want none", got)
 	}
 }
