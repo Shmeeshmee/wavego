@@ -35,6 +35,7 @@ type Config struct {
 	Tests     Tests
 	PR        PR
 	Flow      Flow
+	Models    Models // models.by_repo (v2.30); read it through ChoiceFor
 	// Warnings are what Parse noticed without refusing the file: keys read as aliases of newer ones (v2.5).
 	// Whoever loads the config shows them.
 	Warnings []string
@@ -417,6 +418,7 @@ func Default() Config {
 		Tests:  Tests{Timeout: 30 * time.Minute, MaxFindings: 10},
 		PR:     PR{AutoViewed: append([]string{}, DefaultAutoViewed...)},
 		Flow:   Flow{SharedOK: append([]string{}, DefaultSharedOK...)},
+		Models: Models{ByRepo: map[string]map[Use]ModelEntry{}},
 	}
 	c.Home, _ = Home()
 	c.Claude = Claude()
@@ -581,6 +583,9 @@ type file struct {
 	Flow struct {
 		SharedOK *[]string
 	}
+	Models struct {
+		ByRepo *[]string
+	}
 }
 
 // fields maps each "section.key" of config.toml to the type it takes and where it goes in f.
@@ -684,6 +689,7 @@ func (f *file) fields() map[string]struct {
 		"pr.auto_viewed":           list(&f.PR.AutoViewed),
 		"pr.max_lines":             num(&f.PR.MaxLines),
 		"flow.shared_ok":           list(&f.Flow.SharedOK),
+		"models.by_repo":           list(&f.Models.ByRepo),
 	}
 }
 
@@ -842,6 +848,11 @@ func Parse(c *Config, text string) error {
 		} else {
 			c.Run.Effort = *f.Run.Effort
 		}
+	}
+	if f.Models.ByRepo != nil {
+		m, mErrs := ParseModels(*f.Models.ByRepo)
+		c.Models = m
+		errs = append(errs, mErrs...)
 	}
 	oneOf := func(key string, s *string, dst *string, values ...string) {
 		if s == nil {
