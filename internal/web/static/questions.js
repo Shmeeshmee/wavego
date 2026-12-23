@@ -77,7 +77,8 @@
     }).then(function (d) { if (d) { setBadge(blocking(d)); } }, function () { /* tried again on the next tick */ });
   }
 
-  // fill puts the fragment in each questions part; a part with no question stays hidden.
+  // fill puts the fragment in each questions part; a part with no question stays hidden. A part that already
+  // shows what the server answers is left alone, so a refresh never moves what is being read.
   function fill() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-questions]'), function (sec) {
       var by = sec.getAttribute('data-questions');
@@ -85,6 +86,7 @@
       if (!u || sec.querySelector('.q-input:focus')) { return; }
       fetch(u, { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (html) {
         if (sec.querySelector('.q-input:focus')) { return; }
+        if (sec.wavegoShown === html && (sec.wavegoEmpty || sec.firstElementChild)) { return; }
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var any = doc.querySelector('.question') !== null;
         var parts = [];
@@ -96,6 +98,8 @@
         }
         sec.replaceChildren.apply(sec, parts.map(function (p) { return document.importNode(p, true); }));
         sec.hidden = !any;
+        sec.wavegoShown = html;
+        sec.wavegoEmpty = !any;
         restoreDrafts(sec);
       }, function () { /* tried again on the next refresh */ });
     });

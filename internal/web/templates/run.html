@@ -70,7 +70,7 @@
 {{end}}
 
 <section id="timeline" data-run="{{.Run.ID}}"></section>
-<p class="run-links"><a href="/compare?a={{.Run.ID}}">Compare with another run</a></p>
+<p id="run-links" class="run-links"><a href="/compare?a={{.Run.ID}}">Compare with another run</a></p>
 
 {{$id := .Run.ID}}{{$sort := .Sort}}
 {{if eq .Run.Kind "land"}}
@@ -135,8 +135,8 @@
 {{end}}</dl>
 </section>
 
+<section id="run-questions" class="questions-part" data-questions="run" data-run="{{.Run.ID}}" hidden></section>
 <section id="report">
-<div class="questions-part" id="run-questions" data-questions="run" data-run="{{.Run.ID}}" hidden></div>
 {{if .Report}}
 <details class="full-report">
 <summary>Full report (text)</summary>
