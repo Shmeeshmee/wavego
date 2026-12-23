@@ -118,7 +118,7 @@ var toolDefs = []toolDef{
 	{ToolFlow, "Flows: an ordered list of stored plans of one repository that wavego runs and lands on its own, " +
 		"each plan starting once the earlier plans it overlaps have merged. Use create only on the owner's word in " +
 		"this conversation: making a flow is the owner's blessing, and every land it starts counts as reviewed; with " +
-		"dry_run create checks the plans and returns the lanes without writing anything. Use status for one flow, " +
+		"dry_run create checks the plans and returns the lanes without writing anything. Use status for one flow and to answer \"when will this flow be done?\" (finish_line says it), " +
 		"list for the flows of a repository, stop to start no new run or land, resume to take a stopped flow up again. " +
 		"Use add, also only on the owner's word in this conversation, to put more stored plans at the end of a flow " +
 		"that has not ended: each waits for the plans of the flow it overlaps that have not merged; with dry_run add " +
