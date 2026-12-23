@@ -28,7 +28,8 @@ Source: **help** = `claude-help.txt`; **sample** = seen in the sample files or i
 |---|---|---|
 | Print (headless) flag | `-p` / `--print` | help |
 | Streaming JSON output | `--output-format stream-json` **and** `--verbose`. Without `--verbose`, print mode refuses: `Error: When using --print, --output-format=stream-json requires --verbose`. | help, sample |
-| Model | `--model <model>` (alias or full name). Echoed in the stream: `init.model`, `assistant.message.model`, keys of `result.modelUsage`. An unknown model is not refused at start: the session runs and ends with an API error (see Errors). | help, sample |
+| Model | `--model <model>` (alias or full name). An alias (`opus`, `sonnet`, `haiku`, `fable`) means the latest model of its family. Echoed in the stream: `init.model`, `assistant.message.model`, keys of `result.modelUsage`. An unknown model is not refused at start: the session runs and ends with an API error (see Errors). | help, sample |
+| Newest models | Opus 5.6 and Sonnet 5.6 need Claude Code 2.1.354 or newer, later than the version captured here. | not available (not tried) |
 | Effort, flag | `--effort <level>`, one of `low, medium, high, xhigh, max`. Applied: the session transcript (`~/.claude/projects/<dir>/<id>.jsonl`) records `"effort":"low"`, and `"effort":"high"` after a resume with `--effort high`. An unknown value prints a warning on stderr (`Warning: Unknown --effort value 'bogus' — ignoring it and using the default effort...`) and the session runs at the default, exit 0. | help, sample |
 | Effort, environment | `CLAUDE_CODE_EFFORT_LEVEL=<level>` also works (transcript recorded `"effort":"max"`). A bad value is ignored silently. | sample |
 | Effort, setting | `effortLevel` in settings (string found in the binary; not tried). | not available (not tried) |

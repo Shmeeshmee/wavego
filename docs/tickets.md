@@ -153,8 +153,8 @@ title, body and comments, the repository's CLAUDE.md and the plan format. It wri
 each small enough for about 40 turns, or questions. Questions go on the issue as a comment; answer in a comment
 and the next poll plans again with the whole thread. The plan is stored as `issue-<n>` (prefix `i<n>`) and runs
 like any stored plan, after an earlier ticket run that changes the same files; at most `tickets.max_runs` ticket
-runs per repository go at once. `tickets.plan_model` and `tickets.plan_effort` choose the planning session's
-model and effort (default: the run's).
+runs per repository go at once. The planning session takes the project's `plan` or `all` setting, else
+`tickets.plan_model` and `tickets.plan_effort`, else the run's ([Models by project](SETTINGS.md#models-by-project)).
 
 **The merge guard.** With `merge_label`, a pull request in review is landed (`wavego land --pr <n> --reviewed`,
 your say-so for that one pull request) only when the label still counts, checked again right before, and the
