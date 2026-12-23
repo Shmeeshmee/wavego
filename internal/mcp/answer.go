@@ -49,6 +49,8 @@ var (
 	answerQuestion = questions.Answer
 	// loadConfig reads the whole config again at every call of the tool.
 	loadConfig = config.Load
+	// answerWait is how long an answer waits for the resume it runs.
+	answerWait = questions.ResumeWait
 )
 
 // questionOut is one open question as list gives it.
@@ -85,11 +87,20 @@ func (s *server) questionsEnv() (questions.Env, error) {
 		Store: s.d.Store,
 		Cfg:   cfg,
 		Bin:   bin,
-		// A detached resume or poll: wait as the other tools wait, and leave one still going to finish.
+		// A resume runs in the run's repository and is waited for, so that its refusal is the tool's answer; a
+		// poll is waited for as the other tools wait. One still going is left to finish.
 		Exec: func(ctx context.Context, args ...string) error {
-			res := s.exec(ctx, "", args)
+			var res execResult
+			if repo := questions.RunRepo(ctx); repo != "" {
+				res = s.execWait(context.WithoutCancel(ctx), repo, args, answerWait)
+				if !res.done {
+					return questions.ErrNoAnswerYet
+				}
+			} else {
+				res = s.exec(ctx, "", args)
+			}
 			if res.done && (res.err != nil || res.exit != 0) {
-				return fmt.Errorf("wavego %s failed (exit %d): %s", strings.Join(args, " "), res.exit, res.message())
+				return fmt.Errorf("wavego %s failed (exit %d): %s", args[0], res.exit, res.message())
 			}
 			return nil
 		},

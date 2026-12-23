@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
@@ -66,6 +67,11 @@ func Answer(ctx context.Context, e Env, r core.AnswerRequest) (core.AnswerResult
 	if err != nil {
 		return core.AnswerResult{}, fmt.Errorf("refused: %s: no run %s", id, ref.run)
 	}
+	if ref.kind == core.QuestionPackage || ref.kind == core.QuestionStopped {
+		// One answer of a run at a time: a second one, sent while the first waits for its resume, then sees
+		// what became of the first.
+		defer lockRun(run.Dir())()
+	}
 	st, err := run.State()
 	if err != nil {
 		return core.AnswerResult{}, err
@@ -84,6 +90,7 @@ func Answer(ctx context.Context, e Env, r core.AnswerRequest) (core.AnswerResult
 func closedErr(id, why string) error { return fmt.Errorf("refused: %s is closed: %s", id, why) }
 
 // answerPackage writes the answer file; a live supervisor picks it up, else the run is resumed detached.
+// A refused resume leaves the answer file, which any later resume uses, and the question open.
 func (e Env) answerPackage(ctx context.Context, run core.Run, st core.RunState, ref ref, rec Record) (core.AnswerResult, error) {
 	p := st.Pkg(ref.pkg)
 	if p == nil {
@@ -105,15 +112,20 @@ func (e Env) answerPackage(ctx context.Context, run core.Run, st core.RunState, 
 		res.Did = "recorded; the run's supervisor continues package " + string(ref.pkg) + " with it"
 		return res, nil
 	}
-	res.Did = "recorded; the run resumes with it"
-	if err := e.exec(ctx, "resume", ref.run, "--detach"); err != nil {
-		res.Did = "recorded, but the run did not resume: " + err.Error() + "; `wavego resume " + ref.run + "` continues it with the answer"
-		return res, fmt.Errorf("%s", res.Did)
+	// The record is written before the resume: the supervisor it starts reads there who answered.
+	switch err := e.resume(ctx, st, ref.run, "--detach"); {
+	case errors.Is(err, ErrNoAnswerYet):
+		res.Did = "recorded; " + err.Error()
+	case err != nil:
+		return e.refused(run, rec, err)
+	default:
+		res.Did = "recorded; the run resumes with it"
 	}
 	return res, nil
 }
 
-// answerStopped records the note and resumes the run detached with it (SPEC Q5).
+// answerStopped resumes the run detached with the note and records it (SPEC Q5). It is recorded as an answer,
+// which closes the question, once the resume was accepted or did not answer in time (v2.31 SPEC S2).
 func (e Env) answerStopped(ctx context.Context, run core.Run, st core.RunState, rec Record) (core.AnswerResult, error) {
 	if !stoppedOpen(st) {
 		why := "run " + rec.Run + " is " + st.Status
@@ -131,15 +143,56 @@ func (e Env) answerStopped(ctx context.Context, run core.Run, st core.RunState, 
 		return core.AnswerResult{}, closedErr(rec.ID, "it was answered and the run is resuming")
 	}
 	rec.Question, rec.Asked = stoppedText(st), asked
-	if err := appendRecord(runAnswers(run), rec); err != nil {
-		return core.AnswerResult{}, err
-	}
 	res := core.AnswerResult{ID: rec.ID, Did: "recorded; the run resumes with this note"}
-	if err := e.exec(ctx, "resume", rec.Run, "--detach", "--note", rec.Text); err != nil {
-		res.Did = "recorded, but the run did not resume: " + err.Error()
-		return res, fmt.Errorf("%s", res.Did)
+	switch err := e.resume(ctx, st, rec.Run, "--detach", "--note", rec.Text); {
+	case errors.Is(err, ErrNoAnswerYet):
+		res.Did = "recorded; " + err.Error()
+	case err != nil:
+		return e.refused(run, rec, err)
+	}
+	if err := appendRecord(runAnswers(run), rec); err != nil {
+		return core.AnswerResult{}, fmt.Errorf("the run resumes with this note, but: %w", err)
 	}
 	return res, nil
+}
+
+// refused records a try whose resume was refused, which keeps its text and leaves the question open, and
+// returns the refusal for the person who answered.
+func (e Env) refused(run core.Run, rec Record, why error) (core.AnswerResult, error) {
+	rec.Refused = why.Error()
+	kept := "the question stays open and your text is kept in " + AnswersFile + " of the run; send it again"
+	if err := appendRecord(runAnswers(run), rec); err != nil {
+		kept = "the text could not be kept: " + err.Error()
+	}
+	return core.AnswerResult{}, fmt.Errorf("the run did not resume: %w; %s", why, kept)
+}
+
+// resume runs `wavego resume <id> args` through Exec in the run's own repository. The error is the command's
+// refusal, or ErrNoAnswerYet.
+func (e Env) resume(ctx context.Context, st core.RunState, id string, args ...string) error {
+	repo := st.Repo
+	if repo == "" {
+		r, _, ok, err := e.Store.Query().FindRun(id)
+		if err != nil {
+			return err
+		}
+		if !ok || r == "" {
+			return fmt.Errorf("the repository of run %s is not known", id)
+		}
+		repo = r
+	}
+	return e.exec(withRunRepo(ctx, repo), append([]string{"resume", id}, args...)...)
+}
+
+// runLocks has one *sync.Mutex per run folder; see lockRun.
+var runLocks sync.Map
+
+// lockRun locks the answers of a run within this process and returns the unlock.
+func lockRun(dir string) func() {
+	v, _ := runLocks.LoadOrStore(dir, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // answerDefault confirms or overrules one item under QUESTIONS FOR A PERSON (SPEC Q6).
