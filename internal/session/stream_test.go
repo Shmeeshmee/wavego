@@ -138,6 +138,17 @@ func TestPriceOf(t *testing.T) {
 		{"claude-sonnet-4-6", 3, true},
 		{"claude-haiku-5-5", 0.10, true},
 		{"claude-fable-5-2", 8, true},
+		{"claude-opus-5-20270101", 5, true}, // a date is not a further version
+		{"claude-opus-4-20250514", 15, true},
+		{"claude-opus-4@20250514", 15, true},
+		{"claude-opus-4-8", 5, true},
+		{"claude-sonnet-4-20250514", 3, true},
+		{"claude-haiku-4-5-20251001", 1, true},
+		{"claude-opus-5[1m]", 5, true},
+		{"claude-opus-5-6", 4, true}, // not listed: the family's newest price
+		{"claude-opus-5-6-20270101", 4, true},
+		{"claude-sonnet-5-7", 2, true},
+		{"claude-haiku-6", 0.10, true},
 		{"opus", 4, true},
 		{"other-model", 0, false},
 	}
@@ -145,6 +156,12 @@ func TestPriceOf(t *testing.T) {
 		p, ok := priceOf(c.model)
 		if ok != c.ok || p.in != c.in {
 			t.Errorf("priceOf(%q) = %v %v, want input %v %v", c.model, p, ok, c.in, c.ok)
+		}
+	}
+	for model, alias := range map[string]string{"claude-opus-5-6": "opus", "claude-sonnet-5-7": "sonnet"} {
+		got, _ := priceOf(model)
+		if want, _ := priceOf(alias); got != want {
+			t.Errorf("priceOf(%q) = %v, want the family's %v", model, got, want)
 		}
 	}
 	if c := price("other-model", &messageUsage{InputTokens: 1000}); c != 0 {
