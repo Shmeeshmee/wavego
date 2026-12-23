@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sync"
+	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/flow"
@@ -146,4 +148,64 @@ func (c runControl) AddFlow(ctx context.Context, _, id string, plans []string, d
 		return flow.CreateOut{}, err
 	}
 	return flowFuncs.Add(ctx, d, project, id, flow.AddIn{Plans: plans, DryRun: dryRun})
+}
+
+var _ web.FlowLive = runControl{}
+
+// serveFinishKeep is how long the page is given the same expected finish of a flow, so that its refresh does not
+// lay the flow out each time.
+const serveFinishKeep = 20 * time.Second
+
+// serveFinishes are the last expected finishes, by the wavego home and the flow id. The lock is held while one is
+// worked out, so two readers of the page share it.
+var serveFinishes = struct {
+	sync.Mutex
+	m map[[2]string]serveFinish
+}{m: map[[2]string]serveFinish{}}
+
+type serveFinish struct {
+	at     time.Time
+	finish flow.LiveFinish
+}
+
+// serveNow and serveLive are the clock and flow.Live of FlowFinish; tests replace them.
+var (
+	serveNow  = time.Now
+	serveLive = flow.Live
+)
+
+// FlowFinish is when the flow id will be done and what it will have cost, at most serveFinishKeep old. A failure
+// is not kept.
+func (c runControl) FlowFinish(id string) (flow.LiveFinish, error) {
+	cfg, err := serveConfig()
+	if err != nil {
+		return flow.LiveFinish{}, err
+	}
+	key := [2]string{cfg.Home, id}
+	serveFinishes.Lock()
+	defer serveFinishes.Unlock()
+	now := serveNow()
+	for k, f := range serveFinishes.m {
+		if now.Sub(f.at) >= serveFinishKeep {
+			delete(serveFinishes.m, k)
+		}
+	}
+	if f, ok := serveFinishes.m[key]; ok {
+		return f.finish, nil
+	}
+	d, project, err := c.serveFlow(id)
+	if err != nil {
+		return flow.LiveFinish{}, err
+	}
+	st, err := flowFuncs.Open(d.Store, project, id)
+	if err != nil {
+		return flow.LiveFinish{}, err
+	}
+	ln, err := d.Store.Lanes(project, id)
+	if err != nil {
+		return flow.LiveFinish{}, err
+	}
+	l := serveLive(d, st, ln, now)
+	serveFinishes.m[key] = serveFinish{at: now, finish: l}
+	return l, nil
 }

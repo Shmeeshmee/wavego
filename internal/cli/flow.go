@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -285,6 +286,19 @@ func printFlowCreate(w io.Writer, r mcp.FlowCreateOut) {
 	}
 }
 
+// flowNow is the clock of a flow's finish; tests replace it.
+var flowNow = time.Now
+
+// flowLive is the finish of st, with the deps of its repository; deps that cannot be opened are its reason.
+func flowLive(cmd *cobra.Command, st flow.State, now time.Time) flow.LiveFinish {
+	d, closeDeps, err := flowEnv(cmd, st.Repo)
+	if err != nil {
+		return flow.LiveFinish{None: "the repository cannot be opened: " + firstLine(err.Error(), nil)}
+	}
+	defer closeDeps()
+	return flowFuncs.Live(d, st, now)
+}
+
 func newFlowStatusCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -296,16 +310,20 @@ func newFlowStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer closeDeps()
 			_, st, err := openFlow(d, strings.TrimSpace(args[0]))
+			closeDeps()
 			if err != nil {
 				return err
 			}
 			res := mcp.StatusResult(st)
+			now := flowNow()
+			if mcp.FlowGoes(st) && flowFuncs.Live != nil {
+				res.SetFinish(flowLive(cmd, st, now), now)
+			}
 			if asJSON {
 				return printJSON(cmd.OutOrStdout(), res)
 			}
-			printFlowStatus(cmd.OutOrStdout(), res, partsOf(st))
+			printFlowStatus(cmd.OutOrStdout(), res, partsOf(st), now)
 			return nil
 		},
 	}
@@ -324,14 +342,21 @@ func partsOf(st flow.State) map[string][]int {
 	return parts
 }
 
-// printFlowStatus writes a flow: its status, then per plan its state, run, pull request (or the parts of its
-// stack: "prs #12 #13 #14") and reason.
-func printFlowStatus(w io.Writer, r mcp.FlowStatusOut, parts map[string][]int) {
+// printFlowStatus writes a flow: its status and when it will be done as of now, then per plan its state, run,
+// pull request (or the parts of its stack: "prs #12 #13 #14"), expected time and reason.
+func printFlowStatus(w io.Writer, r mcp.FlowStatusOut, parts map[string][]int, now time.Time) {
 	name := ""
 	if r.Name != "" && r.Name != r.Flow {
 		name = " (" + r.Name + ")"
 	}
 	fmt.Fprintf(w, "flow %s%s: %s; %s, target %s\n", r.Flow, name, r.Status, r.Repo, r.Target)
+	if r.Finish != nil {
+		line := "  " + r.FinishLine
+		if r.Finish.Basis != "" {
+			line += "; " + r.Finish.Basis
+		}
+		fmt.Fprintln(w, line)
+	}
 	for _, p := range r.Plans {
 		line := fmt.Sprintf("  %-20s %-8s", p.Plan, p.State)
 		if p.Run != "" {
@@ -352,6 +377,9 @@ func printFlowStatus(w io.Writer, r mcp.FlowStatusOut, parts map[string][]int) {
 			line += fmt.Sprintf(" #%d", p.PR)
 		}
 		fmt.Fprintln(w, strings.TrimRight(line, " "))
+		if p.Finish != nil {
+			fmt.Fprintln(w, "      "+p.Finish.Line(now, nil))
+		}
 		if p.Note != "" {
 			fmt.Fprintln(w, "      note for the land: "+p.Note)
 		}
