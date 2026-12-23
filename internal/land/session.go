@@ -15,6 +15,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/check"
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/landrule"
 	"github.com/Shmeeshmee/wavego/internal/queue"
@@ -48,10 +49,11 @@ func (x *pr) session(dec landrule.Decision, logs map[string]string, start string
 	if err != nil {
 		return "", result{verdict: core.VerdictFailed, stage: core.StageSession, reason: "cannot write the brief: " + err.Error()}
 	}
+	ch := r.d.Cfg.ChoiceFor(r.root, config.UseFix)
 	spec := core.SessionSpec{
 		Kind: core.KindPackage, Name: "wavego-land-" + string(x.id), Dir: x.wt, Prompt: out.Prompt,
-		Settings: core.Settings{Model: r.d.Cfg.Run.Model, Effort: r.d.Cfg.Run.Effort},
-		AddDirs:  []string{dir}, StrictMCP: r.d.Cfg.Run.MCP == "none",
+		Settings: core.Settings{Model: ch.Model, Effort: ch.Effort}, ModelFrom: ch.ModelFrom, EffortFrom: ch.EffortFrom,
+		AddDirs: []string{dir}, StrictMCP: r.d.Cfg.Run.MCP == "none",
 		Env: []string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(x.id), "WAVEGO_PKG_DIR=" + dir,
 			"WAVEGO_REPORT=" + reportPath},
 		StreamPath: filepath.Join(dir, "stream.jsonl"), StderrPath: filepath.Join(dir, "stderr.log"),

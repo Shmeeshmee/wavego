@@ -24,9 +24,16 @@ import (
 type rigRepo struct {
 	core.Repo
 	root string
+	main string // the main checkout when root is a linked worktree; "": root
 }
 
-func (r rigRepo) Root() string      { return r.root }
+func (r rigRepo) Root() string { return r.root }
+func (r rigRepo) MainCheckout() string {
+	if r.main != "" {
+		return r.main
+	}
+	return r.root
+}
 func (r rigRepo) CommonDir() string { return filepath.Join(r.root, ".git") }
 func (r rigRepo) WorktreePath(prefix string, id core.PackageID) string {
 	return filepath.Join(filepath.Dir(r.root), "app-"+prefix+"-"+string(id))
