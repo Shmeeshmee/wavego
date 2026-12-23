@@ -222,6 +222,8 @@ type LandState struct {
 // SessionState is what is known of a package's or an integration's session.
 type SessionState struct {
 	SessionID, Model, Effort string
+	ModelFrom, EffortFrom    string // where they came from: FromRow and the others; "" before v2.30
+	Asked                    string // the name passed to claude, when it is not Model
 	Exit                     int
 	Signal                   string
 	OOM                      bool
@@ -574,6 +576,7 @@ func (s *RunState) apply(e Event) {
 		}
 		if ss := s.sessionOf(e); ss != nil {
 			*ss = SessionState{SessionID: d.SessionID, Model: d.Model, Effort: d.Effort,
+				ModelFrom: d.ModelFrom, EffortFrom: d.EffortFrom, Asked: d.Asked,
 				PeakBytes: ss.PeakBytes, Usage: ss.Usage}
 		}
 	case EvSessionExited:

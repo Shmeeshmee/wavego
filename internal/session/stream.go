@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -426,33 +427,36 @@ type modelPrice struct {
 	in, out, read, write5m, write1h float64
 }
 
-// prices are the first-party list prices, by model id prefix; the longest prefix that matches wins. They price
-// only the usage of a session that gave no result: a full result carries its own cost.
-var prices = []struct {
-	prefix string
-	p      modelPrice
-}{
-	{"claude-fable-5-2", modelPrice{8, 40, 0.20, 10, 16}},
-	{"claude-mythos-5-2", modelPrice{8, 40, 0.20, 10, 16}},
-	{"claude-fable-5-1", modelPrice{10, 50, 0.25, 12.5, 20}},
-	{"claude-mythos-5-1", modelPrice{10, 50, 0.25, 12.5, 20}},
-	{"claude-fable-5", modelPrice{10, 50, 1, 12.5, 20}},
-	{"claude-mythos-5", modelPrice{10, 50, 1, 12.5, 20}},
-	{"claude-opus-5-5", modelPrice{4, 20, 0.20, 5, 8}},
-	{"claude-opus-5", modelPrice{5, 25, 0.50, 6.25, 10}},
-	{"claude-opus-4-8", modelPrice{5, 25, 0.50, 6.25, 10}},
-	{"claude-opus-4-7", modelPrice{5, 25, 0.50, 6.25, 10}},
-	{"claude-opus-4-6", modelPrice{5, 25, 0.50, 6.25, 10}},
-	{"claude-opus-4-5", modelPrice{5, 25, 0.50, 6.25, 10}},
-	{"claude-opus-4", modelPrice{15, 75, 1.50, 18.75, 30}},
-	{"claude-sonnet-5-5", modelPrice{2, 10, 0.10, 2.5, 4}},
-	{"claude-sonnet-5", modelPrice{2, 10, 0.20, 2.5, 4}},
-	{"claude-sonnet-4", modelPrice{3, 15, 0.30, 3.75, 6}},
-	{"claude-haiku-5-5", modelPrice{0.10, 0.50, 0.01, 0.125, 0.20}},
-	{"claude-haiku-4", modelPrice{1, 5, 0.10, 1.25, 2}},
+// prices are the first-party list prices, by model id without its date. They price only the usage of a session
+// that gave no result: a full result carries its own cost.
+var prices = map[string]modelPrice{
+	"claude-fable-5-2":  {8, 40, 0.20, 10, 16},
+	"claude-mythos-5-2": {8, 40, 0.20, 10, 16},
+	"claude-fable-5-1":  {10, 50, 0.25, 12.5, 20},
+	"claude-mythos-5-1": {10, 50, 0.25, 12.5, 20},
+	"claude-fable-5":    {10, 50, 1, 12.5, 20},
+	"claude-mythos-5":   {10, 50, 1, 12.5, 20},
+	"claude-opus-5-5":   {4, 20, 0.20, 5, 8},
+	"claude-opus-5":     {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-8":   {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-7":   {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-6":   {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-5":   {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-1":   {15, 75, 1.50, 18.75, 30},
+	"claude-opus-4-0":   {15, 75, 1.50, 18.75, 30},
+	"claude-opus-4":     {15, 75, 1.50, 18.75, 30},
+	"claude-sonnet-5-5": {2, 10, 0.10, 2.5, 4},
+	"claude-sonnet-5":   {2, 10, 0.20, 2.5, 4},
+	"claude-sonnet-4-6": {3, 15, 0.30, 3.75, 6},
+	"claude-sonnet-4-5": {3, 15, 0.30, 3.75, 6},
+	"claude-sonnet-4-0": {3, 15, 0.30, 3.75, 6},
+	"claude-sonnet-4":   {3, 15, 0.30, 3.75, 6},
+	"claude-haiku-5-5":  {0.10, 0.50, 0.01, 0.125, 0.20},
+	"claude-haiku-4-5":  {1, 5, 0.10, 1.25, 2},
+	"claude-haiku-4":    {1, 5, 0.10, 1.25, 2},
 }
 
-// familyPrices price a model id no prefix knows (a newer release, an alias such as "opus") at the newest
+// familyPrices price a model id that prices does not list (a newer release, an alias such as "opus") at the newest
 // model of its family.
 var familyPrices = []struct {
 	family string
@@ -465,17 +469,16 @@ var familyPrices = []struct {
 	{"haiku", modelPrice{0.10, 0.50, 0.01, 0.125, 0.20}},
 }
 
-// priceOf returns the price of a model, and false for a model of no known family.
+// modelDate is the release date at the end of a model id: "claude-opus-4-20250514".
+var modelDate = regexp.MustCompile(`[-@][0-9]{8}$`)
+
+// priceOf returns the price of a model, and false for a model of no known family. A listed id stands for
+// itself and itself with a date, never for a further version: "claude-opus-5" does not price "claude-opus-5-6".
 func priceOf(model string) (modelPrice, bool) {
 	m := strings.ToLower(model)
-	best, found := -1, modelPrice{}
-	for _, e := range prices {
-		if strings.HasPrefix(m, e.prefix) && len(e.prefix) > best {
-			best, found = len(e.prefix), e.p
-		}
-	}
-	if best >= 0 {
-		return found, true
+	id, _, _ := strings.Cut(m, "[") // a context mark: "claude-opus-5-5[1m]"
+	if p, ok := prices[modelDate.ReplaceAllString(id, "")]; ok {
+		return p, true
 	}
 	for _, e := range familyPrices {
 		if strings.Contains(m, e.family) {

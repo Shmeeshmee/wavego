@@ -33,6 +33,43 @@ func (m PRMode) Valid() bool {
 // Settings are the model and effort of a session; empty fields mean the next default.
 type Settings struct{ Model, Effort string }
 
+// Where a session's model or effort came from.
+const (
+	FromRow     = "row"     // the package's row
+	FromPlan    = "plan"    // the plan's header
+	FromProject = "project" // the project's setting
+	FromMachine = "machine" // the machine's setting
+	FromClaude  = "claude"  // named nowhere: the claude command decides
+)
+
+// Sourced is a model and an effort, each with where it came from.
+type Sourced struct {
+	Settings
+	ModelFrom, EffortFrom string
+}
+
+// over puts the values s names, which came from from, above below.
+func (s Settings) over(below Sourced, from string) Sourced {
+	if s.Model != "" {
+		below.Model, below.ModelFrom = s.Model, from
+	}
+	if s.Effort != "" {
+		below.Effort, below.EffortFrom = s.Effort, from
+	}
+	return below
+}
+
+// orClaude says that the claude command decides what is named nowhere.
+func (s Sourced) orClaude() Sourced {
+	if s.Model == "" {
+		s.ModelFrom = FromClaude
+	}
+	if s.Effort == "" {
+		s.EffortFrom = FromClaude
+	}
+	return s
+}
+
 // Package is one row of RUN.tsv.
 type Package struct {
 	ID       PackageID
@@ -105,6 +142,22 @@ func (p *Plan) Resolve(id PackageID, cfg Settings) Settings {
 		s.Effort = cfg.Effort
 	}
 	return s
+}
+
+// ResolveFrom returns the settings of a package and where each came from: the package's row, then the plan's
+// header, then below (the project's and the machine's settings).
+func (p *Plan) ResolveFrom(id PackageID, below Sourced) Sourced {
+	s := p.Defaults.over(below, FromPlan)
+	if pk, ok := p.Package(id); ok {
+		s = pk.Settings.over(s, FromRow)
+	}
+	return s.orClaude()
+}
+
+// ResolveIntegration returns the settings of the plan's integrations and where each came from: the header's
+// integrate-model and integrate-effort, then its model and effort, then below.
+func (p *Plan) ResolveIntegration(below Sourced) Sourced {
+	return p.Integrate.over(p.Defaults.over(below, FromPlan), FromPlan).orClaude()
 }
 
 // The words of a services value.

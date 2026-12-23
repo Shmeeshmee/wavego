@@ -74,6 +74,8 @@ const (
 type SessionSpec struct {
 	Kind, Name, Dir, Prompt string
 	Settings
+	ModelFrom              string // where Model came from: FromRow and the others (v2.30)
+	EffortFrom             string // where Effort came from
 	SessionID              string // wavego's choice for a fresh start
 	ResumeID               string // set: resume that session with Prompt
 	AddDirs                []string
