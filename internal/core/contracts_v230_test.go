@@ -64,12 +64,16 @@ func TestV230ResolveIntegration(t *testing.T) {
 func TestV230FoldModelSource(t *testing.T) {
 	old := Event{Type: EvSessionStarted, Time: t0, Batch: 1, Pkg: "1.1",
 		Data: json.RawMessage(`{"kind":"package","pid":7,"scope":"","model":"claude-opus-5-5","effort":"low","session_id":"s-1","resumed":false,"brief_bytes":5}`)}
-	if ss := pkg(Fold([]Event{started(), old}), "1.1").Session; ss.Model != "claude-opus-5-5" || ss.Effort != "low" ||
+	session := func(e Event) SessionState {
+		s := Fold([]Event{started(), e})
+		return s.Pkg("1.1").Session
+	}
+	if ss := session(old); ss.Model != "claude-opus-5-5" || ss.Effort != "low" ||
 		ss.SessionID != "s-1" || ss.ModelFrom != "" || ss.EffortFrom != "" || ss.Asked != "" {
 		t.Errorf("an older event folds to %+v", ss)
 	}
 	d := SessionStartedData{Kind: KindPackage, Model: "claude-opus-5-5", ModelFrom: FromProject, EffortFrom: FromRow, Asked: "opus"}
-	if ss := pkg(Fold([]Event{started(), ev(1, EvSessionStarted, 1, "1.1", d)}), "1.1").Session; ss.ModelFrom != FromProject ||
+	if ss := session(ev(1, EvSessionStarted, 1, "1.1", d)); ss.ModelFrom != FromProject ||
 		ss.EffortFrom != FromRow || ss.Asked != "opus" {
 		t.Errorf("folds to %+v", ss)
 	}
