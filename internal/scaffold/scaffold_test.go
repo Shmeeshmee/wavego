@@ -182,7 +182,7 @@ func TestScaffoldNamesNothingPrivate(t *testing.T) {
 		regexp.MustCompile(`/Users/`),
 		regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`),
 		regexp.MustCompile(`\b[A-Z][A-Z0-9]+-[0-9]+\b`),
-		regexp.MustCompile(`(?i)claude-(opus|sonnet|haiku|fable)`),
+		regexp.MustCompile(`(?i)\b(opus|sonnet|haiku|fable)\b`),
 		regexp.MustCompile(`~/`),
 	}
 	for _, f := range Files {
