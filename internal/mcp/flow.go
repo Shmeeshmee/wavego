@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -42,6 +41,9 @@ type FlowFuncs struct {
 	Find      func(st flow.Store, id string) (project string, err error)
 	Answer    func(st flow.Store, project, id, plan, text, verdict, by string) error
 	Add       func(ctx context.Context, d flow.Deps, project, id string, in flow.AddIn) (flow.CreateOut, error)
+	// Live is when a flow will be done and what it will have cost (v2.29 SPEC S1); d are the deps of the flow's
+	// repository. Nil: the answers carry no finish.
+	Live func(d flow.Deps, st flow.State, now time.Time) flow.LiveFinish
 }
 
 // NewFlowFuncs returns the flow package's functions.
@@ -56,7 +58,17 @@ func NewFlowFuncs() FlowFuncs {
 		Find:      flow.Store.Find,
 		Answer:    flow.Store.Answer,
 		Add:       flow.Add,
+		Live:      liveFlow,
 	}
+}
+
+// liveFlow is flow.Live with the flow's lanes. Without readable lanes each plan waits for every earlier one.
+func liveFlow(d flow.Deps, st flow.State, now time.Time) flow.LiveFinish {
+	ln, err := d.Store.Lanes(st.Project, st.ID)
+	if err != nil {
+		ln = flow.Lanes{}
+	}
+	return flow.Live(d, st, ln, now)
 }
 
 // flows are the flow functions wave_flow calls; tests replace them.
@@ -86,6 +98,64 @@ type FlowPlanOut struct {
 	Note     string   `json:"note,omitempty"` // status: the owner's note given to the land (SPEC N2)
 	// Estimate is the plan's estimate in a dry run of create (v2.21 SPEC E2).
 	Estimate *FlowEstimate `json:"estimate,omitempty"`
+	// Finish is when the plan is expected to start and to be merged (v2.29 SPEC S1), in status; nil for a merged
+	// or skipped plan.
+	Finish *FlowPlanFinish `json:"finish,omitempty"`
+}
+
+// FlowFinish is when a going flow is expected to be done and what it will have cost (v2.29 SPEC S1), or in
+// None why that is not known.
+type FlowFinish struct {
+	At          time.Time `json:"at,omitzero"`
+	Low         time.Time `json:"low,omitzero"`
+	High        time.Time `json:"high,omitzero"`
+	Cost        float64   `json:"cost,omitempty"`
+	CostLow     float64   `json:"cost_low,omitempty"`
+	CostHigh    float64   `json:"cost_high,omitempty"`
+	Basis       string    `json:"basis,omitempty"`
+	None        string    `json:"none,omitempty"`
+	WaitsForYou bool      `json:"waits_for_you,omitempty"` // a plan waits for the owner; the finish is of the rest
+}
+
+// FlowPlanFinish is a plan's expected start and finish (v2.29 SPEC S1), or in Why the reason it has none. Start
+// is when a running or landing plan started.
+type FlowPlanFinish struct {
+	Start time.Time `json:"start,omitzero"`
+	At    time.Time `json:"at,omitzero"`
+	Low   time.Time `json:"low,omitzero"`
+	High  time.Time `json:"high,omitzero"`
+	Why   string    `json:"why,omitempty"`
+}
+
+// Line is the plan's finish in one line, as "done about 03:30 (01:50 to 05:10)", or "no time yet: " and why.
+func (f FlowPlanFinish) Line(now time.Time, loc *time.Location) string {
+	if f.At.IsZero() {
+		why := f.Why
+		if why == "" {
+			why = "not known"
+		}
+		return "no time yet: " + why
+	}
+	return flow.LiveFinish{Finish: flow.Span{Low: f.Low, Mid: f.At, High: f.High}}.Line(now, loc)
+}
+
+// FlowFinishOf is l as the answers give it: times to the second in UTC, costs to the cent.
+func FlowFinishOf(l flow.LiveFinish) *FlowFinish {
+	return &FlowFinish{At: finishTime(l.Finish.Mid), Low: finishTime(l.Finish.Low), High: finishTime(l.Finish.High),
+		Cost: cents(l.Cost[1]), CostLow: cents(l.Cost[0]), CostHigh: cents(l.Cost[2]),
+		Basis: l.Basis, None: l.None, WaitsForYou: l.You}
+}
+
+func finishTime(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Time{}
+	}
+	return t.UTC().Truncate(time.Second)
+}
+
+// FlowGoes says whether st still goes on and so has a finish: a stopped or finished flow has none.
+func FlowGoes(st flow.State) bool {
+	return st.Status == flow.FlowRunning || st.Status == flow.FlowStopping
 }
 
 // FlowEstimate is an estimate as wave_flow's dry run answers it (v2.21 SPEC E2):
@@ -107,7 +177,7 @@ func FlowEstimateOf(e core.Estimate) *FlowEstimate {
 	out := &FlowEstimate{Basis: e.Basis, From: e.From}
 	for i := range e.Wall {
 		out.Wall = append(out.Wall, core.EstimateDuration(e.Wall[i]))
-		out.Cost = append(out.Cost, math.Round(e.Cost[i]*100)/100)
+		out.Cost = append(out.Cost, cents(e.Cost[i]))
 	}
 	return out
 }
@@ -158,6 +228,25 @@ type FlowStatusOut struct {
 	PRURL   string        `json:"pr_url,omitempty"` // the flow branch's closing pull request
 	Note    string        `json:"note,omitempty"`
 	Next    string        `json:"next,omitempty"`
+	// Finish is when the flow will be done, in status of a flow that goes on (v2.29 SPEC S1), and FinishLine the
+	// same in one line: "done about 03:30 (01:50 to 05:10), about $92".
+	Finish     *FlowFinish `json:"finish,omitempty"`
+	FinishLine string      `json:"finish_line,omitempty"`
+}
+
+// SetFinish puts l on the flow and on each plan it names.
+func (r *FlowStatusOut) SetFinish(l flow.LiveFinish, now time.Time) {
+	r.Finish, r.FinishLine = FlowFinishOf(l), l.Line(now, nil)
+	plans := make(map[string]flow.PlanFinish, len(l.Plans))
+	for _, p := range l.Plans {
+		plans[p.Plan] = p
+	}
+	for i := range r.Plans {
+		if p, ok := plans[r.Plans[i].Plan]; ok {
+			r.Plans[i].Finish = &FlowPlanFinish{Start: finishTime(p.Start.Mid), At: finishTime(p.Finish.Mid),
+				Low: finishTime(p.Finish.Low), High: finishTime(p.Finish.High), Why: p.Why}
+		}
+	}
 }
 
 // FlowListItem is one flow of list.
@@ -170,6 +259,9 @@ type FlowListItem struct {
 	Plans   int            `json:"plans"`
 	States  map[string]int `json:"states,omitempty"` // plans per state
 	PRURL   string         `json:"pr_url,omitempty"`
+	// Finish and FinishLine are as in FlowStatusOut, for a flow that goes on; wave_flow list sets them.
+	Finish     *FlowFinish `json:"finish,omitempty"`
+	FinishLine string      `json:"finish_line,omitempty"`
 }
 
 type FlowListOut struct {
@@ -283,9 +375,24 @@ func (s *server) flowList(in FlowIn) (string, error) {
 		if repo == "" && !s.ok(normRepo(f.Repo)) {
 			continue
 		}
-		res.Flows = append(res.Flows, ListItem(f))
+		it := ListItem(f)
+		if FlowGoes(f) && flows.Live != nil {
+			now := s.d.Now()
+			l := s.flowLive(f, now)
+			it.Finish, it.FinishLine = FlowFinishOf(l), l.Line(now, nil)
+		}
+		res.Flows = append(res.Flows, it)
 	}
 	return jsonResult(res)
+}
+
+// flowLive is the finish of st, with the deps of its repository; deps that cannot be made are its reason.
+func (s *server) flowLive(st flow.State, now time.Time) flow.LiveFinish {
+	d, err := s.flowDeps(st.Repo)
+	if err != nil {
+		return flow.LiveFinish{None: "the repository cannot be opened: " + firstLine(err.Error())}
+	}
+	return flows.Live(d, st, now)
 }
 
 // flowStore is the flow store of the deps of repo; with repo "", of the deps without a repository (every
@@ -375,6 +482,10 @@ func (s *server) flowByID(ctx context.Context, action string, in FlowIn) (string
 	}
 	res := StatusResult(state)
 	res.Note, res.Next = note, next
+	if action == "status" && FlowGoes(state) && flows.Live != nil {
+		now := s.d.Now()
+		res.SetFinish(s.flowLive(state, now), now)
+	}
 	return jsonResult(res)
 }
 

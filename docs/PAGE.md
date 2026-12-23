@@ -27,7 +27,9 @@ address and both periods on its `page` line. Nothing is loaded from another host
   running, landing, merged, stuck, skipped) and, when known, its run and pull request as links. Above the graph
   "N plans, M at once at most" (the widest column); below 900 px the graph scrolls sideways. Under it stays the
   table of plans. Each flow of the allowed repositories, newest first, has each plan's state, run, pull request and
-  reason, and **Stop** or **Resume**; a running flow also has **Add plans**, which adds stored plans at the end of
+  reason, and **Stop** or **Resume**. A flow that goes on says when it will be done and what it will have cost, and each
+  plan its expected time or why it has none ([When it will be done](FLOWS.md#when-it-will-be-done); JSON `finish` on the
+  flow and on each plan, as `wave_flow` `status` gives it); a running flow also has **Add plans**, which adds stored plans at the end of
   the flow (the owner's blessing, as Start). The data of `/api/flows`: the rows have `at_once`, `can_add` and
   `add_plans`; the preview answer has `graph` (the SVG) and `at_once`; `POST /api/flows` takes the action `add`
   (`flow`, `plans`, `confirm`). See [Flows](FLOWS.md). Without flows wired in, the page says they are not available.
