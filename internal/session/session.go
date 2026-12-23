@@ -57,10 +57,16 @@ type launcher struct {
 // spec.IdleTimeout is the stall timeout (v2.5): zero takes run.stall_timeout.
 func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(core.Event)) (core.Session, error) {
 	if spec.Model == "" {
-		spec.Model = l.cfg.Run.Model
+		spec.Model, spec.ModelFrom = l.cfg.Run.Model, core.FromMachine
+		if spec.Model == "" {
+			spec.ModelFrom = core.FromClaude
+		}
 	}
 	if spec.Effort == "" {
-		spec.Effort = l.cfg.Run.Effort
+		spec.Effort, spec.EffortFrom = l.cfg.Run.Effort, core.FromMachine
+		if spec.Effort == "" {
+			spec.EffortFrom = core.FromClaude
+		}
 	}
 	if spec.Timeout == 0 {
 		spec.Timeout = l.cfg.Run.Timeout
@@ -73,7 +79,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 	}
 	args, warns := Args(l.cli, spec)
 	if !l.cli.Effort {
-		spec.Effort = "" // record what was passed
+		spec.Effort, spec.EffortFrom = "", core.FromClaude // record what was passed
 	}
 	claude := l.cfg.Claude
 	if claude == "" {
@@ -279,6 +285,10 @@ func (s *session) started(model, sid string) {
 	if model == "" {
 		model = s.spec.Model
 	}
+	asked := s.spec.Model
+	if asked == model {
+		asked = ""
+	}
 	if sid == "" {
 		sid = s.specSessionID()
 	}
@@ -286,7 +296,7 @@ func (s *session) started(model, sid string) {
 		Kind: s.spec.Kind, PID: s.pid, Scope: s.scope, Model: model, Effort: s.spec.Effort,
 		SessionID: sid, Resumed: s.spec.ResumeID != "", BriefBytes: len(s.spec.Prompt),
 		Argv: s.argv, StrictMCP: s.strictMCP, Capped: s.scope != "", Measured: s.measured(),
-		UncappedWhy: s.uncappedWhy,
+		UncappedWhy: s.uncappedWhy, ModelFrom: s.spec.ModelFrom, EffortFrom: s.spec.EffortFrom, Asked: asked,
 	}))
 }
 

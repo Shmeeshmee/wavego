@@ -314,6 +314,12 @@ type SessionStartedData struct {
 	Measured  string   `json:"measured"`   // how its memory is measured: "cgroup" | "tree"
 	// UncappedWhy says why an uncapped session has no memory-capped scope; empty when capped.
 	UncappedWhy string `json:"uncapped_why,omitempty"`
+	// ModelFrom and EffortFrom say where the model and the effort came from (FromRow and the others); empty
+	// in events before v2.30.
+	ModelFrom  string `json:"model_from,omitempty"`
+	EffortFrom string `json:"effort_from,omitempty"`
+	// Asked is the name passed to claude, when it is not the model that ran ("opus").
+	Asked string `json:"asked,omitempty"`
 }
 
 // How a session's memory is measured (SessionStartedData.Measured).
