@@ -221,7 +221,7 @@ twice, a path with a colon or an equals sign) is an error that names it.
 Fix sessions and test runs have no plan, so they start at 3. **A project's setting never overrides a plan that
 names a model**: leave the model out of a plan unless a package needs a different one. A resumed session keeps the
 model it started with. `run --dry-run` and the events (`model_from`, `effort_from`) say where a value came from:
-`row`, `plan`, `project`, `machine` or `claude`.
+`row`, `plan`, `project`, `machine` or `claude`. The package page says it in words beside the model.
 
 **Name aliases** (`opus`, `sonnet`, `haiku`, `fable`), which follow the newest version; wavego passes the name to
 `claude` unchanged. A full version still works, but `wavego plan put`, `wave_plan put`, `run --dry-run` and

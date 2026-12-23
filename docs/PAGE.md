@@ -204,7 +204,8 @@ from the page itself.
 Changeable on the Settings page: `memory.max_sessions`, `run.max`, `memory.reserve`, `memory.default_estimate`,
 `memory.bare_estimate`, `memory.floor`, `memory.require_cap`, `run.timeout`, `run.stall_timeout`, `run.budget`,
 `run.inline_file`, `run.inline_total`, `notify.desktop`, `notify.questions`, `serve.refresh_live`, `serve.refresh_idle`, `check.max`, `check.nice`, `check.procs`, `land.merge`, `land.rounds`, `land.ci_timeout`,
-`land.keep_going_billing`, `land.copilot_wait`, `land.local_timeout`, `land.delete_branch`, `triage.mode` and `triage.timeout`. A value outside its bounds is refused with the reason. A change rewrites only that key in
+`land.keep_going_billing`, `land.copilot_wait`, `land.local_timeout`, `land.delete_branch`, `triage.mode`, `triage.timeout`,
+`run.model`, `run.effort` and `models.by_repo`. A value outside its bounds is refused with the reason. A change rewrites only that key in
 the config file, every other line and comment kept, and is checked to load before it replaces the file. Only
 the page `wavego serve` served can write: each write carries a token made when serve starts.
 
@@ -214,7 +215,7 @@ no `--max`, the timeouts to sessions that start later, and `run.budget` when nei
 one. The run's events show one `settings.changed` with the keys.
 
 What stays in the terminal or the config file: `mcp.allow_repos` and `mcp.allow_parents` (`wavego allow`),
-`notify.command`, `triage.max_turns`, `purge.*`, `retention.*`, `run.model`, `run.effort`, `run.path` (`wavego path`), `land.reviewers` and
+`notify.command`, `triage.max_turns`, `purge.*`, `retention.*`, `run.path` (`wavego path`), `land.reviewers` and
 `serve.addr` (`--addr`).
 
 ### On a phone
