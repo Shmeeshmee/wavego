@@ -3,6 +3,7 @@
      and Start) and the flows, each plan with its state, run, pull request (every part of a stack, v2.22 SPEC S2) and reason, and Stop or Resume.
      Each flow, and the preview, is drawn above its table as a graph the server makes in SVG (flowgraph.go,
      v2.17 SPEC G1), which needs no script; a running flow has "Add plans" (v2.17 SPEC G2).
+     A flow with an expected finish (v2.29 SPEC S1) has it as a line under its title and as the column "Expected".
      flows.js sends the buttons; everything shown is text, nothing of it becomes HTML, but the preview's graph,
      which the server drew and escaped. */}}
 {{define "head"}}<link rel="stylesheet" href="/static/pages.css">
@@ -15,6 +16,7 @@
 .flow-lane { border: 1px solid var(--line); border-radius: var(--radius); padding: .4em .8em; }
 .flow-card { margin: 1em 0; }
 .flow-card h2 { margin: 0 0 .3em; }
+.flow-finish { margin: 0 0 .3em; font-size: 1.1em; font-weight: 600; }
 .flow-confirm[hidden], .flow-repo[hidden] { display: none; }
 .flow-graph { overflow-x: auto; max-width: 100%; margin: .4em 0 .8em; }
 .flow-graph svg { display: block; }
@@ -74,16 +76,18 @@
 <h2>Flows <span class="meta">({{len .Flows}})</span></h2>
 {{if .Flows}}{{range .Flows}}<div class="flow-card card" id="flow-{{.ID}}" data-flow="{{.ID}}">
 <h2>{{.Name}} <span class="{{.Badge}} flow-status">{{.Status}}</span></h2>
-<p class="meta">{{.ID}} &middot; {{.Project}} &middot; towards <code>{{.Target}}</code>{{if .Branch}} (flow branch){{end}}{{with .Created}} &middot; made {{.}}{{end}}{{if .PRURL}} &middot; <a href="{{.PRURL}}">the flow's pull request</a>{{end}}</p>
+{{with .Finish}}<p class="flow-finish"{{with .Basis}} title="{{.}}"{{end}}>{{.Before}}{{with .You}}<a href="/questions">{{.}}</a>{{end}}{{.After}}</p>
+{{end}}<p class="meta">{{.ID}} &middot; {{.Project}} &middot; towards <code>{{.Target}}</code>{{if .Branch}} (flow branch){{end}}{{with .Created}} &middot; made {{.}}{{end}}{{if .PRURL}} &middot; <a href="{{.PRURL}}">the flow's pull request</a>{{end}}</p>
 {{if .Graph}}<p class="meta flow-atonce">{{.AtOnce}}</p>
 <div class="flow-graph">{{.Graph}}</div>
-{{end}}<table class="table data-table flow-table">
-<thead><tr><th>Plan</th><th>State</th><th>Run</th><th>Pull request</th><th>Reason</th></tr></thead>
+{{end}}{{$expected := .Finish}}<table class="table data-table flow-table">
+<thead><tr><th>Plan</th><th>State</th>{{if $expected}}<th>Expected</th>{{end}}<th>Run</th><th>Pull request</th><th>Reason</th></tr></thead>
 <tbody>
 {{range .Plans}}<tr class="flow-plan plan-{{.State}}" data-plan="{{.Name}}">
 <td>{{.Name}}</td>
 <td><span class="{{.Badge}}">{{.State}}</span></td>
-<td>{{if .Run}}<a href="{{.RunURL}}">{{.Run}}</a>{{else}}-{{end}}{{if .Land}} &middot; land <a href="{{.LandURL}}">{{.Land}}</a>{{end}}{{with .Note}} <span class="meta flow-note" title="the owner's note for the fix sessions of the land">note: {{.}}</span>{{end}}</td>
+{{if $expected}}<td class="flow-expected">{{with .Finish}}{{if .Text}}<span title="{{.Title}}">{{.Text}}</span>{{else if .Why}}<span class="why">{{.Why}}</span>{{else}}-{{end}}{{else}}-{{end}}</td>
+{{end}}<td>{{if .Run}}<a href="{{.RunURL}}">{{.Run}}</a>{{else}}-{{end}}{{if .Land}} &middot; land <a href="{{.LandURL}}">{{.Land}}</a>{{end}}{{with .Note}} <span class="meta flow-note" title="the owner's note for the fix sessions of the land">note: {{.}}</span>{{end}}</td>
 <td>{{if .Parts}}{{range $i, $p := .Parts}}{{if $i}} &middot; {{end}}{{if .URL}}<a href="{{.URL}}" title="part {{.Part}} of {{.Of}}">#{{.PR}}</a>{{else}}<span title="part {{.Part}} of {{.Of}}">#{{.PR}}</span>{{end}}{{end}} <span class="meta">({{len .Parts}} parts)</span>{{else if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{else}}-{{end}}</td>
 <td>{{if .Reason}}<span class="why">{{.Reason}}</span>{{else}}-{{end}}{{with .Todo}} <span class="meta">{{.}}</span>{{end}}{{if .Question}} <a href="{{.QuestionURL}}">the question</a>{{end}}</td>
 </tr>{{end}}
