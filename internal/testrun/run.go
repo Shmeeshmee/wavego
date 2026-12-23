@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/session"
@@ -647,10 +648,15 @@ func (t *run) area(ctx context.Context, p core.PackageID, a Area) areaResult {
 	if timeout <= 0 {
 		timeout = 30 * time.Minute
 	}
+	main := d.Repo.MainCheckout() // the settings name it, also for a test run started in a linked worktree
+	if main == "" {
+		main = t.x.root
+	}
+	ch := d.Cfg.ChoiceFor(main, config.UseTest)
 	spec := core.SessionSpec{
 		Kind: core.KindTest, Name: "wavego-test-" + string(p), Dir: wt, Prompt: prompt,
-		Settings: core.Settings{Model: d.Cfg.Run.Model, Effort: d.Cfg.Run.Effort},
-		AddDirs:  []string{dir}, StrictMCP: d.Cfg.Run.MCP == "none", Env: env,
+		Settings: core.Settings{Model: ch.Model, Effort: ch.Effort}, ModelFrom: ch.ModelFrom, EffortFrom: ch.EffortFrom,
+		AddDirs: []string{dir}, StrictMCP: d.Cfg.Run.MCP == "none", Env: env,
 		StreamPath: filepath.Join(dir, "stream.jsonl"), StderrPath: filepath.Join(dir, "stderr.log"),
 		Timeout: timeout, IdleTimeout: d.Cfg.Run.StallTimeout, RequireCap: d.Cfg.Memory.RequireCap,
 		SessionID: newUUID(), Scope: ScopeName(t.id, string(p)),
