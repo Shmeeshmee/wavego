@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Shmeeshmee/wavego/internal/core"
 )
 
 // Use is what a repository's sessions are for, as models.by_repo names it (v2.30 SPEC S2).
@@ -23,13 +25,6 @@ const (
 
 // Uses are the uses in the order the messages name them.
 var Uses = []Use{UsePackage, UseIntegration, UseFix, UseTest, UsePlan, UseAll}
-
-// Where a choice came from: the words of INTERFACES §3.
-const (
-	fromProject = "project"
-	fromMachine = "machine"
-	fromClaude  = "claude"
-)
 
 // ModelEntry is the model and the effort of one use in one repository; an empty one is not set there.
 type ModelEntry struct{ Model, Effort string }
@@ -165,13 +160,13 @@ func (c Config) ChoiceFor(repo string, use Use) Choice {
 func firstSet(own, all, ticket, run string) (value, from string) {
 	switch {
 	case own != "":
-		return own, fromProject
+		return own, core.FromProject
 	case all != "":
-		return all, fromProject
+		return all, core.FromProject
 	case ticket != "":
-		return ticket, fromMachine
+		return ticket, core.FromMachine
 	case run != "":
-		return run, fromMachine
+		return run, core.FromMachine
 	}
-	return "", fromClaude
+	return "", core.FromClaude
 }
