@@ -20,7 +20,7 @@ func TestRunPageHasTimelineAndCompare(t *testing.T) {
 	id := f.ids[0]
 	body := f.page(t, "/runs/"+id)
 	want := `<section id="timeline" data-run="` + id + `"></section>` + "\n" +
-		`<p class="run-links"><a href="/compare?a=` + id + `">Compare with another run</a></p>`
+		`<p id="run-links" class="run-links"><a href="/compare?a=` + id + `">Compare with another run</a></p>`
 	at := strings.Index(body, want)
 	if at < 0 {
 		t.Fatalf("no timeline section and compare link:\n%s", body)
