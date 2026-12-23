@@ -60,8 +60,7 @@ var startResume = func(cmd *cobra.Command, r resumeRequest) error {
 
 // openResumeDeps is openDeps in the repository of the run target names, when the store knows a run of that id,
 // so that a run is resumed from any folder (v2.31 SPEC S2). Any other target (a plan folder, a stored plan's
-// name, none) means the repository of the working folder. openDeps reads the working folder, so it is changed
-// for that call alone.
+// name, none) means the repository of the working folder.
 func openResumeDeps(cmd *cobra.Command, target string) (sched.Deps, func(), error) {
 	repo, err := repoOfRun(target)
 	if err != nil {
@@ -70,14 +69,10 @@ func openResumeDeps(cmd *cobra.Command, target string) (sched.Deps, func(), erro
 	if repo == "" {
 		return openDeps(cmd)
 	}
-	cwd, cwdErr := os.Getwd()
-	if err := os.Chdir(repo); err != nil {
+	if _, err := os.Stat(repo); err != nil {
 		return sched.Deps{}, nil, core.UsageErr(fmt.Errorf("open the repository of run %s: %w", target, err))
 	}
-	if cwdErr == nil {
-		defer func() { _ = os.Chdir(cwd) }()
-	}
-	return openDeps(cmd)
+	return openDepsIn(cmd, repo)
 }
 
 // repoOfRun is the repository of the run with this id, "" when the store knows none.

@@ -209,16 +209,21 @@ var supervise = func(cmd *cobra.Command, runID string) error {
 // openDeps opens what the supervisor works with: config, the repository of the working directory, the store,
 // the queue, the launcher, Docker and the publisher.
 func openDeps(cmd *cobra.Command) (sched.Deps, func(), error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return sched.Deps{}, nil, err
+	}
+	return openDepsIn(cmd, cwd)
+}
+
+// openDepsIn is openDeps for the repository of dir.
+func openDepsIn(cmd *cobra.Command, dir string) (sched.Deps, func(), error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return sched.Deps{}, nil, core.UsageErr(err)
 	}
 	printConfigWarnings(cmd, cfg)
-	cwd, err := os.Getwd()
-	if err != nil {
-		return sched.Deps{}, nil, err
-	}
-	repo, err := gitx.Open(cwd)
+	repo, err := gitx.Open(dir)
 	if err != nil {
 		return sched.Deps{}, nil, core.UsageErr(err)
 	}

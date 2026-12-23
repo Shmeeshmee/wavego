@@ -423,6 +423,7 @@ type ownerAnswer struct {
 	Text     string    `json:"text"`
 	Question string    `json:"question"`
 	Item     string    `json:"item"`
+	Refused  string    `json:"refused"` // why the resume it started was refused; such an answer does not count
 }
 
 func (a ownerAnswer) when() time.Time {
@@ -432,7 +433,8 @@ func (a ownerAnswer) when() time.Time {
 	return a.At
 }
 
-// answers reads answers.jsonl; a missing file or a line that cannot be read gives nothing.
+// answers reads answers.jsonl; a missing file or a line that cannot be read gives nothing. A try whose resume
+// was refused is left out, with the earlier line of the same id and time it takes back (v2.31 SPEC S2).
 func (v *View) answers() []ownerAnswer {
 	f, err := os.Open(filepath.Join(v.Dir, AnswersFile))
 	if err != nil {
@@ -446,10 +448,24 @@ func (v *View) answers() []ownerAnswer {
 		var a ownerAnswer
 		if json.Unmarshal(sc.Bytes(), &a) == nil && strings.TrimSpace(a.ID) != "" {
 			a.ID = strings.TrimSpace(a.ID)
+			if a.Refused != "" {
+				out = takeBack(out, a)
+				continue
+			}
 			out = append(out, a)
 		}
 	}
 	return out
+}
+
+// takeBack removes from as the last answer with the id and time of the refused one.
+func takeBack(as []ownerAnswer, refused ownerAnswer) []ownerAnswer {
+	for i := len(as) - 1; i >= 0; i-- {
+		if as[i].ID == refused.ID && as[i].when().Equal(refused.when()) {
+			return append(as[:i], as[i+1:]...)
+		}
+	}
+	return as
 }
 
 // answered is the set of the ids answered in answers.jsonl.

@@ -332,12 +332,21 @@ with no timeout until you answer. `wavego status` shows the package as `question
 "waiting on you: N questions", and when nothing else is under way the forecast says so instead of a finish time.
 A running supervisor looks for the answer every 5 seconds; a second answer before it is picked up replaces the
 first. When the run has no live supervisor (stopped, interrupted, or its process died) the answer is recorded and
-the run is resumed in the background. A resumed run continues answered packages and goes on waiting for the
-others. A drain or a stop works as usual and keeps the questions. A report with `STATUS: question` and no
+the run is resumed in the background, in the run's own repository, wherever you answer from. A resumed run
+continues answered packages and goes on waiting for the others. A drain or a stop works as usual and keeps the questions. A report with `STATUS: question` and no
 `QUESTION:` line is not a question: the package is stopped, "asked without a question".
 
+An answer that resumes a run (`package` without a live supervisor, `stopped`) waits up to 30 seconds for the
+resume to be accepted, on the page, the command line and in the chat alike. When the resume is refused you get its
+reason word for word, the question stays open, and your text is kept in `answers.jsonl` with the reason under
+`refused`; send it again once the reason is gone. A refused try is not listed under "Owner's answers". When the
+resume has not answered after 30 seconds it goes on, the question closes, and you are told to look at the run in a
+minute.
+
 `wavego resume <run-id> --note "<text>"` (`--note -` reads standard input) gives the text, under "A note from the
-owner", to every session that resume starts or continues. Notes are kept as `notes/resume-<n>.md` in the run folder,
+owner", to every session that resume starts or continues. By run id it works from any folder: the run is resumed in
+its own repository. A plan folder, a stored plan's name or no argument mean the repository of the working folder.
+Notes are kept as `notes/resume-<n>.md` in the run folder,
 answers in `answers.jsonl` there (a ticket's in `tickets/<issue>.answers.jsonl` of the project's store folder). The
 run report and the summary list answers, overrules and notes under "Owner's answers". What the commands an answer
 starts print is in `$WAVEGO_HOME/questions.log`.
