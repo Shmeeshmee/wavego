@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/flow"
@@ -40,6 +41,9 @@ import (
 //
 // Every flow, and the preview, is drawn as a graph (v2.17 SPEC G1, flowgraph.go) above its table, when the
 // Control also implements FlowLanes; the preview's answer carries it as "graph" and "at_once".
+//
+// A running or stopping flow says when it will be done and what it will cost (v2.29 SPEC S1) under its title and
+// per plan in its table, when the Control also implements FlowLive; the data carries it as "finish".
 
 // Flows lists, starts, stops and resumes flows (internal/flow's Store.List, Create, Stop and Resume) for the
 // page, over the repositories it may act on.
@@ -59,6 +63,12 @@ type Flows interface {
 // from the flow's flow.created and plan.added events). A page whose Control lacks it shows the tables alone.
 type FlowLanes interface {
 	FlowLanes(id string) (flow.Lanes, error)
+}
+
+// FlowLive gives when a running flow will be done and what it will have cost (flow.Live). A page whose Control
+// lacks it shows no expected times.
+type FlowLive interface {
+	FlowFinish(id string) (flow.LiveFinish, error)
 }
 
 // FlowAdder adds plans to the end of a running flow (flow.Add of v2.17 SPEC G2, in the project of the flow id);
@@ -135,6 +145,8 @@ type FlowRow struct {
 	// with no unfinished run that are not in it yet.
 	CanAdd   bool     `json:"can_add,omitempty"`
 	AddPlans []string `json:"add_plans,omitempty"`
+	// Finish is when the flow will be done; nil for one that has ended or a page without FlowLive.
+	Finish *FlowFinishRow `json:"finish,omitempty"`
 }
 
 // FlowPlanRow is one plan of a flow: its state, its run, its land's pull request and why it is stuck.
@@ -157,6 +169,40 @@ type FlowPlanRow struct {
 	// Parts are the pull requests of a run that opened several, in stack order (v2.22 SPEC S2); PR is then
 	// the first. Empty for a run with one pull request.
 	Parts []FlowPart `json:"parts,omitempty"`
+	// Finish is when the plan is expected to start and be merged; nil for a merged or skipped one.
+	Finish *FlowPlanFinish `json:"finish,omitempty"`
+}
+
+// FlowFinishRow is when a flow is expected to be done and what it will have cost (flow.LiveFinish), each with
+// its low and high value. Times are RFC 3339; None is why there is no finish.
+type FlowFinishRow struct {
+	At          string  `json:"at,omitempty"`
+	Low         string  `json:"low,omitempty"`
+	High        string  `json:"high,omitempty"`
+	Cost        float64 `json:"cost,omitempty"`
+	CostLow     float64 `json:"cost_low,omitempty"`
+	CostHigh    float64 `json:"cost_high,omitempty"`
+	Basis       string  `json:"basis,omitempty"`
+	None        string  `json:"none,omitempty"`
+	WaitsForYou bool    `json:"waits_for_you,omitempty"`
+	// The line of the card is Before, then You as a link to the questions, then After; without a link it is
+	// all in Before.
+	Before string `json:"-"`
+	You    string `json:"-"`
+	After  string `json:"-"`
+}
+
+// FlowPlanFinish is when a plan of a flow is expected to start and to be merged. Times are RFC 3339; Why is why
+// there is none.
+type FlowPlanFinish struct {
+	Start string `json:"start,omitempty"`
+	At    string `json:"at,omitempty"`
+	Low   string `json:"low,omitempty"`
+	High  string `json:"high,omitempty"`
+	Why   string `json:"why,omitempty"`
+	// Text is the table's cell, "about 23:40" or "starts about 22:10", and Title its tooltip; "" with a Why.
+	Text  string `json:"-"`
+	Title string `json:"-"`
 }
 
 // FlowPart is one pull request of a plan's stack: its place in it, its number and its link.
@@ -232,6 +278,64 @@ func (s *Server) flowRow(st flow.State) FlowRow {
 	return r
 }
 
+// flowWaitsForYou is what a flow.LiveFinish line says when the owner has something to answer.
+const flowWaitsForYou = "waits for you"
+
+// apiTime writes t for the page's data; "" for the zero time.
+func apiTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// finishTime is the clock time of t in the page's zone, with the day when it is not the day of now.
+func (s *Server) finishTime(t, now time.Time) string {
+	t = t.In(s.loc)
+	if t.Format(time.DateOnly) != now.In(s.loc).Format(time.DateOnly) {
+		return t.Format("2 Jan 15:04")
+	}
+	return t.Format("15:04")
+}
+
+// setFinish puts the expected finish l on the flow's row and on each of its plans that is not over.
+func (s *Server) setFinish(r *FlowRow, l flow.LiveFinish, now time.Time) {
+	f := &FlowFinishRow{At: apiTime(l.Finish.Mid), Low: apiTime(l.Finish.Low), High: apiTime(l.Finish.High),
+		CostLow: l.Cost[0], Cost: l.Cost[1], CostHigh: l.Cost[2], Basis: l.Basis, None: l.None, WaitsForYou: l.You}
+	f.Before = l.Line(now, s.loc)
+	if l.You {
+		if before, after, ok := strings.Cut(f.Before, flowWaitsForYou); ok {
+			f.Before, f.You, f.After = before, flowWaitsForYou, after
+		}
+	}
+	r.Finish = f
+	by := map[string]flow.PlanFinish{}
+	for _, p := range l.Plans {
+		by[p.Plan] = p
+	}
+	for i := range r.Plans {
+		p := &r.Plans[i]
+		pf, ok := by[p.Name]
+		// The answer can be a little older than the row: a plan merged since then has nothing to expect.
+		if !ok || p.State == flow.PlanMerged || p.State == flow.PlanSkipped {
+			continue
+		}
+		p.Finish = &FlowPlanFinish{Start: apiTime(pf.Start.Mid), At: apiTime(pf.Finish.Mid), Low: apiTime(pf.Finish.Low),
+			High: apiTime(pf.Finish.High), Why: pf.Why}
+		if pf.Why != "" || pf.Finish.Mid.IsZero() {
+			continue
+		}
+		done := s.finishTime(pf.Finish.Mid, now)
+		between := s.finishTime(pf.Finish.Low, now) + " to " + s.finishTime(pf.Finish.High, now)
+		if p.State == flow.PlanWaiting && !pf.Start.Mid.IsZero() {
+			p.Finish.Text = "starts about " + s.finishTime(pf.Start.Mid, now)
+			p.Finish.Title = "done about " + done + " (" + between + ")"
+		} else {
+			p.Finish.Text, p.Finish.Title = "about "+done, between
+		}
+	}
+}
+
 // unfinishedRun reports whether a plan run in this status still counts as unfinished: it runs, waits, or
 // stopped and can be resumed. A finished or cancelled run is over.
 func unfinishedRun(status string) bool {
@@ -294,6 +398,7 @@ func (s *Server) flowsView(r *http.Request) FlowsPage {
 		problems = append(problems, "the flows cannot be read: "+err.Error())
 	}
 	lanes, _ := fl.(FlowLanes)
+	live, _ := fl.(FlowLive)
 	_, canAdd := fl.(FlowAdder)
 	for _, st := range list {
 		row := s.flowRow(st)
@@ -309,6 +414,13 @@ func (s *Server) flowsView(r *http.Request) FlowsPage {
 		}
 		if st.Status == flow.FlowRunning || st.Status == flow.FlowStopping {
 			p.Live = true
+			if live != nil {
+				if l, lerr := live.FlowFinish(st.ID); lerr != nil {
+					problems = append(problems, "the expected finish of "+st.ID+" cannot be read: "+lerr.Error())
+				} else {
+					s.setFinish(&row, l, s.clk.Now())
+				}
+			}
 		}
 		p.Flows = append(p.Flows, row)
 	}
