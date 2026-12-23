@@ -79,7 +79,7 @@ holds for stored plans and repository folders.
 # package	tickets	title	hold	model	effort	type
 1.1	-	Storage of items		-	-	contracts
 1.2	-	Due dates		-	high	-
-1.3	-	Docs of the item store		<smaller-model>	low	docs
+1.3	-	Docs of the item store		sonnet	low	docs
 2.1	-	The list page	hold	-	-	-
 ```
 
@@ -129,8 +129,11 @@ are found by name, in any order; unknown names are ignored. Without that line th
 | `turns` | the package's turn budget, a whole number; empty, `-` or 0: the header's `# turns:`, else an estimate |
 
 Every non-comment, non-empty line is a row. A field that is empty or `-` is unset. A session's model and effort
-are the row's, else the header's, else the config's `run.model` and `run.effort`; when none is set, wavego passes
-nothing and the `claude` command uses its own default. Values are passed unchanged.
+are the row's, else the header's, else the project's and the machine's settings, in the order of
+[Models by project](SETTINGS.md#models-by-project). Values are passed unchanged.
+
+Leave the model out unless a package needs a different one: a model the plan names always wins over the project's
+setting. Name an alias (`opus`, `sonnet`, `haiku`), never a version; a pinned version is warned about.
 
 ### Turn budgets
 
