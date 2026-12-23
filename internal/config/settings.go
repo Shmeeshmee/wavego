@@ -21,8 +21,8 @@ type Setting struct {
 	Key      string   `json:"key"`
 	Group    string   `json:"group"`
 	Meaning  string   `json:"meaning"`
-	Kind     string   `json:"kind"` // "int" | "number" | "size" | "duration" | "bool" | "money" | "choice" | "lines"; read only also "list" | "text"
-	Choices  []string `json:"choices,omitempty"`
+	Kind     string   `json:"kind"`              // "int" | "number" | "size" | "duration" | "bool" | "money" | "choice" | "lines" | "text"; read only also "list"
+	Choices  []string `json:"choices,omitempty"` // an empty one: the setting can be left unset
 	Min      string   `json:"min,omitempty"`
 	Max      string   `json:"max,omitempty"`
 	Default  string   `json:"default"`
@@ -34,6 +34,7 @@ type Setting struct {
 // The groups of the Settings page, in SPEC §6 order.
 const (
 	GroupSessions = "Sessions and memory"
+	GroupModels   = "Models"
 	GroupTimeouts = "Timeouts"
 	GroupBudget   = "Budget"
 	GroupNotify   = "Notifications"
@@ -45,7 +46,7 @@ const (
 )
 
 // Groups are the group names in the order the page shows them.
-var Groups = []string{GroupSessions, GroupTimeouts, GroupBudget, GroupNotify, GroupPage, GroupLand, GroupChecks, GroupFlows, GroupReadOnly}
+var Groups = []string{GroupSessions, GroupModels, GroupTimeouts, GroupBudget, GroupNotify, GroupPage, GroupLand, GroupChecks, GroupFlows, GroupReadOnly}
 
 // Bounds of the changeable settings (SPEC §6).
 const (
@@ -133,6 +134,15 @@ var defs = []settingDef{
 		get:     strOf(func(c Config) string { return c.Triage.Mode })},
 	{key: "triage.timeout", group: GroupSessions, kind: "duration",
 		meaning: "Longest time that triage session may take.", get: durOf(func(c Config) time.Duration { return c.Triage.Timeout })},
+	{key: "run.model", group: GroupModels, kind: "text",
+		meaning: "The model of a session where neither its plan nor its project names one; empty: the claude command decides.",
+		get:     strOf(func(c Config) string { return c.Run.Model })},
+	{key: "run.effort", group: GroupModels, kind: "choice", choices: append([]string{""}, Efforts...),
+		meaning: "The effort of a session where neither its plan nor its project names one; empty: the claude command decides.",
+		get:     strOf(func(c Config) string { return c.Run.Effort })},
+	{key: "models.by_repo", group: GroupModels, kind: "lines",
+		meaning: "The model and effort of a repository's sessions, one <absolute repository path>:<use>=<model>/<effort> per line, =<model> or =/<effort> for one of them alone, the use package, integration, fix, test, plan or all; a plan that names a model wins.",
+		get:     linesOf(func(c Config) []string { return c.Models.List() })},
 	{key: "run.timeout", group: GroupTimeouts, kind: "duration", min: FormatDuration(MinTimeout), max: FormatDuration(MaxTimeout),
 		meaning: "Longest time a session may take in all, however it progresses.", get: durOf(func(c Config) time.Duration { return c.Run.Timeout })},
 	{key: "run.stall_timeout", group: GroupTimeouts, kind: "duration", min: FormatDuration(MinStallTimeout), max: FormatDuration(MaxStallTimeout),
@@ -213,10 +223,6 @@ var defs = []settingDef{
 		get: boolOf(func(c Config) bool { return c.Purge.Branches })},
 	{key: "purge.claude_transcripts", kind: "bool", meaning: "Also remove the transcripts Claude Code kept for a run's sessions.",
 		get: boolOf(func(c Config) bool { return c.Purge.ClaudeTranscripts })},
-	{key: "run.model", kind: "text", meaning: "The model of a session; when not set, the claude command decides.",
-		get: strOf(func(c Config) string { return c.Run.Model })},
-	{key: "run.effort", kind: "choice", choices: Efforts, meaning: "The effort of a session; when not set, the claude command decides.",
-		get: strOf(func(c Config) string { return c.Run.Effort })},
 	{key: "land.reviewers", kind: "list", meaning: "People whose review counts for wavego land; when empty, the signed-in user.",
 		get: listOf(func(c Config) []string { return c.Land.Reviewers })},
 	{key: "run.path", kind: "list", meaning: "Folders put in front of the PATH of every session, check and integration.",
@@ -446,10 +452,21 @@ func Validate(key, value string, totalMem int64) error {
 				return nil
 			}
 		}
-		return fmt.Errorf("%s takes one of %s, not %q.", key, strings.Join(d.choices, ", "), value)
+		names := slices.DeleteFunc(slices.Clone(d.choices), func(c string) bool { return c == "" })
+		return fmt.Errorf("%s takes one of %s, not %q.", key, strings.Join(names, ", "), value)
+	case "text":
+		if strings.ContainsAny(v, " \t\r\n") {
+			return fmt.Errorf("%s takes one name without spaces, not %q.", key, value)
+		}
 	case "lines":
 		if key == "land.merge_by_repo" {
 			if _, errs := ParseMergeByRepo(Lines(v)); len(errs) > 0 {
+				return fmt.Errorf("%v.", errs[0])
+			}
+			return nil
+		}
+		if key == "models.by_repo" {
+			if _, errs := ParseModels(Lines(v)); len(errs) > 0 {
 				return fmt.Errorf("%v.", errs[0])
 			}
 			return nil
@@ -482,7 +499,10 @@ func FormatMoney(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) 
 // ErrWouldNotLoad is wrapped by Set's error when the changed file would not load; the file is left alone.
 var ErrWouldNotLoad = errors.New("the config file would not load after this change")
 
-// tomlValue writes a value for key as a TOML literal of the type the key takes.
+// unsetWhenEmpty are the keys an empty value takes out of the file, since the file refuses them empty.
+var unsetWhenEmpty = []string{"run.model", "run.effort"}
+
+// tomlValue writes a value for key as a TOML literal of the type the key takes; "" says to take the key out.
 func tomlValue(key, v string) (string, error) {
 	var f file
 	fd, ok := f.fields()[key]
@@ -492,6 +512,9 @@ func tomlValue(key, v string) (string, error) {
 	v = strings.TrimSpace(v)
 	if d, ok := defOf(key); ok && d.kind == "lines" && fd.kind == kStrings {
 		return ListValue(Lines(v)), nil
+	}
+	if v == "" && slices.Contains(unsetWhenEmpty, key) {
+		return "", nil
 	}
 	switch fd.kind {
 	case kInt:
@@ -530,8 +553,9 @@ func ListValue(ss []string) string {
 	return "[" + strings.Join(parts, ", ") + "]"
 }
 
-// Set changes the given keys in the file at path and nothing else. It creates missing tables and keys,
-// keeps comments and every other byte, loads the result before replacing the file, and is atomic.
+// Set changes the given keys in the file at path and nothing else. An empty run.model or run.effort is taken
+// out of the file. It creates missing tables and keys, keeps comments and every other byte, loads the result
+// before replacing the file, and is atomic.
 //
 // Writers are serialised by an flock on the file's folder, so two writers at once both land.
 func Set(path string, values map[string]string) error {
@@ -599,7 +623,8 @@ func lockDir(dir string) (func(), error) {
 
 // setText returns text with each "section.key" of lits set to its TOML literal. A key that is there gets its
 // value replaced where it stands (a comment after it stays); a missing key goes after the last key of its
-// table; a missing table goes at the end of the text.
+// table; a missing table goes at the end of the text. A key whose literal is "" is taken out; a comment after
+// it stays, on its own line.
 func setText(text string, lits map[string]string) (string, error) {
 	spans, err := scanTOML(text)
 	if err != nil {
@@ -632,6 +657,10 @@ func setText(text string, lits map[string]string) (string, error) {
 			}
 		}
 		if head < 0 {
+			keys = slices.DeleteFunc(keys, func(k string) bool { return lits[sec+"."+k] == "" })
+			if len(keys) == 0 {
+				continue
+			}
 			tail += "\n[" + sec + "]\n"
 			for _, k := range keys {
 				tail += k + " = " + lits[sec+"."+k] + "\n"
@@ -647,12 +676,20 @@ func setText(text string, lits map[string]string) (string, error) {
 			insertAt = sp.end
 			if lit, ok := lits[sec+"."+sp.key]; ok && !seen[sp.key] {
 				seen[sp.key] = true
+				if lit == "" {
+					end := sp.end
+					if rest := strings.TrimLeft(text[sp.valEnd:sp.end], " \t"); strings.HasPrefix(rest, "#") {
+						end = sp.end - len(rest)
+					}
+					edits = append(edits, edit{sp.start, end, ""})
+					continue
+				}
 				edits = append(edits, edit{sp.valStart, sp.valEnd, lit})
 			}
 		}
 		add := ""
 		for _, k := range keys {
-			if !seen[k] {
+			if !seen[k] && lits[sec+"."+k] != "" {
 				add += k + " = " + lits[sec+"."+k] + "\n"
 			}
 		}
