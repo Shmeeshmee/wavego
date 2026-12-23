@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,9 @@ type inboxWorld struct {
 	run   string
 	dir   string
 	execs [][]string
+	// dirs are the repositories the execs were given; refuse, when set, is what every exec fails with.
+	dirs   []string
+	refuse string
 }
 
 func newInboxWorld(t *testing.T) *inboxWorld {
@@ -64,7 +68,13 @@ func newInboxWorld(t *testing.T) *inboxWorld {
 		}
 		cfg := config.Default()
 		e := questions.NewEnv(cfg, st, "/bin/wavego")
-		e.Exec = func(_ context.Context, args ...string) error { w.execs = append(w.execs, args); return nil }
+		e.Exec = func(ctx context.Context, args ...string) error {
+			w.execs, w.dirs = append(w.execs, args), append(w.dirs, questions.RunRepo(ctx))
+			if w.refuse != "" {
+				return errors.New(w.refuse)
+			}
+			return nil
+		}
 		return e, func() { st.Close() }, nil
 	}
 	t.Cleanup(func() { questionsEnv = old })
