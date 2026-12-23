@@ -9,7 +9,7 @@
  &middot; {{int .Pkg.Tokens}} tokens &middot; {{cost .Pkg.CostUSD}}{{if .Pkg.Uncapped}} <span class="mark uncapped">uncapped</span>{{end}}{{if .Pkg.Pressure}} <span class="mark pressure">stopped by the memory guard {{.Pkg.Pressure}} times</span>{{end}}
  {{if .Pkg.Commit}} &middot; commit <code class="cut" title="{{.Pkg.Commit}}">{{.Pkg.Commit}}</code>{{end}}{{if .Class}} &middot; class <code>{{.Class}}</code>, services {{.ServicesText}}{{end}}</p>
 <dl class="panel facts">
-<div><dt>Model</dt><dd class="model">{{dash .Pkg.Model}}</dd></div>
+<div><dt>Model</dt><dd class="model">{{dash .Pkg.Model}}{{with .Pkg.ModelNote}} <small class="why">{{.}}</small>{{end}}</dd></div>
 <div><dt>Effort</dt><dd class="effort">{{dash .Pkg.Effort}}</dd></div>
 <div><dt>Services</dt><dd class="services">{{dash .Pkg.Services}}</dd></div>
 <div><dt>Class</dt><dd class="class">{{dash .Pkg.Class}}</dd></div>
