@@ -51,7 +51,8 @@
 {{end}}</select>
 {{else if eq .Input "number"}}<input id="set-{{.Key}}" name="{{.Key}}" type="number" inputmode="numeric" step="1" min="{{.Min}}" max="{{.Max}}" value="{{.Value}}" data-value="{{.Value}}">
 {{else if eq .Input "textarea"}}<textarea id="set-{{.Key}}" name="{{.Key}}" rows="6" spellcheck="false" data-value="{{.Value}}">{{.Value}}</textarea>
-{{else}}<input id="set-{{.Key}}" name="{{.Key}}" type="text" spellcheck="false" size="10" value="{{.Value}}" data-value="{{.Value}}">
+{{else}}<input id="set-{{.Key}}" name="{{.Key}}" type="text" spellcheck="false" size="10" value="{{.Value}}" data-value="{{.Value}}"{{if .Suggest}} list="model-aliases"{{end}}>
+{{end}}{{if .Warn}}<p class="hint settings-warn"><span class="badge badge-waiting">pinned</span> {{.Warn}}</p>
 {{end}}<p class="settings-error log-error" hidden></p>
 </td>
 <td>{{.Bounds}}</td>
@@ -61,6 +62,35 @@
 </table>
 <p><button class="btn" type="submit">Save changes</button> <span class="settings-status" role="status"></span></p>
 </form>
+{{with .Models}}
+<div id="models-projects" hidden>
+<h3>By project</h3>
+<datalist id="model-aliases">{{range .Aliases}}<option value="{{.}}"></option>{{end}}</datalist>
+{{if .Projects}}{{$efforts := .Efforts}}<p>What a project sets here wins over the machine's model and effort above; a plan that names a model wins over both.</p>
+<form id="models-form" autocomplete="off">
+<p class="field"><label for="models-repo">Project</label>
+<select id="models-repo">{{range .Projects}}<option value="{{.Repo}}">{{.Repo}}</option>{{end}}</select></p>
+{{range .Projects}}{{$repo := .Repo}}<table class="table data-table models-project" data-repo="{{.Repo}}">
+<thead><tr><th>Use</th><th>Model</th><th>Effort</th></tr></thead>
+<tbody>
+{{range .Rows}}{{$effort := .Effort}}<tr data-use="{{.Use}}">
+<td><code>{{.Use}}</code><br><span class="cap">{{.Meaning}}</span></td>
+<td class="field"><input id="{{.ID}}-model" type="text" spellcheck="false" size="16" list="model-aliases" aria-label="Model of {{.Use}}" value="{{.Model}}" data-value="{{.Model}}" data-repo="{{$repo}}" data-use="{{.Use}}" data-field="model">
+<span class="hint">when not set: {{.ModelElse}}</span>
+{{if .Warn}}<p class="hint settings-warn"><span class="badge badge-waiting">pinned</span> {{.Warn}}</p>
+{{end}}<p class="settings-error log-error" hidden></p></td>
+<td class="field"><select id="{{.ID}}-effort" aria-label="Effort of {{.Use}}" data-value="{{.Effort}}" data-repo="{{$repo}}" data-use="{{.Use}}" data-field="effort">
+<option value=""{{if eq $effort ""}} selected{{end}}>not set</option>{{range $efforts}}<option value="{{.}}"{{if eq . $effort}} selected{{end}}>{{.}}</option>{{end}}</select>
+<span class="hint">when not set: {{.EffortElse}}</span>
+<p class="settings-error log-error" hidden></p></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{end}}<p><button class="btn" type="submit" id="models-save">Save changes</button> <span class="settings-status" role="status"></span></p>
+</form>
+{{else}}<p class="empty">No project to choose: allow a repository with <code>wavego allow</code>.</p>
+{{end}}</div>
+{{end}}
 {{else}}
 <table class="table data-table settings">
 <thead><tr><th>Setting</th><th>Meaning</th><th>Value</th><th>Default</th><th>How to change it</th></tr></thead>
