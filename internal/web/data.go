@@ -168,6 +168,32 @@ type PkgRow struct {
 	TurnBudget int  `json:"turn_budget,omitempty"`
 	OverBudget bool `json:"over_budget,omitempty"`
 	WrappedUp  bool `json:"wrapped_up,omitempty"`
+	// ModelFrom says where the model came from (core.FromRow and the others) and Asked is the name passed to
+	// claude, when it is not Model (v2.30 SPEC S2); both are empty in older runs.
+	ModelFrom string `json:"model_from,omitempty"`
+	Asked     string `json:"asked,omitempty"`
+}
+
+// modelSources says for a person where a session's model came from.
+var modelSources = map[string]string{
+	core.FromRow:     "from the package's row",
+	core.FromPlan:    "from the plan's header",
+	core.FromProject: "from the project's setting",
+	core.FromMachine: "from the machine's setting",
+	core.FromClaude:  "chosen by the claude command",
+}
+
+// ModelNote is the small print beside the model: "asked for opus, from the project's setting"; without the
+// name when it is the model that ran, and empty when the run does not say.
+func (r PkgRow) ModelNote() string {
+	from := modelSources[r.ModelFrom]
+	switch {
+	case r.Asked == "":
+		return from
+	case from == "":
+		return "asked for " + r.Asked
+	}
+	return "asked for " + r.Asked + ", " + from
 }
 
 // BatchRow is one batch of a run.
@@ -911,7 +937,7 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 func (s *Server) sessionRow(id, status string, ss core.SessionState) PkgRow {
 	return PkgRow{ID: id, Status: status, Model: ss.Model, Effort: ss.Effort, Duration: fmtDur(ss.Duration),
 		DurationMS: ss.Duration.Milliseconds(), Tokens: ss.Usage.Total(), CostUSD: ss.Usage.CostUSD, Peak: ss.PeakBytes,
-		Exit: ss.Exit, Timeout: ss.Timeout, OOM: ss.OOM}
+		Exit: ss.Exit, Timeout: ss.Timeout, OOM: ss.OOM, ModelFrom: ss.ModelFrom, Asked: ss.Asked}
 }
 
 // runPageMarkRead is the run page; opening it marks the run's report read once the run has ended (and its
