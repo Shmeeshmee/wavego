@@ -95,6 +95,31 @@ Per plan the states are `waiting`, `running`, `landing`, `merged`, `stuck` and `
 8. **Never**: a force push, administrator rights, a change to the main folder, a merge outside `wavego land`, a
    second supervisor for one flow.
 
+## When it will be done
+
+A flow that goes on has an expected finish and cost, each with a low and a high value, computed anew every time it is
+asked: `wavego flow status` prints it under the flow, as `done about 03:30 (01:50 to 05:10), about $92`, with a time for
+each plan; `wave_flow` `status` and `list` ([MCP](MCP.md#tools)) carry it as `finish`.
+
+How it is computed:
+
+- A **running** plan takes what is left of its run's forecast, then a usual land. A **landing** plan takes what is
+  left of a usual land. A **waiting** plan starts when every plan it waits for is done, then takes its
+  [estimate](COMMANDS.md#estimates) and a land.
+- Lands go one at a time, in the order they become ready. What is left of a run or a land is never under a minute, so no
+  finish is in the past.
+- A **stuck** plan, one whose run waits only on your answers, and every plan behind them have no time. The flow then
+  says `waits for you; the rest done about ...`, and its finish and cost are of the rest.
+- The cost is what the flow's runs and lands have spent plus what is left.
+- A **stopping** flow counts only what still goes on. A stopped or finished flow has no finish, and a merged or
+  skipped plan has none.
+
+With too little history for a plan the flow says `no finish yet:` and why; the plans that have numbers keep theirs.
+
+What it does not know: other projects' use of the queue (the basis says `if nothing else takes the queue`), rate
+limits, a slow review, how long you take to answer, and with a flow branch the closing pull request, which is not
+counted: the finish is the last land.
+
 ## F4 Flow questions
 
 A plan stuck after a land is a blocking question of kind `flow`, id `f:<flow>:<plan>`: the plan, the pull

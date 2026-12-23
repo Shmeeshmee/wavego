@@ -354,18 +354,19 @@ when it opens a pull request and around a land's merge; a failed mark is a warni
 
 A flow runs stored plans of one repository in order: each plan's run starts when the earlier plans it overlaps
 (by its `INTERFACES.md §1` paths and services) have merged, runs that cannot clash go side by side, and
-each pull request is landed `--reviewed`. So creating a flow is the owner's blessing: call `create` only when
-they asked for it, with `dry_run` first; show the lanes, notes and each `estimate`. Plans must be stored (`wave_plan put`).
+each pull request is landed `--reviewed`. Creating a flow is the owner's blessing: call `create` only when
+they asked for it, with `dry_run` first; show the lanes, notes and `estimate`s. Plans must be stored (`wave_plan put`).
 `INTERFACES.md §1` should name files (`internal/x/y.go`, `docs/`), not identifiers (`core.Forge`, listed
 by the dry run as not read as paths); a row with no path counts as touching everything and runs alone. Plans that
 share only docs (`flow.shared_ok`: `docs/**`, `*.md`, `skills/**`) run side by side, noted "also changes <file> with
 <plan>"; a later conflict there keeps both. `branch: true` puts
-the flow on `flow/<name>` with one closing pull request, which the flow never lands. Follow it with `status`. A
+the flow on `flow/<name>` with one closing pull request, which the flow never lands. Follow it with `status`; its
+`finish_line` says when it ends. A
 plan whose run was split lands all its parts in order. A plan stuck after its land is a `flow` question in
 `wave_answer`: read it out and answer only with the user's words (`skip` or `retry`).
 
-`wave_sync` fast-forwards the owner's main folder to the remote after merges (never stashes, discards or resets).
-When it refuses, tell the user why.
+`wave_sync` fast-forwards the owner's main folder to the remote (never stashes, discards or resets).
+If it refuses, say why.
 
 ### Tickets: `wave_tickets`
 

@@ -285,7 +285,9 @@ opens one closing pull request, `--dry-run` writes nothing and prints the lanes,
 `the flow:` line ([Estimates](#estimates)). `flow status <flow> [--json]`,
 `flow list [--all] [--json]`, `flow stop <flow>` (nothing new starts; what runs ends), `flow resume <flow>` and
 `flow answer <flow> <plan> <text>` (`skip`; `retry` to land again; any other text lands again with it as the
-fix sessions' note, `land --note`) follow and steer it. `run` also takes `--base
+fix sessions' note, `land --note`) follow and steer it. While the flow goes on, `flow status` prints under it when it
+will be done and what it will have cost (`done about 03:30 (01:50 to 05:10), about $92`) and each plan's expected time,
+or why there is none; `--json` has them as `finish` ([When it will be done](FLOWS.md#when-it-will-be-done)). `run` also takes `--base
 <branch>` and `--from <ref>` (a run on a given base, refused with `--after`).
 
 `wavego sync [--branch <b>]` switches the main folder to the branch (default the remote's default branch), fetches
