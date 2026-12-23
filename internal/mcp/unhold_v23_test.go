@@ -29,7 +29,7 @@ func TestResumeUnholdPassed(t *testing.T) {
 
 // v2.3 SPEC §4: a package on its plan's own model gives no warning; one on another model names both.
 func TestCheckPlanModelWarnings(t *testing.T) {
-	head := "# prefix: sp\n# title: t\n# model: claude-opus-5-5\n# effort: high\n# batch: 1.1 1.2 1.3\n" +
+	head := "# prefix: sp\n# title: t\n# model: opus\n# effort: high\n# batch: 1.1 1.2 1.3\n" +
 		"# package\ttickets\ttitle\tmodel\teffort\n"
 	impl := "# Plan\n\n### 1.1 One\n\nDo.\n\n### 1.2 Two\n\nDo.\n\n### 1.3 Three\n\nDo.\n"
 	check := func(rows string) []string {
@@ -41,11 +41,11 @@ func TestCheckPlanModelWarnings(t *testing.T) {
 		}
 		return warnings
 	}
-	if w := check("1.1\t-\ta\tclaude-opus-5-5\thigh\n1.2\t-\tb\t\t\n1.3\t-\tc\t\t\n"); len(w) != 0 {
+	if w := check("1.1\t-\ta\topus\thigh\n1.2\t-\tb\t\t\n1.3\t-\tc\t\t\n"); len(w) != 0 {
 		t.Errorf("same model: %v", w)
 	}
-	w := check("1.1\t-\ta\t\t\n1.2\t-\tb\tclaude-sonnet-5-5\t\n1.3\t-\tc\t\tlow\n")
-	want := []string{"package 1.2 runs on the model claude-sonnet-5-5, not the plan's claude-opus-5-5",
+	w := check("1.1\t-\ta\t\t\n1.2\t-\tb\tsonnet\t\n1.3\t-\tc\t\tlow\n")
+	want := []string{"package 1.2 runs on the model sonnet, not the plan's opus",
 		"package 1.3 runs at the effort low, not the plan's high"}
 	if strings.Join(w, "\n") != strings.Join(want, "\n") {
 		t.Errorf("warnings %q", w)

@@ -3,12 +3,14 @@ package sched
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/session"
 	"github.com/Shmeeshmee/wavego/internal/store"
@@ -40,8 +42,9 @@ func (r *runner) dryRun() error {
 	}
 	reserve := r.d.Cfg.Memory.Reserve
 	estimates, _ := r.d.Queue.Estimates()
-	cfgSet := core.Settings{Model: r.d.Cfg.Run.Model, Effort: r.d.Cfg.Run.Effort}
-	defModel := r.plan.Resolve("", cfgSet).Model // the plan's "# model:", else the setting
+	below := r.below(config.UsePackage)
+	defModel := r.plan.ResolveFrom("", below).Model // the plan's "# model:", else the setting
+	var pins []string
 	var off, tooBig []string
 	hist, _ := budget.ReadHistory(r.d.Cfg.Home)
 	histProject := r.historyProject(project)
@@ -50,9 +53,10 @@ func (r *runner) dryRun() error {
 		fmt.Fprintf(w, "\nbatch %d: %s\n", n, joinIDs(ids))
 		for _, id := range ids {
 			pk, _ := r.plan.Package(id)
-			set := r.plan.Resolve(id, cfgSet)
+			set := r.plan.ResolveFrom(id, below)
+			pins = addPin(pins, set, "package "+string(id), "the plan's header")
 			typ := plan.TypeOf(r.plan, id)
-			line := fmt.Sprintf("  %-8s model %s, effort %s, type %s", id, orDefault(set.Model), orDefault(set.Effort), typeText(typ))
+			line := fmt.Sprintf("  %-8s model %s (%s), effort %s, type %s", id, orDefault(set.Model), set.ModelFrom, orDefault(set.Effort), typeText(typ))
 			if set.Model != defModel {
 				off = append(off, fmt.Sprintf("  %-8s model %s instead of %s (type %s)", id, orDefault(set.Model), orDefault(defModel), typeText(typ)))
 			}
@@ -84,7 +88,7 @@ func (r *runner) dryRun() error {
 				continue
 			}
 			spec := core.SessionSpec{Kind: core.KindPackage, Name: "wavego-" + r.plan.Prefix + "-" + string(id), Dir: wt,
-				Prompt: "<prompt>", Settings: set, SessionID: "<uuid>", AddDirs: dryAddDirs(r, dir, runDir),
+				Prompt: "<prompt>", Settings: set.Settings, SessionID: "<uuid>", AddDirs: dryAddDirs(r, dir, runDir),
 				StrictMCP: r.strictMCP()}
 			args, _ := session.Args(session.Installed, spec)
 			fmt.Fprintf(w, "    brief %d bytes, prompt %d bytes\n    %s %s\n", len(out.Brief), len(out.Prompt), r.d.Cfg.Claude, strings.Join(args, " "))
@@ -95,6 +99,11 @@ func (r *runner) dryRun() error {
 			}
 		}
 		set := r.integrationSettings()
+		header := "the plan's header"
+		if r.plan.Integrate.Model != "" {
+			header = "the plan's integrate-model"
+		}
+		pins = addPin(pins, set, "", header)
 		where := r.plan.Dir
 		if r.stored() {
 			where = r.src.Path()
@@ -103,7 +112,8 @@ func (r *runner) dryRun() error {
 		if _, builtin, err := brief.IntegratePrompt(r.src, 1); err == nil && builtin {
 			prompt = "built-in"
 		}
-		fmt.Fprintf(w, "  integration in %s: model %s, effort %s, prompt %s\n", r.work, set.Model, set.Effort, prompt)
+		fmt.Fprintf(w, "  integration in %s: model %s (%s), effort %s, prompt %s\n", r.work, orDefault(set.Model), set.ModelFrom,
+			orDefault(set.Effort), prompt)
 		if svc := r.integrationServices(); svc.set {
 			est := r.d.Queue.Estimate(project, core.KindIntegration, svc.class, r.plan.MemEstimate)
 			fmt.Fprintf(w, "    services %s, class %s, memory estimate %s (%s)\n", servicesText(svc.names), svc.class,
@@ -127,6 +137,12 @@ func (r *runner) dryRun() error {
 	} else {
 		fmt.Fprintf(w, "\n%d package(s) off the plan's default model (%s):\n%s\n", len(off), orDefault(defModel), strings.Join(off, "\n"))
 	}
+	if r.projectModelHidden() {
+		fmt.Fprintln(w, "note: the plan's header sets the model, so the project's setting is not used")
+	}
+	for _, msg := range pins {
+		fmt.Fprintf(w, "warning: %s\n", msg)
+	}
 	if line := r.estimateLine(histProject); line != "" {
 		fmt.Fprintln(w, line)
 	}
@@ -138,6 +154,34 @@ func (r *runner) dryRun() error {
 		fmt.Fprintf(w, "warning: %s\n", msg)
 	}
 	return nil
+}
+
+// addPin adds the warning about a model name that pins a version (v2.30 SPEC S1), once per place that names it.
+// row and header are what the plan's row and its header are called.
+func addPin(pins []string, set core.Sourced, row, header string) []string {
+	where := ""
+	switch set.ModelFrom {
+	case core.FromRow:
+		where = row
+	case core.FromPlan:
+		where = header
+	case core.FromProject:
+		where = "the project's setting (models.by_repo)"
+	case core.FromMachine:
+		where = "the machine's setting (run.model)"
+	}
+	msg := models.Warning(where, set.Model)
+	if msg == "" || slices.Contains(pins, msg) {
+		return pins
+	}
+	return append(pins, msg)
+}
+
+// projectModelHidden reports whether the plan's "# model:" hides a model the project sets for packages or
+// integrations.
+func (r *runner) projectModelHidden() bool {
+	return r.plan.Defaults.Model != "" && (r.below(config.UsePackage).ModelFrom == core.FromProject ||
+		r.below(config.UseIntegration).ModelFrom == core.FromProject)
 }
 
 // estimateLine is the plan's estimate line (v2.21 SPEC E2) through the run store when it is a core.Estimator

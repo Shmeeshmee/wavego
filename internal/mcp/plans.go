@@ -14,6 +14,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
 	"github.com/Shmeeshmee/wavego/internal/store"
@@ -69,7 +70,8 @@ type PlanHistory struct {
 }
 
 // CheckPlan checks a plan before it is stored: the errors that stop it from running, and warnings that do
-// not (a package section that makes its brief bigger than the size warning, a package off the plan's own model or effort).
+// not (a package section that makes its brief bigger than the size warning, a package off the plan's own model or effort,
+// a model pinned to a version).
 // Given a PlanHistory, it also warns about every package whose turn budget is over run.turn_too_big, and
 // about every Reads entry inlined and never used in the project's last three runs that inlined it.
 func CheckPlan(src core.PlanSource, h ...PlanHistory) (problems []planstore.Problem, warnings []string) {
@@ -124,10 +126,62 @@ func checkPlan(src core.PlanSource, h *PlanHistory) (problems []planstore.Proble
 			}
 		}
 	}
+	warnings = append(warnings, pinnedModels(p)...)
 	if h != nil {
 		warnings = append(warnings, budget.UnusedWarnings(src, p, h.Project, h.Runs)...)
 	}
 	return problems, warnings, turns
+}
+
+// pinnedModels warns about the full model versions p names in its header, its integrate-model and its rows: one
+// line per version, however many places name it (v2.30 SPEC S1).
+func pinnedModels(p *core.Plan) []string {
+	type pin struct {
+		name             string
+		places, packages []string
+	}
+	var pins []*pin
+	find := func(name string) *pin {
+		if _, pinned := models.Pinned(name); !pinned {
+			return nil
+		}
+		for _, x := range pins {
+			if strings.EqualFold(x.name, name) {
+				return x
+			}
+		}
+		x := &pin{name: name}
+		pins = append(pins, x)
+		return x
+	}
+	if x := find(p.Defaults.Model); x != nil {
+		x.places = append(x.places, "model")
+	}
+	if x := find(p.Integrate.Model); x != nil {
+		x.places = append(x.places, "integrate-model")
+	}
+	for _, pk := range p.Packages {
+		if x := find(pk.Model); x != nil {
+			x.packages = append(x.packages, string(pk.ID))
+		}
+	}
+	var out []string
+	for _, x := range pins {
+		places := x.places
+		switch len(x.packages) {
+		case 0:
+		case 1:
+			places = append(places, "package "+x.packages[0])
+		default:
+			places = append(places, "packages "+strings.Join(x.packages, " "))
+		}
+		where := "the plan (" + strings.Join(places, ", ") + ")"
+		if len(x.places) == 0 && len(x.packages) == 1 {
+			where = places[0]
+		}
+		out = append(out, models.Warning(where, x.name))
+	}
+	return out
 }
 
 // turns is a package's turn budget line and its too-big warning ("" for none), from the size of its brief

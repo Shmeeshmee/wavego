@@ -18,6 +18,7 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 | Ctrl-C once drains; twice stops everything and keeps the worktrees. | Stopping must never lose work. |
 | `wavego rollback` puts the feature branch back to before an integration, only on explicit command. | An integration that went wrong is undone without hand-written git. |
 | wavego has no built-in model or effort. Without a setting it passes neither and the CLI decides. | A default that names a model goes stale and costs money nobody chose to spend. |
+| Models are named by alias, and what a plan names wins over the project's setting, then the machine's ([order](SETTINGS.md#models-by-project)). | An alias follows the newest version; a plan names a model only where a package needs it. |
 | Pull requests are opened by wavego, with GitHub Copilot requested as reviewer; a run never merges. | A person reads every change before it lands. |
 | `wavego land` merges only what a reviewer answered, and does exactly what the review asked: approve merges, comments are fixed then merged, a change request is fixed and waits for the reviewer. The same answers can be given as `/land`, nothing, or `/hold` in a comment. | A person reviews first; GitHub does not let an author approve their own pull request, so a word in a comment must do. |
 | A land never merges with a failing or pending check, a conflict or an unanswered comment, never forces a push and never uses administrator rights. | Landing is only worth automating if it can be left alone. |
@@ -440,7 +441,7 @@ Sessions), through the stop request kept in the shared queue.
   finish its report, the rendered end of its stream, the end of its last failing check's log and its section of
   the plan.
 - **The session** runs in the run checkout with only Read, Grep and Glob, permission mode `plan`, no permission
-  prompts, no MCP server, the plan's default model and effort (else the config's), `triage.timeout` and at most
+  prompts, no MCP server, the plan's default model and effort (else the project's `package` setting, else the config's), `triage.timeout` and at most
   `triage.max_turns` turns.
   It takes a lease of kind `triage`, class `bare`. It has no scope, so a run that requires a memory cap skips it.
 - **Output.** Its final message is written by wavego, not by the session, to `triage.md`: Cause, Kind, Next step,

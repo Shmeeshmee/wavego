@@ -79,9 +79,9 @@ Tab-separated. Header lines are `# key: value`; any other `#` line is a comment.
 # prefix: demo
 # title: Demo: a to-do list with due dates
 # base: main
-# model: <model>
+# model: <alias>
 # effort: medium
-# integrate-model: <model>
+# integrate-model: <alias>
 # integrate-effort: high
 # timeout: 90m
 # idle-timeout: 15m
@@ -138,7 +138,7 @@ position):
 - `tickets`: ticket keys separated by spaces, or `-`.
 - `title`: a short title.
 - `hold`: `hold` stops the run before that package's batch, unless the run is started with unhold.
-- `model`, `effort`: this package's settings, over the header's.
+- `model`, `effort`: this package's, over the header's.
 - `services`: the containers the package may start: `none`, `all`, or compose service names separated by
   commas. Empty or `-`: the plan's `# services:`; with the column and no header, `none`.
 - `type`: what kind of work the package is, one lowercase word: usually `contracts`, `feature`, `tests`,
@@ -146,8 +146,7 @@ position):
   per package".
 - `turns`: this package's turn budget, a whole number. Empty or `-`: the header's `# turns:`, else an estimate.
 
-Empty or `-` is unset. Model and effort: the row, else the header, else the user's config; when nothing sets
-them the `claude` command uses its own default. Errors: no prefix, a package in two batches, a batch naming a
+Empty or `-` is unset. Errors: no prefix, a package in two batches, a batch naming a
 package without a row, a duplicate row, an empty batch.
 
 ### Services: when to use `none`
@@ -219,14 +218,16 @@ The packages of one batch start from the same commit and are merged afterwards, 
 A session costs its turns times the context it carries on each turn. Choose the model, the size and the reads
 of every package when you write the plan; wavego does not guess a model and does not retry on another one.
 
+- **Leave the model out** unless a package needs another: a named model beats the project's `models.by_repo`
+  (order: docs/SETTINGS.md, "Models by project"). Use aliases (`opus`, `sonnet`, `haiku`), never versions.
 - **Give every package a `type`** in RUN.tsv (`# type:` for the plan's usual one): `contracts`, `feature`,
   `tests`, `wiring`, `fix`, `docs`, `cleanup`, or another lowercase word when none fits.
 - **A smaller model** may run `docs` and `cleanup` packages, and `tests` packages that only add cases to an
-  existing pattern. **The plan's default model** stays on `contracts`, `wiring`, anything that designs an
-  interface or touches concurrency, money, security or a migration, and every integration (`integrate-model`).
+  existing pattern. **The default model** stays on `contracts`, `wiring`, anything that designs an
+  interface or touches concurrency, money, security or a migration, and every integration.
   When unsure, keep the default.
 - **Say why in one line.** A row whose model departs from the plan's default gets one line in the plan's
-  README saying why ("2.2 docs only: a smaller model"); check `wavego run --dry-run`'s list of packages off the default against them.
+  README saying why; check `wavego run --dry-run`'s list of packages off the default against them.
 - **Size.** Aim for 40 turns per package. Each gets a budget (`turns` column, `# turns:` header, else an estimate);
   past it by `run.turn_budget_margin` (1.5) the session is asked to wrap up: commit, `STATUS: stopped`, the rest as
   `integration:` notes. `wave_plan put` and `--dry-run` warn "package 1.3: about 85 turns" over `run.turn_too_big`
@@ -477,11 +478,11 @@ you can give the user an address to paste. Its parts:
   buttons are the user's.
 - **Compare** (`/compare?a=<run-id>&b=<run-id>`): two runs side by side, totals then packages matched by id.
   When the user asks why one run cost or took more than another, give them that address.
-- Whether a smaller model pays off: give them `/overview?range=30d&q=type:docs` ("Models by type").
+- Whether a smaller model pays off: `/overview?range=30d&q=type:docs`.
 - **Settings** (`/settings`): every setting with value, default and meaning. The user can change tuning values
-  there (sessions at once, memory, inlined reads, timeouts, budget, notification, refresh, checks, land,
-  flows); a running run picks a change up for the sessions that start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules, the
-  default model and effort, reviewers and the page's address stay in the terminal or the config file. It is
+  there (models by project, sessions at once, memory, inlined reads, timeouts, budget, notification, refresh, checks, land,
+  flows); a running run picks a change up for the sessions that start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules,
+  reviewers and the page's address stay in the terminal or the config file. It is
   the user's page: never write to it, to `/api/settings`, `/api/views` or a run's actions yourself.
 - **Flows** (`/flows`): the user's flows and their plans; its Start, Stop and Resume buttons are the user's.
 - **Containers** on run and package pages: a package's containers and logs.

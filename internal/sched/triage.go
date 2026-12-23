@@ -3,6 +3,7 @@ package sched
 import (
 	"context"
 
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/triage"
 )
@@ -31,12 +32,14 @@ func (r *runner) triage() {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// The triage session runs on the plan's default model and effort, else the config's (v2.0 SPEC §8).
+	// The triage session runs on the plan's default model and effort (v2.0 SPEC §8), else on the project's for
+	// packages, else on the machine's (v2.30 SPEC S2).
 	cfg := r.d.Cfg
+	set := r.below(config.UsePackage)
 	if r.plan != nil {
-		s := r.plan.Resolve("", core.Settings{Model: cfg.Run.Model, Effort: cfg.Run.Effort})
-		cfg.Run.Model, cfg.Run.Effort = s.Model, s.Effort
+		set = r.plan.ResolveFrom("", set)
 	}
+	cfg.Run.Model, cfg.Run.Effort = set.Model, set.Effort
 	// The session and its guard run in the run checkout (v2.11 SPEC R4); the main checkout is not looked at.
 	d := triage.Deps{Cfg: cfg, Repo: r.workRepo(), Store: r.d.Store, Queue: r.d.Queue, Launcher: r.d.Launcher,
 		Clock: r.d.Clock, Runner: r.d.Runner, Emit: func(e core.Event) { r.emit(e) }, Exec: r.d.TriageExec}

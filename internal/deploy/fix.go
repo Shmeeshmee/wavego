@@ -255,10 +255,11 @@ func (x *fixer) session(round int, logs map[string]string, earlier string) (repo
 	if err != nil {
 		return "", VerdictFailed, core.StageSession, "cannot write the fix session's brief: " + err.Error()
 	}
+	ch := d.Cfg.ChoiceFor(x.main, config.UseFix)
 	spec := core.SessionSpec{
 		Kind: core.KindPackage, Name: "wavego-deploy-" + string(x.pkg), Dir: x.wt, Prompt: out.Prompt,
-		Settings: core.Settings{Model: d.Cfg.Run.Model, Effort: d.Cfg.Run.Effort},
-		AddDirs:  []string{x.dir}, StrictMCP: d.Cfg.Run.MCP == "none",
+		Settings: core.Settings{Model: ch.Model, Effort: ch.Effort}, ModelFrom: ch.ModelFrom, EffortFrom: ch.EffortFrom,
+		AddDirs: []string{x.dir}, StrictMCP: d.Cfg.Run.MCP == "none",
 		Env: []string{"WAVEGO_RUN_ID=" + x.run.ID(), "WAVEGO_PKG=" + string(x.pkg), "WAVEGO_PKG_DIR=" + x.dir,
 			"WAVEGO_REPORT=" + reportPath},
 		StreamPath: filepath.Join(x.dir, "stream.jsonl"), StderrPath: filepath.Join(x.dir, "stderr.log"),

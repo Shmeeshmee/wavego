@@ -15,6 +15,7 @@ import (
 // The keys of SPEC §6, by group; the rest of the config file is read only too.
 var specGroups = map[string][]string{
 	GroupSessions: {"memory.max_sessions", "run.max", "memory.reserve", "memory.default_estimate", "memory.bare_estimate", "memory.floor", "run.inline_file", "run.inline_total", "memory.require_cap"},
+	GroupModels:   {"run.model", "run.effort", "models.by_repo"},
 	GroupTimeouts: {"run.timeout", "run.stall_timeout"},
 	GroupBudget:   {"run.budget", "run.turn_budget_margin", "run.turn_too_big"},
 	GroupNotify:   {"notify.desktop", "notify.questions"},
@@ -22,7 +23,7 @@ var specGroups = map[string][]string{
 	GroupLand:     {"land.merge", "land.rounds", "land.ci_timeout", "land.keep_going_billing", "land.copilot_wait", "land.local_timeout", "land.delete_branch"},
 	GroupChecks:   {"check.max", "check.nice", "check.procs"},
 	GroupReadOnly: {"mcp.allow_repos", "mcp.allow_parents", "notify.command", "purge.transcripts", "purge.plan", "purge.branches",
-		"purge.claude_transcripts", "run.model", "run.effort", "land.reviewers", "run.path", "serve.addr", "land.ci_blocked"},
+		"purge.claude_transcripts", "land.reviewers", "run.path", "serve.addr", "land.ci_blocked"},
 }
 
 func TestSettingsListsEveryKeyInItsGroup(t *testing.T) {
@@ -135,7 +136,12 @@ func TestValidateBounds(t *testing.T) {
 		{"notify.desktop", "yes", false, "true or false"},
 		{"land.merge", "rebase", true, ""},
 		{"land.merge", "octopus", false, "squash, merge, rebase"},
-		{"run.model", "opus", false, "cannot be changed on this page"},
+		{"run.model", "opus", true, ""},
+		{"run.model", "", true, ""},
+		{"run.model", "opus or sonnet", false, "without spaces"},
+		{"run.effort", "high", true, ""},
+		{"run.effort", "", true, ""},
+		{"run.effort", "huge", false, "takes one of low, medium"},
 		{"mcp.allow_repos", "/home/user/example-app", false, "wavego allow"},
 		{"purge.plan", "keep", false, "under [purge]"},
 		{"memory.nonsense", "1", false, "not a setting"},

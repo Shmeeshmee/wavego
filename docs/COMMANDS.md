@@ -42,6 +42,9 @@ left as it is), `--after <run-id|plan>` and `--branch <name>` (below), `--budget
 spend, see "Cost and rate limits") and `--require-cap` (refuse to start a session that cannot get a memory cap).
 `run --dry-run` also prints one line, `estimate: 1h35m (1h10m to 2h20m), $24.90 ($18.40 to $33.00), from 41 past
 packages of this project`, or the "not enough past packages" line (see "Estimates").
+It shows each package's and integration's model with where it came from (`row`, `plan`, `project`, `machine` or
+`claude`; [Models by project](SETTINGS.md#models-by-project)), notes when the plan's `# model:` hides the
+project's setting, and warns about each model name that pins a version.
 Without `--replace`, `run` refuses while an unfinished run of the plan's prefix exists and says how to resume
 it. `resume` takes `--max`, `--detach`, `--dry-run`, `--no-push`, `--timeout`, `--idle-timeout`, `--force`,
 `--trust-git`, `--reload-plan`, `--unhold`, `--budget` and `--note <text>` (a note for the sessions of this resume, see
@@ -270,8 +273,8 @@ buttons, `wave_stop`), not after a budget stop, not for a cancelled waiting run 
   and in the notification (`stopped: <kind>; <next step>`). When the session fails or writes nothing, they say
   triage did not finish; nothing else changes.
 - **Settings.** `triage.mode` (`on`, the default, or `off`), `triage.timeout` (10m) and `triage.max_turns` (25). It
-  uses the plan's default model and effort (its `# model:` and `# effort:`), else the config's `run.model` and
-  `run.effort`. A run keeps the triage settings it started with.
+  uses the plan's default model and effort (its `# model:` and `# effort:`), else the project's `package`
+  setting, else the config's `run.model` and `run.effort` ([Models by project](SETTINGS.md#models-by-project)). A run keeps the triage settings it started with.
 - **Cost.** One session, counted in the run's cost as `triage`, through the queue like any other. It runs without
   a memory cap, so a run that requires one (`--require-cap`, `memory.require_cap`) gets no triage and a warning.
 
@@ -389,7 +392,9 @@ and Tailscale steps, is in [REMOTE](REMOTE.md).
 
 `wavego doctor` prints one line per item (`ok`, `warning` or `failed`, and what to do): first the build (`version`, the line of
 `wavego version`), then the config file, where
-the model and effort come from, git, the `claude` command and the flags wavego passes to it (checked against its
+the model and effort come from (`model`, then one `models` line per project of
+[`models.by_repo`](SETTINGS.md#models-by-project), and a `model` warning for each setting that pins a version),
+git, the `claude` command (a warning when it is too old for the newest models) and the flags wavego passes to it (checked against its
 `--help`), `gh` and whether Copilot can be requested as reviewer, Docker, whether a run started from this
 environment can cap its sessions in systemd scopes (and why not), whether a detached run gets a systemd user service
 of its own (`detach`, and why not), for tickets the timer (with a warning when its service lacks `KillMode=process`:

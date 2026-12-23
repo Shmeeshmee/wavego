@@ -66,6 +66,9 @@ nice = 10                     # niceness of a check's command; 0: unchanged
 procs = 0                     # cores of a check's Go commands; 0: half the machine's, at least 2
 memory = "4G"                 # memory cap of a check's command, in its own systemd scope; "off": none
 
+[models]
+by_repo = []                  # "<repository path>:<use>=<model>[/<effort>]" per project and use; see "Models by project"
+
 [retention]
 read_days = 7                 # run folders that were read are removed after this
 unread_days = 30
@@ -129,7 +132,7 @@ merge_label = "wavego:merge"  # the label that also lets wavego land its pull re
 trusted = []                  # logins whose label counts; empty: the login gh is signed in as
 max_lines = 400               # the most changed lines a pull request may have to be landed under merge_label
 sensitive = [...]             # globs no file of such a pull request may match; the default list is in "Tickets"
-plan_model = ""               # the planning session's model; empty: run.model
+plan_model = ""               # the planning session's model, after models.by_repo; empty: run.model
 plan_effort = ""              # its effort; empty: run.effort
 max_runs = 3                  # ticket runs at once per repository
 start_retries = 3             # polls that try again to start a ticket's stored plan whose run did not start; 0: none
@@ -174,7 +177,7 @@ that matches, or a folder whose whole contents match, is left out when lanes are
 Flows preview name the shared files each plan also changes. An empty list makes every shared file order plans,
 as before v2.26; a glob that cannot be used is an error that names the key. See [Flows](FLOWS.md#f2-lanes-which-plans-may-run-side-by-side).
 
-wavego has no built-in model or effort: without a setting in the package row, the plan header or the config it
+wavego has no built-in model or effort: when nothing names one (see [Models by project](#models-by-project)) it
 passes neither, and the `claude` command uses its own default. The config file is read by wavego's own parser:
 `[section]` lines, `key = value` with a string, an integer, a boolean or an array of strings, and `#` comments.
 Anything else is an error that names the line.
@@ -184,6 +187,46 @@ the token file and never the token.
 
 Environment: `WAVEGO_HOME` (the store; flows are under `flows/`, billing marks under `billing/`), `WAVEGO_CONFIG` (the config file), `WAVE_CLAUDE` (the command used in
 place of `claude`), `WAVEGO_CHECK_MEM` (the memory cap of `wavego check`, over `check.memory`), `WAVEGO_JIRA_TOKEN` (the Jira API token, over `tickets.jira_token_file`).
+
+## Models by project
+
+`models.by_repo` (page: group Models; choose a project, then a model and an effort per use; an unset one shows
+what it falls back to) says which model and effort a repository's sessions use. One entry per project and use,
+`<absolute repository path>:<use>=<model>[/<effort>]`, or `=/<effort>` for the effort alone:
+
+```toml
+[models]
+by_repo = [
+  "/home/user/src/example-app:all=opus/high",
+  "/home/user/src/example-app:fix=sonnet",
+  "/home/user/src/example-app:test=/low",
+]
+```
+
+The uses are `package` (triage too), `integration`, `fix` (the sessions of lands and deploys), `test` (test runs),
+`plan` (planning a ticket) and `all`, for those not named. A repository is matched by the path of its main
+checkout, so its worktrees count as it. A wrong entry (a relative path, an unknown use or effort, a use listed
+twice, a path with a colon or an equals sign) is an error that names it.
+
+**What wins**, first to last, for the model and the effort each on its own:
+
+1. the package's row in RUN.tsv;
+2. the plan's header (for an integration: `integrate-model` and `integrate-effort`, then `model` and `effort`);
+3. the project's entry for this use;
+4. the project's `all`;
+5. for planning a ticket, `tickets.plan_model` and `tickets.plan_effort`;
+6. `run.model` and `run.effort`;
+7. nothing: the `claude` command decides.
+
+Fix sessions and test runs have no plan, so they start at 3. **A project's setting never overrides a plan that
+names a model**: leave the model out of a plan unless a package needs a different one. A resumed session keeps the
+model it started with. `run --dry-run` and the events (`model_from`, `effort_from`) say where a value came from:
+`row`, `plan`, `project`, `machine` or `claude`. The package page says it in words beside the model.
+
+**Name aliases** (`opus`, `sonnet`, `haiku`, `fable`), which follow the newest version; wavego passes the name to
+`claude` unchanged. A full version still works, but `wavego plan put`, `wave_plan put`, `run --dry-run` and
+`doctor` warn about it and name the alias: "package 1.2 pins <full version>; `opus` follows the newest version".
+History, page and reports show the model that ran, as the session said at its start.
 
 ## Turn budgets and the wrap-up
 

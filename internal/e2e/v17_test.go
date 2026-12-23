@@ -233,9 +233,9 @@ func TestE2EDryRunTypesModels(t *testing.T) {
 	typedPlan(t, h)
 	out := mustRun(t, h, 0, "run", Plan, "--all", "--dry-run")
 	for _, want := range []string{
-		"1.1      model model-a, effort ", ", type feature",
-		"1.2      model model-b, effort ", ", type docs",
-		"2.1      model model-a, effort ", ", type tests",
+		"1.1      model model-a (plan), effort ", ", type feature",
+		"1.2      model model-b (row), effort ", ", type docs",
+		"2.1      model model-a (plan), effort ", ", type tests",
 		"1 package(s) off the plan's default model (model-a):",
 		"1.2      model model-b instead of model-a (type docs)",
 	} {

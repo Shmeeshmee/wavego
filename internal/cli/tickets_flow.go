@@ -83,10 +83,16 @@ var ticketRunner core.Runner = core.ExecRunner{}
 // ticketRunID finds a run id in what `wavego run --detach` printed, as wave_start does.
 var ticketRunID = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._-]*-\d{8}-\d{6}`)
 
+// ticketPlanOptions says how the planning session of an issue runs: with the repository's model and effort for
+// planning, else tickets.plan_model and tickets.plan_effort, else the run's (v2.30 SPEC S2).
+func ticketPlanOptions(cfg config.Config, repo string, iss core.Issue) ticketplan.Options {
+	ch := cfg.ChoiceFor(repo, config.UsePlan)
+	return ticketplan.Options{Repo: repo, Issue: iss, Model: ch.Model, Effort: ch.Effort, Home: cfg.Home}
+}
+
 // planTicket runs the planning session of an issue and lists the packages of the plan it stored.
 func planTicket(ctx context.Context, cfg config.Config, repo string, iss core.Issue) (tickets.PlanResult, error) {
-	r, err := ticketplan.Plan(ctx, ticketplan.Options{Repo: repo, Issue: iss, Model: cfg.Tickets.PlanModel,
-		Effort: cfg.Tickets.PlanEffort, Home: cfg.Home})
+	r, err := ticketplan.Plan(ctx, ticketPlanOptions(cfg, repo, iss))
 	if err != nil {
 		return tickets.PlanResult{}, err
 	}

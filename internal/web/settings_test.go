@@ -82,7 +82,7 @@ func TestSettingsPostRefusals(t *testing.T) {
 		"wrong token":    {`{"memory.max_sessions":"2"}`, "127.0.0.1:7878", "", strings.Repeat("1", 64), 403, "", "token"},
 		"foreign origin": {`{"memory.max_sessions":"2"}`, "127.0.0.1:7878", "http://example.com", testToken, 403, "", "not from this page"},
 		"foreign host":   {`{"memory.max_sessions":"2"}`, "example.com", "", testToken, 403, "", "not a loopback"},
-		"read only":      {`{"run.model":"opus"}`, "127.0.0.1:7878", "", testToken, 400, "run.model", "cannot be changed on this page"},
+		"read only":      {`{"purge.plan":"keep"}`, "127.0.0.1:7878", "", testToken, 400, "purge.plan", "cannot be changed on this page"},
 		"list":           {`{"mcp.allow_repos":"/home/user/example-app"}`, "127.0.0.1:7878", "", testToken, 400, "mcp.allow_repos", "wavego allow"},
 		"unknown key":    {`{"memory.nonsense":"1"}`, "127.0.0.1:7878", "", testToken, 400, "memory.nonsense", "not a setting"},
 		"too many":       {`{"memory.max_sessions":17}`, "127.0.0.1:7878", "", testToken, 400, "memory.max_sessions", "from 1 to 16"},
