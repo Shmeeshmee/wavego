@@ -106,7 +106,7 @@ How it is computed:
 - A **running** plan takes what is left of its run's forecast, then a usual land. A **landing** plan takes what is
   left of a usual land. A **waiting** plan starts when every plan it waits for is done, then takes its
   [estimate](COMMANDS.md#estimates) and a land.
-- Lands go one at a time, the one ready first first. What is left of a run or a land is never under a minute, so no
+- Lands go one at a time, in the order they become ready. What is left of a run or a land is never under a minute, so no
   finish is in the past.
 - A **stuck** plan, one whose run waits only on your answers, and every plan behind them have no time. The flow then
   says `waits for you; the rest done about ...`, and its finish and cost are of the rest.
