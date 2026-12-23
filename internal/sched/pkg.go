@@ -13,6 +13,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/check"
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/session"
@@ -467,10 +468,11 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		return nil
 	}
 	r.checkBrief(n, id, out)
+	set := r.plan.ResolveFrom(id, r.below(config.UsePackage))
 	spec := core.SessionSpec{
 		Kind: core.KindPackage, Name: "wavego-" + r.plan.Prefix + "-" + string(id), Dir: wt, Prompt: out.Prompt,
-		Settings: r.plan.Resolve(id, core.Settings{Model: r.d.Cfg.Run.Model, Effort: r.d.Cfg.Run.Effort}),
-		AddDirs:  r.addDirs(dir), StrictMCP: r.strictMCP(),
+		Settings: set.Settings, ModelFrom: set.ModelFrom, EffortFrom: set.EffortFrom,
+		AddDirs: r.addDirs(dir), StrictMCP: r.strictMCP(),
 		Env: append([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(id), "WAVEGO_PKG_DIR=" + dir,
 			"WAVEGO_REPORT=" + report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, session.CheckMemEnv(r.plan.CheckMem)...),
 		StreamPath: filepath.Join(dir, "stream.jsonl"), StderrPath: filepath.Join(dir, "stderr.log"),
@@ -485,6 +487,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		if m.answer != "" {
 			spec.Prompt = m.answer
 		}
+		spec = r.keepModel(spec, n, id)
 	} else {
 		spec.SessionID = newUUID()
 	}
@@ -542,7 +545,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 				}
 				return
 			}
-			spec = resumeSpec(spec, sessionIDOf(end.res, spec), note)
+			spec = r.keepModel(resumeSpec(spec, sessionIDOf(end.res, spec), note), n, id)
 			if r.mem().Cap {
 				spec.MemMax = session.CapFor(est)
 			}
@@ -562,6 +565,46 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		}
 		r.verdict(ev, n, id, wt, baseHead, text, sessionIDOf(end.res, spec))
 	}
+}
+
+// below is the model and the effort of a session for use where the plan names none: the project's setting,
+// then the machine's (v2.30 SPEC S2).
+func (r *runner) below(use config.Use) core.Sourced {
+	repo := r.d.Repo.MainCheckout()
+	if repo == "" {
+		repo = r.root
+	}
+	c := r.d.Cfg.ChoiceFor(repo, use)
+	return core.Sourced{Settings: core.Settings{Model: c.Model, Effort: c.Effort}, ModelFrom: c.ModelFrom, EffortFrom: c.EffortFrom}
+}
+
+// keepModel gives a spec that resumes a session the model and the effort that session ran on, and where they
+// came from, whatever the plan and the settings say now (v2.30 SPEC S2). A session the run's state does not
+// know keeps the spec's own.
+func (r *runner) keepModel(spec core.SessionSpec, n int, id core.PackageID) core.SessionSpec {
+	st := r.state()
+	var ran *core.SessionState
+	if core.IntegrationBatch(id) > 0 {
+		if b := st.Batch(n); b != nil {
+			ran = b.Integration
+		}
+	} else if p := pkgIn(&st, n, id); p != nil {
+		ran = &p.Session
+	}
+	if ran == nil || ran.SessionID == "" || ran.SessionID != spec.ResumeID {
+		return spec
+	}
+	if ran.Model != "" {
+		spec.Model, spec.ModelFrom = ran.Model, ran.ModelFrom
+		// The context mark of the name asked for ("opus[1m]") stays, should the stream leave it out.
+		if i := strings.Index(ran.Asked, "["); i > 0 && !strings.Contains(ran.Model, "[") {
+			spec.Model += ran.Asked[i:]
+		}
+	}
+	if ran.Effort != "" {
+		spec.Effort, spec.EffortFrom = ran.Effort, ran.EffortFrom
+	}
+	return spec
 }
 
 // checkServices looks, after a package's session, at the compose services that ran in its worktree. Each one

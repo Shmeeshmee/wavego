@@ -573,6 +573,7 @@ type fakeLauncher struct {
 	gate     bool
 	scripts  map[core.PackageID]func(core.SessionSpec) core.SessionResult
 	specs    []core.SessionSpec
+	runs     map[string]string // the version an alias runs, as the stream would show it; nil: the name itself
 	order    []string
 	running  int
 	maxSeen  int
@@ -607,8 +608,12 @@ func (l *fakeLauncher) Start(ctx context.Context, spec core.SessionSpec, emit fu
 	if spec.ResumeID != "" {
 		sid = spec.ResumeID
 	}
-	emit(core.NewEvent(core.EvSessionStarted, core.SessionStartedData{Kind: spec.Kind, Model: spec.Model,
-		Effort: spec.Effort, SessionID: sid, Resumed: spec.ResumeID != "", UncappedWhy: "the fake makes no scopes"}))
+	model, asked := spec.Model, ""
+	if v := l.runs[model]; v != "" {
+		model, asked = v, model
+	}
+	emit(core.NewEvent(core.EvSessionStarted, core.SessionStartedData{Kind: spec.Kind, Model: model, Asked: asked,
+		ModelFrom: spec.ModelFrom, EffortFrom: spec.EffortFrom, Effort: spec.Effort, SessionID: sid, Resumed: spec.ResumeID != "", UncappedWhy: "the fake makes no scopes"}))
 	res := core.SessionResult{SessionID: sid}
 	if script != nil {
 		res = script(spec)

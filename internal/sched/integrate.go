@@ -10,6 +10,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/budget"
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/pr"
@@ -77,9 +78,10 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 		}
 		return fail(core.StageQueue, why, false)
 	}
+	set := r.integrationSettings()
 	spec := core.SessionSpec{
 		Kind: core.KindIntegration, Name: fmt.Sprintf("wavego-%s-batch-%d", r.plan.Prefix, n), Dir: r.work,
-		Prompt: prompt, Settings: r.integrationSettings(), SessionID: newUUID(),
+		Prompt: prompt, Settings: set.Settings, ModelFrom: set.ModelFrom, EffortFrom: set.EffortFrom, SessionID: newUUID(),
 		AddDirs: []string{r.run.Dir()}, StrictMCP: r.strictMCP(),
 		Env: append([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(pkg), "WAVEGO_PKG_DIR=" + dir,
 			"WAVEGO_REPORT=" + report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, session.CheckMemEnv(r.plan.CheckMem)...),
@@ -123,7 +125,7 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 			}
 			return fail(core.StageQueue, why, false)
 		}
-		spec = resumeSpec(spec, sessionIDOf(end.res, spec), note)
+		spec = r.keepModel(resumeSpec(spec, sessionIDOf(end.res, spec), note), n, pkg)
 		if r.mem().Cap {
 			spec.MemMax = session.CapFor(est)
 		}
@@ -181,22 +183,10 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 	return true, false, ""
 }
 
-// integrationSettings are the plan's integrate-model and -effort, then its defaults, then the config's.
-func (r *runner) integrationSettings() core.Settings {
-	s := r.plan.Integrate
-	if s.Model == "" {
-		s.Model = r.plan.Defaults.Model
-	}
-	if s.Effort == "" {
-		s.Effort = r.plan.Defaults.Effort
-	}
-	if s.Model == "" {
-		s.Model = r.d.Cfg.Run.Model
-	}
-	if s.Effort == "" {
-		s.Effort = r.d.Cfg.Run.Effort
-	}
-	return s
+// integrationSettings are the plan's integrate-model and -effort, then its defaults, then the project's and the
+// machine's settings, each with where it came from.
+func (r *runner) integrationSettings() core.Sourced {
+	return r.plan.ResolveIntegration(r.below(config.UseIntegration))
 }
 
 // pushing reports whether this run pushes: a remote exists and --no-push was not given.
