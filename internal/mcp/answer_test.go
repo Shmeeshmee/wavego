@@ -177,3 +177,73 @@ func TestAnswerListEmpty(t *testing.T) {
 		t.Fatalf("list: %v %s", isErr, out)
 	}
 }
+
+// TestAnswerResumesInTheRunsRepository (v2.31 SPEC S2): an answer by chat runs the resume in the run's
+// repository, gives back its refusal with the question still open, and then takes the same answer again.
+func TestAnswerResumesInTheRunsRepository(t *testing.T) {
+	e := setup(t, 5*time.Second)
+	id := stoppedInB(t, e)
+	refuse := true
+	e.runner.OnFunc("/bin/wavego resume", func(core.Call) core.Response {
+		if refuse {
+			return core.Response{Stderr: "wavego: the feature branch is gone", Exit: 2}
+		}
+		return core.Response{Stdout: "started"}
+	})
+	args := map[string]any{"action": "answer", "id": "s:" + id, "text": "go on"}
+	if out, isErr := e.call(ToolAnswer, args); !isErr || !strings.Contains(out, "wavego: the feature branch is gone") {
+		t.Fatalf("refused: %v %s", isErr, out)
+	}
+	if out, _ := e.call(ToolAnswer, map[string]any{"action": "list"}); !strings.Contains(out, "s:"+id) {
+		t.Fatalf("the question is not open after the refusal: %s", out)
+	}
+	refuse = false
+	if out, isErr := e.call(ToolAnswer, args); isErr || !strings.Contains(out, "the run resumes with this note") {
+		t.Fatalf("again: %v %s", isErr, out)
+	}
+	n := 0
+	for _, c := range e.runner.Calls() {
+		if len(c.Args) > 0 && c.Args[0] == "resume" {
+			if n++; c.Dir != storetest.RepoB {
+				t.Errorf("resumed in %q, want %s", c.Dir, storetest.RepoB)
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d resumes, want 2", n)
+	}
+}
+
+// TestAnswerResumeHangs: a resume that does not answer in time is left to go on, and the tool says so.
+func TestAnswerResumeHangs(t *testing.T) {
+	old := answerWait
+	answerWait = 50 * time.Millisecond
+	t.Cleanup(func() { answerWait = old })
+	e := setup(t, 5*time.Second)
+	id := stoppedInB(t, e)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	e.runner.OnFunc("/bin/wavego resume", func(core.Call) core.Response { <-release; return core.Response{} })
+	out, isErr := e.call(ToolAnswer, map[string]any{"action": "answer", "id": "s:" + id, "text": "go on"})
+	if isErr || !strings.Contains(out, "has not answered yet; look at the run in a minute") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+}
+
+// stoppedInB adds a stopped run of the allowed repository B and returns its id.
+func stoppedInB(t *testing.T, e *env) string {
+	t.Helper()
+	r, err := e.st.CreateRun(core.RunMeta{Project: storetest.ProjectB, Repo: storetest.RepoB, PlanDir: "docs/q", Prefix: "q"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range []core.Event{
+		core.NewEvent(core.EvRunStarted, core.RunStartedData{ID: r.ID(), Project: storetest.ProjectB, Repo: storetest.RepoB, Prefix: "q"}),
+		core.NewEvent(core.EvRunFinished, core.RunFinishedData{Status: core.RunStopped, Reason: "package 1.1 failed"}),
+	} {
+		if err := r.Emit(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r.ID()
+}

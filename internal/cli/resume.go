@@ -3,13 +3,16 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/sched"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // resumeRequest is what `wavego resume` parsed: Target is a plan folder, a run id, or "" (the active run).
@@ -23,7 +26,7 @@ type resumeRequest struct {
 
 // startResume continues a run, in the foreground or detached.
 var startResume = func(cmd *cobra.Command, r resumeRequest) error {
-	d, closeDeps, err := openDeps(cmd)
+	d, closeDeps, err := openResumeDeps(cmd, r.Target)
 	if err != nil {
 		return err
 	}
@@ -53,6 +56,44 @@ var startResume = func(cmd *cobra.Command, r resumeRequest) error {
 		runReport(cmd, d, id, err, true)
 	}
 	return err
+}
+
+// openResumeDeps is openDeps in the repository of the run target names, when the store knows a run of that id,
+// so that a run is resumed from any folder (v2.31 SPEC S2). Any other target (a plan folder, a stored plan's
+// name, none) means the repository of the working folder.
+func openResumeDeps(cmd *cobra.Command, target string) (sched.Deps, func(), error) {
+	repo, err := repoOfRun(target)
+	if err != nil {
+		return sched.Deps{}, nil, err
+	}
+	if repo == "" {
+		return openDeps(cmd)
+	}
+	if _, err := os.Stat(repo); err != nil {
+		return sched.Deps{}, nil, core.UsageErr(fmt.Errorf("open the repository of run %s: %w", target, err))
+	}
+	return openDepsIn(cmd, repo)
+}
+
+// repoOfRun is the repository of the run with this id, "" when the store knows none.
+func repoOfRun(id string) (string, error) {
+	if id == "" {
+		return "", nil
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return "", core.UsageErr(err)
+	}
+	st, err := store.OpenWith(cfg.Home, storeOptions(cfg))
+	if err != nil {
+		return "", err
+	}
+	defer st.Close()
+	repo, _, ok, err := st.FindRun(id)
+	if err != nil || !ok {
+		return "", err
+	}
+	return repo, nil
 }
 
 // resumeNote records the note of this resume in the run folder (v2.12 SPEC Q5), or unmarks one an earlier,

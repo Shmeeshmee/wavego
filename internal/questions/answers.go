@@ -28,6 +28,10 @@ type Record struct {
 	Text     string    `json:"text,omitempty"`
 	Question string    `json:"question,omitempty"` // the question, or the default item, it answers
 	Asked    time.Time `json:"asked"`
+	// Refused is why the resume this answer started was refused (v2.31 SPEC S2): the text is kept, and the
+	// answer does not count. A package's answer is written before its resume, so a refused one has a second
+	// line with the same id and time that takes the first back.
+	Refused string `json:"refused,omitempty"`
 }
 
 // ReadAnswers reads the answers.jsonl of a run folder, oldest first; none when there is no file. A line that
@@ -86,10 +90,28 @@ func appendRecord(path string, r Record) error {
 	return nil
 }
 
-// lastByID keeps the latest record of each question.
+// counted leaves out the refused tries and the records they take back.
+func counted(recs []Record) []Record {
+	var out []Record
+	for _, r := range recs {
+		if r.Refused == "" {
+			out = append(out, r)
+			continue
+		}
+		for i := len(out) - 1; i >= 0; i-- {
+			if out[i].ID == r.ID && out[i].Time.Equal(r.Time) {
+				out = append(out[:i], out[i+1:]...)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// lastByID keeps the latest record of each question that counts as an answer.
 func lastByID(recs []Record) map[string]Record {
 	m := map[string]Record{}
-	for _, r := range recs {
+	for _, r := range counted(recs) {
 		if old, ok := m[r.ID]; !ok || !r.Time.Before(old.Time) {
 			m[r.ID] = r
 		}
