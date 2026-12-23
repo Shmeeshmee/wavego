@@ -24,9 +24,9 @@ func TestDryRunTypesAndModels(t *testing.T) {
 	}
 	out := w.out.String()
 	for _, want := range []string{
-		"1.1      model claude-opus-5-5, effort medium, type contracts\n",
-		"1.2      model claude-sonnet-5-5, effort low, type docs\n",
-		"2.1      model claude-opus-5-5, effort high, type feature\n",
+		"1.1      model claude-opus-5-5 (plan), effort medium, type contracts\n",
+		"1.2      model claude-sonnet-5-5 (row), effort low, type docs\n",
+		"2.1      model claude-opus-5-5 (plan), effort high, type feature\n",
 		"1 package(s) off the plan's default model (claude-opus-5-5):\n  1.2      model claude-sonnet-5-5 instead of claude-opus-5-5 (type docs)\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -48,7 +48,7 @@ func TestDryRunAllOnDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := w.out.String()
-	if !strings.Contains(out, "1.1      model claude-opus-5-5, effort medium, type none\n") ||
+	if !strings.Contains(out, "1.1      model claude-opus-5-5 (machine), effort medium, type none\n") ||
 		!strings.Contains(out, "every package runs on the plan's default model (claude-opus-5-5)\n") || strings.Contains(out, "instead of") {
 		t.Errorf("dry run output:\n%s", out)
 	}

@@ -543,7 +543,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 		t.Fatalf("dry run: %q %v", id, err)
 	}
 	out := w.out.String()
-	for _, want := range []string{"batch 1: 1.1 1.2", "batch 2: 2.1", "model claude-opus-5-5, effort medium", "memory estimate",
+	for _, want := range []string{"batch 1: 1.1 1.2", "batch 2: 2.1", "model claude-opus-5-5 (machine), effort medium", "memory estimate",
 		"git worktree add -b wt/tp/1.1", "brief ", "--session-id"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dry run output lacks %q:\n%s", want, out)
