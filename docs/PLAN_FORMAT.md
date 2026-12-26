@@ -218,16 +218,16 @@ A plan with neither the `services` column nor the `# services:` header is as bef
 what they like, and their memory is learned as one class. A plan with either sets, per package:
 
 - `none`: no container. Use it for every package that needs no database or other service, such as code with
-  unit tests and fakes, documentation, the CLI. Its session is class `bare`, estimated at
-  `memory.bare_estimate` (2 GB) until something is learned, so several run where one full stack would fit.
-  With the column and no header, `none` is the plan's default.
-- a list such as `db,cache`: exactly those services of the repository's compose file, started in the
-  worktree's own compose project with `docker compose up -d db cache`. Class `svc:cache,db`.
-- `all`: the whole stack, class `stack`, at the default estimate.
+  unit tests and fakes, documentation, the CLI. With the column and no header, `none` is the plan's default.
+- a list such as `db,cache`: exactly those services of the repository's compose file, in the worktree's own compose
+  project. Class `svc:cache,db`.
+- `all`: the whole stack, class `stack`.
 
-The brief says what the session may start. A service that ran without being allowed is a warning in the run
-report naming it. A name the compose file lacks is an error at `--dry-run` and at the start of a run.
-`wavego run --dry-run`, `wavego queue` and the page show each package's services, class and estimate.
+A package gets them through [`wavego check --services`](COMMANDS.md#services-of-a-check), and they run only while a
+check needs them. In a plan that uses the setting every session is counted without containers, so many sessions run
+beside few stacks ([two budgets](DESIGN.md#two-budgets-sessions-and-containers)); with
+`containers.mode = "session"` the session starts its services itself (`docker compose up -d db cache`) and holds them
+to its end.
 
 ### Errors
 

@@ -654,7 +654,11 @@ func (r *runner) leaseScore(pkg core.PackageID, kind string) int64 {
 	if !r.plan.Graph {
 		return 0
 	}
-	score := r.scores()
+	return leaseScoreOf(r.scores(), pkg, kind)
+}
+
+// leaseScoreOf is leaseScore from the scores of the packages.
+func leaseScoreOf(score map[core.PackageID]time.Duration, pkg core.PackageID, kind string) int64 {
 	d := score[pkg]
 	if kind != core.KindPackage {
 		for _, s := range score {

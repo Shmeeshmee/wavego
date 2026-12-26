@@ -34,7 +34,7 @@ const (
 
 // Span is one stretch of a timeline row in one state.
 type Span struct {
-	State      string // "queued" | "running" | "checking" | "paused" | "ci" | "merging"
+	State      string // "queued" | "running" | "checking" | "paused" | "ci" | "merging" | "containers-wait" | "containers-up"
 	Start, End time.Time
 	Label      string // a check's name; a session's number when resumed
 	OK         bool   // a check's result; true for the others

@@ -1,4 +1,4 @@
-// Package dockerx finds, stops and removes the compose projects of a worktree.
+// Package dockerx starts, finds, stops and removes the compose projects of a worktree.
 package dockerx
 
 import (

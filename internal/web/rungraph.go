@@ -196,6 +196,9 @@ func rgTip(p core.PkgState, title string, look LegendKey, merged map[core.Packag
 		tip += ": " + title
 	}
 	tip += "; " + look.Label
+	if w := waitsForContainers(p); w != "" {
+		tip += ", " + w
+	}
 	switch look {
 	case rgWaiting:
 		if open, _ := waitsOn(p, merged); len(open) > 0 {

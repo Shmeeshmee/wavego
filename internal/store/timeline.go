@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
@@ -15,6 +16,13 @@ const (
 	missingTimes  = "when each package started and ended: the run's history line is older than the times it keeps"
 )
 
+// The spans of a package's containers (v2.34 SPEC C6), beside those of package core. They lie over the session's own
+// spans, and their label is the names of the services, empty when the events do not name them.
+const (
+	SpanContainersWait = "containers-wait" // a check waits for room for its containers
+	SpanContainersUp   = "containers-up"   // the containers are up, in use or idle
+)
+
 // rowBuild is one timeline row while its events are read.
 type rowBuild struct {
 	row                     core.TimelineRow
@@ -24,6 +32,10 @@ type rowBuild struct {
 	// end of a fix session or a push), lastCI the last land.ci or local run of the checks, merging the start
 	// of the merge once land.merged says it happened. Zero: none.
 	ciFrom, lastCI, merging time.Time
+	// The package's containers (v2.34): since when a check waits for them and since when they are up, and the
+	// services the last event named. Zero: neither.
+	stackWait, stackUp time.Time
+	services           string
 }
 
 // add appends a span of the given state; a span that ends before it starts is dropped.
@@ -42,6 +54,46 @@ func (b *rowBuild) closeAll(t time.Time) {
 	b.add(core.SpanMerging, b.merging, t, "", true)
 	b.queued, b.paused, b.running, b.merging = time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	b.ciFrom = time.Time{}
+	b.closeWait(t)
+	b.closeStack(t)
+}
+
+// closeWait ends the wait for containers at t, closeStack the time they are up.
+func (b *rowBuild) closeWait(t time.Time) {
+	b.add(SpanContainersWait, b.stackWait, t, b.services, true)
+	b.stackWait = time.Time{}
+}
+
+func (b *rowBuild) closeStack(t time.Time) {
+	b.add(SpanContainersUp, b.stackUp, t, b.services, true)
+	b.stackUp = time.Time{}
+}
+
+// containersEvent folds one containers event into its row. A check that gave up its turn and asks again goes on with
+// the wait it began. Containers that are up are one span, in use or idle, until they are stopped.
+func (b *rowBuild) containersEvent(at time.Time, d core.ContainersData) {
+	if len(d.Services) > 0 {
+		b.services = strings.Join(d.Services, ", ")
+	}
+	switch d.State {
+	case core.ContainersWaiting:
+		if b.stackWait.IsZero() {
+			b.stackWait = at
+		}
+	case core.ContainersUp, core.ContainersIdle:
+		if b.stackWait.IsZero() && d.WaitedMS > 0 {
+			b.stackWait = at.Add(-time.Duration(d.WaitedMS) * time.Millisecond)
+		}
+		b.closeWait(at)
+		if b.stackUp.IsZero() {
+			b.stackUp = at
+		}
+	case core.ContainersFailed:
+		b.closeWait(at)
+		b.closeStack(at)
+	case core.ContainersStopped:
+		b.closeStack(at)
+	}
 }
 
 // landEvent folds one land.* event of a pull request into its row: the wait for the checks is a ci span from
@@ -119,7 +171,16 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 	}
 	queuedSeen, sessionSeen := false, false
 	landSeen := map[core.PackageID]bool{}
+	var last time.Time // the event before
 	for _, e := range evs {
+		before := last
+		last = e.Time
+		if e.Type == core.EvRunStarted { // a resume: the process that held the containers ended with the run
+			for _, b := range builds {
+				b.closeWait(before)
+				b.closeStack(before)
+			}
+		}
 		if e.Pkg == "" {
 			continue
 		}
@@ -164,6 +225,7 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 			b := get(e.Pkg, e.Batch)
 			b.add(core.SpanRunning, b.running, e.Time, "", true)
 			b.running = time.Time{}
+			b.closeWait(e.Time)                        // its checks ended with it; the containers stay up until they are stopped
 			if !b.lastCI.IsZero() || landSeen[e.Pkg] { // a land's fix session: the wait for the checks starts now
 				b.ciFrom = e.Time
 			}
@@ -180,6 +242,12 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 			}
 			took := time.Duration(d.DurationMS+d.WaitMS) * time.Millisecond
 			get(e.Pkg, e.Batch).add(core.SpanChecking, e.Time.Add(-took), e.Time, d.Name, d.OK)
+		case core.EvContainers:
+			var d core.ContainersData
+			if e.Decode(&d) != nil {
+				continue
+			}
+			get(e.Pkg, e.Batch).containersEvent(e.Time, d)
 		case core.EvPkgFinalized:
 			var d core.PkgFinalizedData
 			if e.Decode(&d) != nil {
@@ -372,7 +440,7 @@ func lineRows(l *HistoryLine) ([]core.TimelineRow, []string) {
 }
 
 // Timeline is the shape of one run: a row per package and integration with its queued, running, checking and
-// paused spans, and for a land's pull request its ci and merging spans (v1.8). An active run ends at now. A run whose folder is gone is drawn from its history line.
+// paused spans, for a land's pull request its ci and merging spans (v1.8), and those of its containers (v2.34). An active run ends at now. A run whose folder is gone is drawn from its history line.
 func (q query) Timeline(id string) (core.Timeline, error) {
 	if dir, project := q.s.findRun(id); dir != "" {
 		r := &run{s: q.s, id: id, project: project, dir: dir}

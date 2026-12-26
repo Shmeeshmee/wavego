@@ -99,8 +99,8 @@ func (r *runner) stopPressured(l *live, avail, floor int64, by string) {
 	r.notify(notifyPressure, core.RunRunning, reason)
 }
 
-// machinePressure is the guard of v2.1 SPEC §3, when the queue keeps stop requests: it chooses the youngest
-// session on the machine, of any run or land, and writes a stop request for it. One of this run's own is
+// machinePressure is the guard of v2.1 SPEC §3, when the queue keeps stop requests: it chooses an idle stack of
+// containers, else the youngest session on the machine, of any run or land, and writes a stop request for it. One of this run's own is
 // stopped at once; another's owner takes the request within its next poll. Nothing of this run starts until
 // memory is back above the reserve.
 func (r *runner) machinePressure(st queue.Stopper, avail, floor int64) {
@@ -117,12 +117,24 @@ func (r *runner) machinePressure(st queue.Stopper, avail, floor int64) {
 		}
 	}
 	r.mu.Unlock()
+	if a.Kind == core.KindContainers { // an idle stack goes before any session (v2.34 SPEC C5)
+		r.say("memory pressure: available memory %s is below the floor of %s; the idle containers of %s (%s) are stopped; "+
+			"nothing starts until %s are available", gib(avail), gib(floor), a.Pkg, a.Run, gib(r.mem().Reserve))
+		if a.Run == r.id {
+			r.wakeStacks()
+		}
+		return
+	}
 	if own != nil {
 		r.takeStop(st, own, "")
 		return
 	}
-	r.say("memory pressure: available memory %s is below the floor of %s; asked %s to stop %s, the youngest session on this machine; "+
-		"nothing starts until %s are available", gib(avail), gib(floor), a.Run, a.Pkg, gib(r.mem().Reserve))
+	what := fmt.Sprintf("%s, the youngest session on this machine", a.Pkg)
+	if a.Kind == core.KindContainers {
+		what = fmt.Sprintf("the idle containers of %s", a.Pkg)
+	}
+	r.say("memory pressure: available memory %s is below the floor of %s; asked %s to stop %s; "+
+		"nothing starts until %s are available", gib(avail), gib(floor), a.Run, what, gib(r.mem().Reserve))
 }
 
 // takeStop takes the stop request on l's lease and stops l as the pressure guard does; by names the run or

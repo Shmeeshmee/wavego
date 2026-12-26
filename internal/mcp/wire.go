@@ -91,7 +91,7 @@ var toolDefs = []toolDef{
 			`"reload_plan":{"type":"boolean","description":"for a run of a stored plan: take the stored plan again (after wave_plan put revised it) instead of the run's copy; refused for a plan folder of the repository"},` +
 			`"note":{"type":"string","description":"the owner's own note, in the owner's words from this conversation, given to every session this resume starts or continues under \"A note from the owner\"; never write one for the owner"}` +
 			`},"required":["run"],"additionalProperties":false}`)},
-	{ToolQueue, "The machine's session queue: what runs, what waits and why, a pause with its end time, and " +
+	{ToolQueue, "The machine's session queue: what runs, what waits and why, the containers that are up or waited for, a pause with its end time, and " +
 		"the memory estimate per project, kind and class of session.",
 		json.RawMessage(`{"type":"object","properties":{` +
 			`"repo":{"type":"string","description":"only the sessions of this repository's runs"}` +

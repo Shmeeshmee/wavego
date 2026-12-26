@@ -104,7 +104,10 @@ type QueuePage struct {
 	Others      []LeaseRow `json:"other_sessions"`
 	Line        string     `json:"line"`
 	WaitingRuns []RunRow   `json:"waiting_runs"`
-	Recent      []RunRow   `json:"recent"`
+	// Containers are the stacks of containers of this machine and who waits for one; nil when there is none
+	// (v2.34 SPEC C6). They are not among Running and Waiting, which are sessions.
+	Containers *ContainersNow `json:"containers,omitempty"`
+	Recent     []RunRow       `json:"recent"`
 	// Q is the filter of the recent runs (?q=), Problems the terms of it that were not applied, and
 	// RecentPager their page (?page=, RecentPage runs a page).
 	Q           string          `json:"q"`
@@ -201,8 +204,10 @@ type PkgRow struct {
 	MergedAfter []string `json:"merged_after,omitempty"`
 	Merged      bool     `json:"merged,omitempty"`
 	// Label is what the page calls a session of a graph run that is no package: "join 2", "finish".
-	Label   string `json:"label,omitempty"`
-	inGraph bool
+	Label string `json:"label,omitempty"`
+	// WaitsFor says that a check of the package waits for containers: "waits for containers (db, cache)" (v2.34).
+	WaitsFor string `json:"waits_for,omitempty"`
+	inGraph  bool
 }
 
 // modelSources says for a person where a session's model came from.
@@ -763,6 +768,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 		p.QueueError = err.Error()
 	} else {
 		states := map[string]*core.RunState{}
+		var stacks []core.Lease
 		for _, l := range leases {
 			row := LeaseRow{ID: l.ID, Run: l.RunID, Project: l.Project, Pkg: string(l.Pkg), Kind: l.Kind, Estimate: l.Estimate,
 				PID: l.OwnerPID, Why: l.Reason}
@@ -772,7 +778,9 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 			if l.Kind == core.KindProgress {
 				row.Pkg = core.ProgressLabel
 			}
-			if l.State == "running" {
+			if l.Kind == core.KindContainers {
+				stacks = append(stacks, l)
+			} else if l.State == "running" {
 				row.For = since(now, l.StartedAt)
 				row.Uncapped = s.uncapped(states, l.RunID, l.Pkg)
 				p.Running = append(p.Running, row)
@@ -784,6 +792,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 				p.Waiting = append(p.Waiting, row)
 			}
 		}
+		p.Containers = s.containersNow(stacks, now)
 	}
 	runs, err := s.st.Runs(core.RunFilter{})
 	if err != nil {
@@ -836,7 +845,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	}
 	p.EstimatesShown = filterEstimates(p.Estimates, p.EstimatesQ)
 	p.estimateGroups = groupEstimates(p.EstimatesShown)
-	p.Live = len(p.Running) > 0 || len(p.Waiting) > 0 || len(p.Active) > 0 || len(p.WaitingRuns) > 0
+	p.Live = len(p.Running) > 0 || len(p.Waiting) > 0 || len(p.Active) > 0 || len(p.WaitingRuns) > 0 || p.Containers != nil
 	p.StoredPlansShown = s.plans != nil
 	p.StoredPlans, removed, p.StoredPlansError = s.storedPlans(runs, set)
 	p.PlansRemoved = removedOf(hidden.Plan, removed)
@@ -847,7 +856,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	p.WaitingPager = NewPager(r, "waiting", TablePage, len(p.Waiting))
 	p.EstimatesPager = NewPager(r, "estimates", 10, len(p.estimateGroups)) // ten projects a page
 	limit, total, reserve := s.queueMemory()
-	p.Line = queueLine(p.Running, limit)
+	p.Line = queueLine(p.Running, p.Containers.bytes(), limit)
 	if len(p.Running) > 0 {
 		p.RunningTotal = runningTotal(p.Running, p.RunningPager.To-p.RunningPager.From, limit, total, reserve)
 	}
@@ -873,10 +882,11 @@ func estimateView(e core.EstimateRow) EstimateView {
 		v.Peaks = []int64{}
 	}
 	if e.Source == core.EstimateLearned && len(e.Peaks) > 0 {
-		v.SourceTx = fmt.Sprintf("learned from %d sessions", len(e.Peaks))
-		if len(e.Peaks) == 1 {
-			v.SourceTx = "learned from 1 session"
+		one, many := "session", "sessions"
+		if e.Kind == core.KindContainers {
+			one, many = "stack", "stacks"
 		}
+		v.SourceTx = "learned from " + countWords(len(e.Peaks), one, many)
 	}
 	return v
 }
@@ -983,6 +993,7 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 	row.Pressure, row.Uncapped, row.Measured = p.Pressure, pkgUncapped(p), p.Measured
 	if p.Status == core.PkgRunning {
 		row.Progress = progressText(p.Progress, s.clk.Now())
+		row.WaitsFor = waitsForContainers(p)
 	}
 	if row.DurationMS == 0 && !p.StartedAt.IsZero() { // no session yet, or one that kept no time
 		end := p.EndedAt

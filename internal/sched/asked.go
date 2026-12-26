@@ -73,12 +73,16 @@ func (r *runner) asked(n int, id core.PackageID, q core.PkgQuestionData) {
 		first = q.Questions[0]
 	}
 	r.say("%s: asks the owner: %s; it waits for the answer (`wavego answer %s <text>`)", id, oneLine(first), questionID(r.id, id))
-	if wt := r.d.Repo.WorktreePath(r.plan.Prefix, id); wt != "" && r.d.Docker != nil && r.d.Docker.Available() {
+	r.endStacks(id, "", func() {
+		wt := r.d.Repo.WorktreePath(r.plan.Prefix, id)
+		if wt == "" || r.d.Docker == nil || !r.d.Docker.Available() {
+			return
+		}
 		r.saveContainers(id, wt)
 		if _, err := r.d.Docker.Stop(wt, r.root); err != nil {
 			r.warn(n, id, fmt.Sprintf("stopping the containers of %s failed: %v", wt, err))
 		}
-	}
+	})
 	r.track(n, id, q)
 	text := strings.Join(q.Questions, "\n")
 	cq := core.Question{ID: questionID(r.id, id), Kind: core.QuestionPackage, Blocking: true, Project: r.project,

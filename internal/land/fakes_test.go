@@ -668,8 +668,11 @@ type fakeDocker struct {
 	stopped []string
 }
 
-func (d *fakeDocker) Available() bool                  { return true }
-func (d *fakeDocker) Projects(string, string) []string { return nil }
+func (d *fakeDocker) Available() bool                                           { return true }
+func (d *fakeDocker) Projects(string, string) []string                          { return nil }
+func (d *fakeDocker) Up(context.Context, string, []string, time.Duration) error { return nil }
+func (d *fakeDocker) StopServices(string, string) error                         { return nil }
+func (d *fakeDocker) ServicesBytes(string, string) int64                        { return 0 }
 func (d *fakeDocker) Stop(wt, _ string) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

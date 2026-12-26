@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -112,7 +113,7 @@ func TestPlanTakesQueuePlace(t *testing.T) {
 	}
 	want := core.LeaseRequest{RunID: "issue-7", Project: "demo", Pkg: "issue-7", Kind: core.KindTicketPlan,
 		Estimate: 1 << 30, RunMax: 1, Class: core.ClassBare}
-	if len(q.reqs) != 1 || q.reqs[0] != want {
+	if len(q.reqs) != 1 || !reflect.DeepEqual(q.reqs[0], want) {
 		t.Errorf("requests %+v, want %+v", q.reqs, want)
 	}
 	if q.tries != 1 {

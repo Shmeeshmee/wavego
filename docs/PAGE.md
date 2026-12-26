@@ -11,7 +11,9 @@ address and both periods on its `page` line. Nothing is loaded from another host
 
 - **Queue** (`/`): first **Now**, a card for each active run with its progress bar, batch, packages done, time so
   far, cost, expected finish, open questions and running sessions, then other sessions (a ticket's planning, a
-  triage). Then **Waiting**: runs that wait for another run, and sessions that wait for a place, with why. Then the
+  triage). While containers are up or waited for, a line such as "Containers: 3 stacks, 7.8 GB, 2 waiting"
+  ([services of a check](COMMANDS.md#services-of-a-check)), with who holds what, for how long, testing or idle, and
+  who waits and why. Then **Waiting**: runs that wait for another run, and sessions that wait for a place, with why. Then the
   **recent runs**, paged, with a filter box in the language below. "Stored plans" has a folded group per project
   (name, packages, last run, when it was put), those whose last run finished behind a button of their own. The
   memory estimates are folded at the end, grouped by project, with their own filter box.
@@ -88,7 +90,8 @@ address and both periods on its `page` line. Nothing is loaded from another host
   check in the failed colour) and paused time; each bar's title gives its state, start and duration. Above it:
   wall time, session time, the speed-up (session time over wall time) and the most sessions at once. Drawn by
   the server as SVG (`/runs/<id>/timeline`; the data at `/api/runs/<id>/timeline`). Older runs show what their
-  events give and say what is missing.
+  events give and say what is missing. A thin line under a bar is the package's wait for containers or the time
+  its stack was up; the run page also says which package waits for containers now.
 - **Forecast**, beside the timeline while a run is active: the expected finish and cost, each with a low and a
   high value, from the medians and quartiles of ended packages of the same project (same model, effort and
   memory class in the last 90 days, else any), laid over the run's lanes batch by batch, or for a graph run by what waits on what. It is recomputed at

@@ -84,6 +84,7 @@ func (r *runner) dryRun() error {
 			fmt.Fprintf(w, "    memory estimate %s (%s); %s\n", config.FormatSize(est),
 				r.estimateSource(estimates, project, core.KindPackage, svc.class),
 				admission(est, avail, reserve, haveAvail, r.o.Force))
+			r.dryRunStack(estimates, project, svc)
 			wt := r.d.Repo.WorktreePath(r.plan.Prefix, id)
 			branch := r.d.Repo.WorktreeBranch(r.plan.Prefix, id)
 			fmt.Fprintf(w, "    git worktree add -b %s %s %s (or reuse it)\n", branch, wt, r.feature)
@@ -91,7 +92,8 @@ func (r *runner) dryRun() error {
 			out, err := packageBrief(brief.PackageInput{Plan: r.plan, Pkg: pk, RepoRoot: r.root, Worktree: wt, Branch: branch,
 				ReportPath: filepath.Join(dir, "report.md"), BriefPath: filepath.Join(dir, "brief.md"), NotesFile: r.o.Notes[id],
 				InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
-				Source: r.src, PlanDir: r.briefPlanDir(runDir), NoProgress: r.stored()})
+				Source: r.src, PlanDir: r.briefPlanDir(runDir), NoProgress: r.stored(),
+				SessionContainers: r.cfg().Containers.Mode == modeSession})
 			if err != nil {
 				fmt.Fprintf(w, "    brief: %v\n", err)
 				continue
@@ -131,6 +133,7 @@ func (r *runner) dryRun() error {
 			est := r.d.Queue.Estimate(project, core.KindIntegration, svc.class, r.plan.MemEstimate)
 			fmt.Fprintf(w, "    services %s, class %s, memory estimate %s (%s)\n", servicesText(svc.names), svc.class,
 				config.FormatSize(est), r.estimateSource(estimates, project, core.KindIntegration, svc.class))
+			r.dryRunStack(estimates, project, svc)
 		}
 		if !r.o.NoPush && r.d.Repo.HasRemote() {
 			fmt.Fprintf(w, "  git push %s\n", r.feature)
@@ -295,6 +298,22 @@ func (r *runner) estimateSource(rows []core.EstimateRow, project, kind, class st
 		return "default for bare, memory.bare_estimate"
 	}
 	return "default"
+}
+
+// dryRunStack prints how the containers of a session are counted when they have leases of their own (v2.34 SPEC C4).
+func (r *runner) dryRunStack(rows []core.EstimateRow, project string, svc services) {
+	if svc.stack == svc.class {
+		return
+	}
+	est := r.d.Queue.Estimate(project, core.KindContainers, svc.stack, 0)
+	source := "default"
+	for _, e := range rows {
+		if e.Project == project && e.Kind == core.KindContainers && e.Class == svc.stack && e.Source == core.EstimateLearned {
+			source = "learned"
+		}
+	}
+	fmt.Fprintf(r.d.Out, "    containers only while a check needs them: class %s, memory estimate %s (%s)\n", svc.stack,
+		config.FormatSize(est), source)
 }
 
 // admission says whether a session of estimate est would be admitted now by memory.

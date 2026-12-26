@@ -132,13 +132,14 @@ func finishWords(fc core.Forecast, now time.Time, loc *time.Location) string {
 	return "should finish on " + at.Format("2 Jan 15:04")
 }
 
-// queueLine is the small print of the page's heading: "1 session running, 2 GB of 27.5 GB in use". limit is
-// the memory the queue may use, 0 when it is not known.
-func queueLine(running []LeaseRow, limit int64) string {
-	if len(running) == 0 {
+// queueLine is the small print of the page's heading: "1 session running, 2 GB of 27.5 GB in use". stacks is the
+// memory of the containers, which comes from the same as the sessions', and limit the memory the queue may use, 0
+// when it is not known.
+func queueLine(running []LeaseRow, stacks, limit int64) string {
+	if len(running) == 0 && stacks == 0 {
 		return "nothing runs"
 	}
-	var sum int64
+	sum := stacks
 	for _, l := range running {
 		sum += l.Estimate
 	}

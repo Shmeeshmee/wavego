@@ -1,16 +1,22 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Shmeeshmee/wavego/internal/check"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/dockerx"
 )
 
 func newCheckCmd() *cobra.Command {
@@ -19,9 +25,11 @@ func newCheckCmd() *cobra.Command {
 		tail   int
 		noSlot bool
 		memCap string
+		svcs   string
+		hold   time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "check [--name N] [--tail N] [--no-slot] [--mem SIZE] -- <command>...",
+		Use:   "check [--name N] [--tail N] [--no-slot] [--mem SIZE] [--services A,B [--hold D]] -- <command>...",
 		Short: "Run a command quietly: one line when it passes",
 		Long: "check runs a command with its output captured to a log: checks/<n>-<slug>.log in the package\n" +
 			"folder ($WAVEGO_PKG_DIR) inside a session, a temporary folder outside one. It prints one line\n" +
@@ -33,7 +41,13 @@ func newCheckCmd() *cobra.Command {
 			"environment sets them. The three settings are read from the config file at each call.\n\n" +
 			"The command runs in its own systemd user scope with a memory cap, so a runaway test is killed\n" +
 			"alone: --mem, else $WAVEGO_CHECK_MEM, else check.memory (default 4G); 0 or off: no cap. Where\n" +
-			"no scope can be made the check runs uncapped, with a warning in its log.",
+			"no scope can be made the check runs uncapped, with a warning in its log.\n\n" +
+			"--services db,cache (or all) starts these compose services of the worktree, waits until they are\n" +
+			"healthy and then runs the command. When the machine has no room for them within containers.wait\n" +
+			"the check prints one line and exits with status 75: run the same command again, its place in the\n" +
+			"queue is kept for 5 minutes. Inside a session the services stay up for the next check until they\n" +
+			"are idle for containers.idle, or for --hold; outside one they are stopped at the end, unless they\n" +
+			"ran before.",
 		Args: usageArgs(1, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o := check.Options{
@@ -42,7 +56,7 @@ func newCheckCmd() *cobra.Command {
 				Argv:   args,
 				PkgDir: os.Getenv("WAVEGO_PKG_DIR"),
 			}
-			checkLimits(&o, noSlot, cmd.OutOrStdout())
+			cfg := checkLimits(&o, noSlot, cmd.OutOrStdout())
 			if cmd.Flags().Changed("mem") {
 				v, _, err := check.MemLimit(memCap, true, "", 0)
 				if err != nil {
@@ -51,7 +65,26 @@ func newCheckCmd() *cobra.Command {
 				}
 				o.Mem = v
 			}
-			exit := check.Run(cmd.Context(), o, cmd.OutOrStdout())
+			ctx := cmd.Context()
+			if cmd.Flags().Changed("services") || cmd.Flags().Changed("hold") {
+				var err error
+				if !cmd.Flags().Changed("services") {
+					err = errors.New("--hold needs --services: it keeps the services of the check up")
+				} else if cmd.Flags().Changed("hold") && hold <= 0 {
+					err = fmt.Errorf("--hold %s: give a time above 0, up to 30m", hold)
+				} else {
+					o.Services, err = check.ServicesFor(svcs, hold, cfg, checkDocker())
+				}
+				if err != nil {
+					fmt.Fprintf(cmd.OutOrStdout(), "FAIL wavego check: %v\n", err)
+					return &core.ExitError{Code: core.ExitUsage}
+				}
+				// An interrupted check lets go of its containers before it ends.
+				var stop context.CancelFunc
+				ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+				defer stop()
+			}
+			exit := check.Run(ctx, o, cmd.OutOrStdout())
 			if exit != 0 {
 				return &core.ExitError{Code: exit}
 			}
@@ -63,13 +96,18 @@ func newCheckCmd() *cobra.Command {
 	cmd.Flags().IntVar(&tail, "tail", check.DefaultTail, "lines of output to show when it fails")
 	cmd.Flags().BoolVar(&noSlot, "no-slot", false, "run at once, without waiting for a check slot (for a tiny check)")
 	cmd.Flags().StringVar(&memCap, "mem", "", "the memory cap of the command, such as 4G or 512M; 0 or off: none (default: $WAVEGO_CHECK_MEM, else check.memory)")
+	cmd.Flags().StringVar(&svcs, "services", "", "the compose services the command needs, such as db,cache, or all; started when they do not run")
+	cmd.Flags().DurationVar(&hold, "hold", 0, "keep the services up this long after the command, for work by hand, at most 30m (inside a session)")
 	return cmd
 }
 
+// checkDocker is the Docker of --services; a test sets a fake.
+var checkDocker = dockerx.New
+
 // checkLimits fills the slots, niceness, cores and memory cap of o from the [check] table of the config file,
 // read at each call, the memory cap from $WAVEGO_CHECK_MEM first. A config file that does not load gives the
-// defaults and a warning line.
-func checkLimits(o *check.Options, noSlot bool, w io.Writer) {
+// defaults and a warning line. It returns the config it used.
+func checkLimits(o *check.Options, noSlot bool, w io.Writer) config.Config {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(w, "wavego check: warning: %v; the check uses the default limits\n", err)
@@ -84,7 +122,7 @@ func checkLimits(o *check.Options, noSlot bool, w io.Writer) {
 	}
 	o.Mem = limit
 	if noSlot {
-		return
+		return cfg
 	}
 	home, err := config.Home()
 	if err != nil {
@@ -95,4 +133,5 @@ func checkLimits(o *check.Options, noSlot bool, w io.Writer) {
 	if home == "" {
 		o.SlotDir = "" // takeSlot reports that the slots cannot be used
 	}
+	return cfg
 }

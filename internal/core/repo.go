@@ -1,5 +1,10 @@
 package core
 
+import (
+	"context"
+	"time"
+)
+
 // Verdict says whether a package's worktree is ready to integrate.
 type Verdict struct {
 	Ready                 bool
@@ -61,6 +66,12 @@ type Docker interface {
 	ComposeServices(dir string) ([]string, error)                  // names in the compose file of dir; nil when none
 	Containers(worktree, mainCheckout string) ([]Container, error) // the containers of the worktree's projects
 	Logs(containerID string, tail int) ([]byte, error)             // the last tail lines of a container's log
+	// Up starts these services (nil: all) of the compose file in worktree, in the project named after its folder,
+	// and waits up to wait until they are healthy, or running without a health check. The error of services that
+	// did not get there has the last lines of their logs. ctx bounds the whole call, pulls and builds included.
+	Up(ctx context.Context, worktree string, services []string, wait time.Duration) error
+	StopServices(worktree, mainCheckout string) error  // stops the running containers, never removes
+	ServicesBytes(worktree, mainCheckout string) int64 // memory in use by the running containers; 0 when unknown
 }
 
 // Publisher opens pull requests.
