@@ -414,8 +414,3 @@ func (s *Server) removedData(r *http.Request) (any, error) {
 	}
 	return p, nil
 }
-
-// notYet answers a route that is registered before its work is there.
-func notYet(w http.ResponseWriter) {
-	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Nothing was done: this is not available yet."})
-}

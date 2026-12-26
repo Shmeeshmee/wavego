@@ -75,7 +75,7 @@ type QuestionRow struct {
 	Items []string `json:"items,omitempty"`
 	// Heading is what it is about: the run, the ticket or the flow. When is Asked as a person says it.
 	Heading Heading `json:"heading"`
-	When    Ago     `json:"when,omitzero"`
+	When    Ago     `json:"-"`
 	// WaitingFlow is the title of the flow that waits for a stopped run.
 	WaitingFlow string `json:"waiting_flow,omitempty"`
 	// Remove is its Remove button; nil for a question a package or a flow waits on.
