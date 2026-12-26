@@ -150,6 +150,7 @@ const blocksBefore = 57
 // package with every optional part has the same headings and as many blocks as the brief before v2.20.
 func TestNothingLost(t *testing.T) {
 	in := sharedInputs(t)[1]
+	in.SessionContainers = true // the services rule as it was then
 	b := mustPackage(t, in).Brief
 	got := headingLines(strings.ReplaceAll(b, in.RepoRoot, "ROOT"))
 	if strings.Join(got, "\n") != strings.Join(headingsBefore, "\n") {
