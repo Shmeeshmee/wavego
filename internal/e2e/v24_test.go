@@ -6,6 +6,7 @@ package e2e
 // ends with the totals line of the active runs.
 
 import (
+	"fmt"
 	"html"
 	"os"
 	"path/filepath"
@@ -207,18 +208,9 @@ func TestE2ETotalRowsMatchReports(t *testing.T) {
 	if tokens < 0 || float64(tokens) < tokensLow || float64(tokens) > tokensHigh {
 		t.Errorf("the recent runs' total tokens are %d, the reports give %.0f to %.0f", tokens, tokensLow, tokensHigh)
 	}
-	// The cells after the time: packages (done and not done), done, "0 not done".
-	var counts []string
-	for _, c := range row {
-		if numbers.MatchString(c.text) && numbers.FindString(c.text) == c.text {
-			counts = append(counts, c.text)
-		}
-	}
-	if want := strconv.Itoa(done); len(counts) < 2 || counts[1] != want {
-		t.Errorf("the recent runs' total counts %v, want %s packages done", counts, want)
-	}
-	if !strings.Contains(rowText(row), "0 not done") {
-		t.Errorf("the recent runs' total row %q does not say \"0 not done\"", rowText(row))
+	// The packages: all of them done.
+	if want := fmt.Sprintf(" | %d of %d | ", done, done); !strings.Contains(rowText(row), want) {
+		t.Errorf("the recent runs' total row %q does not say %q", rowText(row), want)
 	}
 
 	// The run page: its last total row is the whole run's, the same figures as its report.
@@ -364,7 +356,7 @@ func TestE2ERecentPageSize(t *testing.T) {
 var totalsLine = regexp.MustCompile(`^total: 1 active run, cost \$\d+\.\d\d( \(\d+ partial\))?, tokens \S+, 2 sessions running, 0 of \d+ packages done, memory in use \S+$`)
 
 // TestE2EStatusTotalsLine: while a run's two sessions of batch 1 run, `wavego status` ends with the totals line
-// of the active runs, and the Queue's active runs end with "Total of 1 run".
+// of the active runs, and the Queue shows the run under Now with both sessions.
 func TestE2EStatusTotalsLine(t *testing.T) {
 	fullSet(t)
 	t.Parallel()
@@ -386,8 +378,9 @@ func TestE2EStatusTotalsLine(t *testing.T) {
 	}
 	base := h.Serve()
 	_, _, body := Get(t, base+"/")
-	if !strings.Contains(body, "Total of 1 run") || !strings.Contains(body, "2 sessions running now") {
-		t.Errorf("the Queue has no total row of the active run with its 2 sessions:\n%s", body)
+	if now := pageSection(t, body, "now"); !strings.Contains(now, `id="now-`+id+`"`) || strings.Count(now, "running for") != 2 ||
+		!strings.Contains(body, "2 sessions running, ") {
+		t.Errorf("the Queue has no card of the active run with its 2 sessions:\n%s", body)
 	}
 	mustRun(t, h, 0, "stop", id, "--now")
 	waitFor(t, h, "the stop", finishedRuns(1))

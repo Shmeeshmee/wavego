@@ -352,7 +352,7 @@ func (s *Server) freePlans(project string, runs []core.RunSummary) ([]string, er
 	if err != nil && !errors.Is(err, planstore.ErrNotFound) {
 		return []string{}, err
 	}
-	last := s.lastStoredRuns(project, runs)
+	last, _ := s.lastStoredRuns(project, runs)
 	out := []string{}
 	for _, in := range infos {
 		if r, ok := last[in.Name]; ok && unfinishedRun(r.Status) {

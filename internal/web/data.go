@@ -16,6 +16,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/filterq"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/report"
 	"github.com/Shmeeshmee/wavego/internal/title"
@@ -45,6 +46,15 @@ type RunRow struct {
 	CostUSD  float64 `json:"cost_usd"`
 	Budget   float64 `json:"budget,omitempty"` // dollars; 0: no cap
 	Read     bool    `json:"read"`
+	// When is when it ended, or started while it goes on; Remove its Remove button on a list that has them. Both
+	// are for the templates alone.
+	When   Ago        `json:"-"`
+	Remove *Removable `json:"-"`
+}
+
+// Heading is the run's title with its id as small print.
+func (r RunRow) Heading() Heading {
+	return Heading{Project: r.Project, Title: r.Title, Sub: r.ID, URL: "/runs/" + r.ID}
 }
 
 // LeaseRow is one session in the machine's queue.
@@ -100,6 +110,10 @@ type QueuePage struct {
 	Q           string          `json:"q"`
 	Problems    []FilterProblem `json:"problems"`
 	RecentPager Pager           `json:"recent_pager"`
+	// RecentRemoved and PlansRemoved count what the owner removed from those lists (v2.28 SPEC S1); an active
+	// run, and a plan with one, always shows.
+	RecentRemoved Removed `json:"recent_removed"`
+	PlansRemoved  Removed `json:"plans_removed"`
 	// The pagers of the other tables (?running_page=, ?waiting_page=, ?estimates_page=, ?active_page=).
 	RunningPager   Pager `json:"running_pager"`
 	WaitingPager   Pager `json:"waiting_pager"`
@@ -688,6 +702,9 @@ func (s *Server) runRow(r core.RunSummary) RunRow {
 	if !r.Started.IsZero() {
 		row.Duration = fmtDur(end.Sub(r.Started))
 	}
+	if row.When = s.ago(r.Ended); r.Ended.IsZero() {
+		row.When = s.ago(r.Started)
+	}
 	// The branch a waiting run then runs on is only in its events; so is the cap of a running run whose
 	// history line does not carry it.
 	if r.Status == core.RunWaiting || r.Status == core.RunCancelled || (row.Budget == 0 && active(r.Status)) {
@@ -761,6 +778,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	}
 	m := s.newMatcher(f)
 	var recent, activeRuns []core.RunSummary
+	set, removed := s.hiddenSet(), 0
 	for _, row := range runs {
 		if row.Status == core.RunWaiting {
 			p.WaitingRuns = append(p.WaitingRuns, s.runRow(row))
@@ -768,12 +786,19 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 			p.Active = append(p.Active, s.runRow(row))
 			activeRuns = append(activeRuns, row)
 		} else if m.match(row) {
+			if set.HidesRun(row.ID, row.Status) {
+				removed++
+				continue
+			}
 			recent = append(recent, row)
 		}
 	}
+	p.RecentRemoved = removedOf(hidden.Run, removed)
 	p.RecentPager = NewPager(r, "recent", RecentPage, len(recent))
 	for _, row := range recent[p.RecentPager.From:p.RecentPager.To] {
-		p.Recent = append(p.Recent, s.runRow(row))
+		rr := s.runRow(row)
+		rr.Remove = s.removable(hidden.Run, rr.Project, rr.ID, rr.Title)
+		p.Recent = append(p.Recent, rr)
 	}
 	q := s.st.Query()
 	if len(recent) > 0 {
@@ -795,7 +820,8 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	p.estimateGroups = groupEstimates(p.EstimatesShown)
 	p.Live = len(p.Running) > 0 || len(p.Waiting) > 0 || len(p.Active) > 0 || len(p.WaitingRuns) > 0
 	p.StoredPlansShown = s.plans != nil
-	p.StoredPlans, p.StoredPlansError = s.storedPlans(runs)
+	p.StoredPlans, removed, p.StoredPlansError = s.storedPlans(runs, set)
+	p.PlansRemoved = removedOf(hidden.Plan, removed)
 	if p.StoredPlans == nil {
 		p.StoredPlans = []StoredPlans{}
 	}
@@ -1594,6 +1620,7 @@ type TotalCell struct {
 	Title string `json:"title,omitempty"`
 	Num   bool   `json:"num,omitempty"`
 	Span  int    `json:"-"`
+	Opt   bool   `json:"-"` // its column is left out of a narrow page
 }
 
 // newTotal is a total row over n rows (one and many name them), shown of which the page shows; the label
@@ -1643,23 +1670,6 @@ func tokensSplit(u core.Usage, span int) TotalCell {
 			fmtInt(u.Input), fmtInt(u.Output), fmtInt(u.CacheRead), fmtInt(u.CacheWrite))}
 }
 
-// runsTable is a table of runs with its total row: what the "runs" template draws.
-type runsTable struct {
-	Rows  []RunRow
-	Total *TotalRow
-}
-
-// ActiveTable is the page of active runs the queue shows, with their total.
-func (p QueuePage) ActiveTable() runsTable {
-	return runsTable{Rows: p.Active[p.ActivePager.From:p.ActivePager.To], Total: p.ActiveTotal}
-}
-
-// RecentTable is the page of recent runs the queue shows, with their total.
-func (p QueuePage) RecentTable() runsTable { return runsTable{Rows: p.Recent, Total: p.RecentTotal} }
-
-// The columns of the "runs" table of the queue: Run, Project, Feature, Status, Started, Duration, Packages,
-// Done, Failed, Tokens, Cost, Read.
-
 // activeTotal is the total row of the active runs: runs; cost so far; tokens; sessions running now; packages
 // done of all; memory in use (the estimates of the running sessions, summed). t comes from ActiveTotals.
 func activeTotal(n, shown int, t core.Totals, running []LeaseRow) *TotalRow {
@@ -1679,16 +1689,17 @@ func activeTotal(n, shown int, t core.Totals, running []LeaseRow) *TotalRow {
 		tokensCell(t.Tokens.Total()), costCell(t.Cost, t.Partial), blankCell(1))
 }
 
-// recentTotal is the total row of recent runs: runs; cost; tokens; wall time (summed) and session time;
-// packages done and not done; merged pull requests.
+// recentTotal is the total row of recent runs, under the columns Run, Status and When, Took, Packages, Cost,
+// Tokens and Remove: runs; merged pull requests and session time; wall time (summed); packages done; cost; tokens.
 func recentTotal(n, shown int, t core.Totals) *TotalRow {
-	return newTotal(n, shown, "run", "runs", 5).add(
-		TotalCell{Text: fmtDur(t.Wall) + " wall, " + fmtDur(t.Session) + " in sessions", Num: true,
-			Title: "wall time summed over the runs; session time summed over their sessions"},
-		numCell(fmtInt(int64(t.Done+t.NotDone))), numCell(fmtInt(int64(t.Done))),
-		TotalCell{Text: fmtInt(int64(t.NotDone)) + " not done", Num: true},
-		tokensCell(t.Tokens.Total()), costCell(t.Cost, t.Partial),
-		textCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged"))
+	wall, tok := textCell(fmtDur(t.Wall)), tokensCell(t.Tokens.Total())
+	wall.Num, wall.Opt, tok.Opt = true, true, true
+	wall.Title = "wall time summed over the runs"
+	return newTotal(n, shown, "run", "runs", 1).add(
+		spanCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged, "+fmtDur(t.Session)+" in sessions", 2),
+		wall, TotalCell{Text: fmt.Sprintf("%s of %s", fmtInt(int64(t.Done)), fmtInt(int64(t.Done+t.NotDone))), Num: true,
+			Title: "packages done"},
+		costCell(t.Cost, t.Partial), tok, blankCell(1))
 }
 
 // sumRuns adds up the runs' summaries: cost, tokens, wall time (to now for a run not ended), packages done

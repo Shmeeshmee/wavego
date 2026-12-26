@@ -232,8 +232,8 @@ func TestQueueRecentRunsPagedAndFiltered(t *testing.T) {
 	if len(p.Recent) != RecentPage || p.RecentPager.Total != 33 || p.RecentPager.Pages != 2 || p.RecentPager.Next != "?page_recent=2" {
 		t.Fatalf("first page: %d runs, pager %+v", len(p.Recent), p.RecentPager)
 	}
-	body := f.page(t, "/", "Recent runs (33)", `<a href="?page_recent=2" rel="next">next &rarr;</a>`, "1–25 of 33")
-	if n := strings.Count(tableAfter(t, body, `<section id="recent">`), "<tr class="); n != RecentPage {
+	body := f.page(t, "/", `<h2>Recent runs <span class="tally">33</span></h2>`, `<a href="?page_recent=2" rel="next">next &rarr;</a>`, "1–25 of 33")
+	if n := strings.Count(tableAfter(t, body, `<section id="recent">`), "<tr data-removable>"); n != RecentPage {
 		t.Fatalf("the first page shows %d runs", n)
 	}
 	var p2 QueuePage

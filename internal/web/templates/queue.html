@@ -1,73 +1,113 @@
-{{/* total: the row that ends a table (a *TotalRow, data.go), apart from the rows by a top border and bold;
-     nothing for nil. */}}
-{{define "total"}}{{with .}}<tfoot><tr><td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}><strong>{{.Label}}</strong>{{with .Page}} <span class="why">({{.}})</span>{{end}}</td>{{range .Cells}}<td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}{{if .Num}} class="num"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{with .Text}}<strong>{{.}}</strong>{{end}}</td>{{end}}</tr></tfoot>{{end}}{{end}}
-
-{{define "runs"}}{{if .Rows}}
-<table class="table data-table runs">
-<thead><tr><th>Run</th><th>Project</th><th>Feature</th><th>Status</th><th>Started</th><th class="num">Duration</th><th class="num">Packages</th><th class="num">Done</th><th class="num">Failed</th><th class="num">Tokens</th><th class="num">Cost</th><th>Read</th></tr></thead>
-<tbody>
-{{range .Rows}}<tr class="{{.Status}}">
-<td class="cut-id" title="{{.ID}}"><a href="/runs/{{.ID}}">{{.ID}}</a>{{if eq .Kind "land"}} <span class="mark land" title="a land: its packages are pull requests; done counts the merged ones">land</span>{{end}}</td><td><span class="dot" style="--c: {{projectColor .Project}}"></span>{{.Project}}</td><td>{{.Feature}}</td>
-<td><span class="{{badge .Status}}">{{.Status}}</span>{{if .After}} <span class="why">after <a href="/runs/{{.After}}">{{.After}}</a>{{if .Branch}} on {{.Branch}}{{end}}</span>{{end}}{{if .Reason}} <span class="why">{{.Reason}}</span>{{end}}</td>
-<td>{{.Started}}</td><td class="num">{{.Duration}}</td>
-<td class="num">{{.Packages}}</td><td class="num">{{.Done}}</td><td class="num">{{.Failed}}</td>
-<td class="num">{{int .Tokens}}</td><td class="num">{{cost .CostUSD}}{{if .Budget}} <span class="cap">of {{cost .Budget}}</span>{{end}}</td><td>{{if .Read}}yes{{else}}<strong>new</strong>{{end}}</td>
-</tr>{{end}}
-</tbody>
-{{template "total" .Total}}
-</table>
-{{else}}<p class="empty">No run here.</p>
-{{end}}{{end}}
-
 {{define "head"}}<link rel="stylesheet" href="/static/pages.css">
 <link rel="stylesheet" href="/static/queue.css">{{end}}
 {{define "scripts"}}<script src="/static/queue.js" defer></script>{{end}}
 
+{{/* q-pkg: the package of a session (a LeaseRow), a link unless it plans a ticket, which has no page */}}
+{{define "q-pkg"}}{{if eq .Kind "ticketplan"}}{{.Pkg}}{{else}}<a href="/runs/{{.Run}}/{{.Pkg}}">{{.Pkg}}</a>{{end}}{{end}}
+
+{{/* q-sessions: running sessions (LeaseRows), one line each */}}
+{{define "q-sessions"}}<ul class="q-sessions">
+{{range .}}<li title="{{.ID}}, process {{.PID}}"><strong>{{template "q-pkg" .}}</strong> <span class="meta">{{.Kind}}, running for {{.For}}, {{bytes .Estimate}} of memory</span>{{if .Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}</li>
+{{end}}</ul>{{end}}
+
+{{/* q-plans: rows of stored plans */}}
+{{define "q-plans"}}<table class="table data-table stored-plans">
+<thead><tr><th>Plan</th><th class="num">Packages</th><th>Last run</th><th>Put</th><th></th></tr></thead>
+<tbody>
+{{range .}}<tr data-removable><td><div class="q-first">{{template "pick" .Remove}}{{template "heading" .Heading}}</div></td><td class="num">{{.Packages}}</td><td>{{if .LastRun}}<a href="/runs/{{.LastRun}}" title="{{.LastRun}}">{{template "status" .LastStatus}}</a>{{else}}<span class="none">never run</span>{{end}}</td><td>{{template "ago" .Put}}</td><td class="q-act">{{template "remove" .Remove}}</td></tr>
+{{end}}</tbody>
+</table>{{end}}
+
 {{define "content"}}
 <section id="queue-head">
-<h1>Queue</h1>
+<h1>Queue <span class="heading-sub">{{.Line}}</span></h1>
 {{if .QueueError}}<p class="error">Queue: {{.QueueError}}</p>{{end}}
 {{with .Paused}}<p class="error">Queue paused until {{.Until}} ({{.For}} to go){{if .Reason}}: {{.Reason}}{{end}}. No session starts until then; running sessions go on.</p>{{end}}
 </section>
 
-<section id="running">
-<h2>Running ({{len .Running}})</h2>
-{{if .Running}}<table class="table data-table leases">
-<thead><tr><th>Lease</th><th>Run</th><th>Project</th><th>Package</th><th>Kind</th><th class="num">Estimate</th><th class="num">PID</th><th class="num">For</th></tr></thead>
-<tbody>
-{{range slice .Running .RunningPager.From .RunningPager.To}}<tr><td><span class="cut" title="{{.ID}}">{{.ID}}</span></td><td><span class="cut" title="{{.Run}}">{{if eq .Kind "ticketplan"}}{{.Run}}{{else}}<a href="/runs/{{.Run}}">{{.Run}}</a>{{end}}</span></td><td>{{.Project}}</td><td>{{if eq .Kind "ticketplan"}}{{.Pkg}}{{else}}<a href="/runs/{{.Run}}/{{.Pkg}}">{{.Pkg}}</a>{{end}}</td><td>{{.Kind}}{{if .Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}</td><td class="num">{{bytes .Estimate}}</td><td class="num">{{.PID}}</td><td class="num">{{.For}}</td></tr>
-{{end}}
-</tbody>
-{{template "total" .RunningTotal}}
-</table>
-{{else}}<p class="empty">At the moment nothing runs.</p>
-{{end}}
-{{template "pager" .RunningPager}}
-</section>
+<section id="now">
+<h2>Now{{if .Active}} <span class="tally">{{len .Active}}</span>{{end}}</h2>
+{{range .Now}}<article class="card project-card now q-now {{projectClass .Run.Project}}" id="now-{{.Run.ID}}">
+<h3>{{template "heading" .Run.Heading}}</h3>
+{{template "progress" .Progress}}
+<p class="q-facts">{{template "status" .Run.Status}}{{with .Batch}} <span>{{.}}</span>{{end}} <span>{{.Done}} of {{count .Total "package" "packages"}} done</span>{{with .Run.Duration}} <span>{{.}} so far</span>{{end}} <span>{{cost .Run.CostUSD}}{{if .Run.Budget}} of {{cost .Run.Budget}}{{end}}</span>{{with .Finish}} <span>{{.}}</span>{{end}}{{if .Questions}} <a class="link" href="/questions?run={{.Run.ID}}">{{.QuestionsText}}</a>{{end}}</p>
+{{with .Run.Reason}}<p class="why">{{.}}</p>{{end}}
+{{if .Sessions}}{{template "q-sessions" .Sessions}}{{else}}<p class="empty">No session of it runs at the moment.</p>{{end}}
+</article>
+{{end}}{{template "pager" .ActivePager}}
+{{if .Others}}<h3>{{if .Now}}Other sessions{{else}}Sessions{{end}}</h3>
+{{template "q-sessions" .Others}}
+{{else if not .Now}}<p class="empty">Nothing runs at the moment. The next run you start shows up here.</p>
+{{end}}</section>
 
-<section id="waiting">
-<h2>Waiting ({{len .Waiting}}, first come first served)</h2>
-{{if .Waiting}}<table class="table data-table leases">
-<thead><tr><th>Lease</th><th>Run</th><th>Project</th><th>Package</th><th>Kind</th><th class="num">Estimate</th><th class="num">PID</th><th class="num">Waited</th><th>Why</th></tr></thead>
+{{if or .WaitingRuns .Waiting}}<section id="waiting">
+<h2>Waiting</h2>
+{{if .WaitingRuns}}<h3>Runs <span class="tally">{{len .WaitingRuns}}</span></h3>
+<table class="table data-table waiting-runs">
+<thead><tr><th>Run</th><th>Waits for</th><th>Then on branch</th><th>Since</th></tr></thead>
 <tbody>
-{{range slice .Waiting .WaitingPager.From .WaitingPager.To}}<tr><td><span class="cut" title="{{.ID}}">{{.ID}}</span></td><td><span class="cut" title="{{.Run}}">{{if eq .Kind "ticketplan"}}{{.Run}}{{else}}<a href="/runs/{{.Run}}">{{.Run}}</a>{{end}}</span></td><td>{{.Project}}</td><td>{{if eq .Kind "ticketplan"}}{{.Pkg}}{{else}}<a href="/runs/{{.Run}}/{{.Pkg}}">{{.Pkg}}</a>{{end}}</td><td>{{.Kind}}</td><td class="num">{{bytes .Estimate}}</td><td class="num">{{.PID}}</td><td class="num">{{.For}}</td><td>{{.Why}}</td></tr>
-{{end}}
-</tbody>
+{{range .WaitingRuns}}<tr><td>{{template "heading" .Heading}}</td><td>{{with .After}}<a class="q-id" href="/runs/{{.}}">{{.}}</a>{{end}}</td><td class="q-id">{{.Branch}}</td><td>{{template "ago" .When}}</td></tr>
+{{end}}</tbody>
 </table>
-{{else}}<p class="empty">At the moment nothing waits.</p>
-{{end}}
+{{end}}{{if .Waiting}}<h3>Sessions <span class="tally">{{len .Waiting}}</span></h3>
+<p class="meta">First come, first served.</p>
+<table class="table data-table leases">
+<thead><tr><th>Package</th><th>Project</th><th class="num">Memory</th><th class="num">Waited</th><th>Why</th></tr></thead>
+<tbody>
+{{range slice .Waiting .WaitingPager.From .WaitingPager.To}}<tr title="{{.ID}}, process {{.PID}}"><td>{{template "q-pkg" .}} <span class="meta">{{.Kind}}</span></td><td><span class="{{projectClass .Project}}"><span class="dot"></span>{{.Project}}</span></td><td class="num">{{bytes .Estimate}}</td><td class="num">{{.For}}</td><td>{{.Why}}</td></tr>
+{{end}}</tbody>
+</table>
 {{template "pager" .WaitingPager}}
+{{end}}</section>
+
+{{end}}<section id="recent">
+<h2>Recent runs <span class="tally">{{int .RecentPager.Total}}</span></h2>
+<form class="filter" method="get" action="/">
+<input class="field" type="search" name="q" value="{{.Q}}" placeholder="project:example-app status:stopped" aria-label="filter the recent runs">
+{{if .EstimatesQ}}<input type="hidden" name="est" value="{{.EstimatesQ}}">{{end}}<button class="btn" type="submit">Filter</button>{{if .Q}} <a class="btn-quiet" href="/{{if .EstimatesQ}}?est={{.EstimatesQ}}{{end}}">Clear</a>{{end}}
+<span class="meta">Terms such as project:example-app, status:stopped or -kind:land; a word alone matches the run, plan and feature.</span>
+</form>
+{{range .Problems}}<p class="error problem">{{.Term}}: {{.Message}}</p>
+{{end}}
+{{if .Recent}}<table class="table data-table runs">
+<thead><tr><th>Run</th><th>Status</th><th>When</th><th class="num q-opt">Took</th><th class="num">Packages</th><th class="num">Cost</th><th class="num q-opt">Tokens</th><th></th></tr></thead>
+<tbody>
+{{range .Recent}}<tr data-removable><td><div class="q-first">{{template "pick" .Remove}}{{template "heading" .Heading}}</div></td>
+<td>{{template "status" .Status}}{{if not .Read}} <span class="mark" title="its report has not been opened yet">new</span>{{end}}{{with .After}} <span class="why q-why">after <a href="/runs/{{.}}">{{.}}</a></span>{{end}}{{with .Reason}} <span class="why q-why" title="{{.}}">{{.}}</span>{{end}}</td>
+<td>{{template "ago" .When}}</td><td class="num q-opt">{{.Duration}}</td><td class="num"{{if .Failed}} title="{{.Failed}} failed"{{end}}>{{.Done}} of {{.Packages}}</td><td class="num">{{cost .CostUSD}}</td><td class="num q-opt" title="{{int .Tokens}} tokens">{{short .Tokens}}</td><td class="q-act">{{template "remove" .Remove}}</td></tr>
+{{end}}</tbody>
+{{with .RecentTotal}}<tfoot><tr><td><strong>{{.Label}}</strong>{{with .Page}} <span class="why">({{.}})</span>{{end}}</td>{{range .Cells}}<td class="{{if .Num}}num{{end}}{{if .Opt}} q-opt{{end}}"{{if gt .Span 1}} colspan="{{.Span}}"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{.Text}}</td>{{end}}</tr></tfoot>
+{{end}}</table>
+{{else}}<p class="empty">No run here.</p>
+{{end}}
+{{template "pager" .RecentPager}}
+{{template "removed" .RecentRemoved}}
 </section>
 
-<section id="estimates">
-<h2>Memory estimates ({{len .Estimates}})</h2>
+{{if .StoredPlansShown}}<section id="stored-plans">
+<h2>Stored plans</h2>
+{{if .StoredPlansError}}<p class="error">Stored plans: {{.StoredPlansError}}</p>{{end}}
+{{range .StoredPlans}}<details class="est-group" id="plans-{{.Project}}" data-remember="plans.{{.Project}}">
+<summary><span class="{{projectClass .Project}}"><span class="dot"></span><strong>{{.Project}}</strong></span> <span class="tally">{{len .Plans}}</span></summary>
+{{with .Open}}{{template "q-plans" .}}{{end}}
+{{if .Finished}}<details class="fold" id="plans-done-{{.Project}}"><summary class="btn btn-small">Show {{count (len .Finished) "finished plan" "finished plans"}}</summary>
+{{template "q-plans" .Finished}}
+</details>{{end}}
+</details>
+{{else}}<p class="empty">{{if .PlansRemoved.Count}}Every stored plan was removed from the board.{{else}}There are no stored plans: store one from chat or with wavego plan put.{{end}}</p>
+{{end}}{{template "removed" .PlansRemoved}}
+</section>
+
+{{end}}<section id="estimates">
+<h2>Memory estimates</h2>
 {{if .EstimatesError}}<p class="error">Estimates: {{.EstimatesError}}</p>{{end}}
+{{if .Estimates}}<details class="fold" id="estimates-all"{{if .EstimatesQ}} open{{end}}><summary class="btn btn-small">Show {{count (len .Estimates) "estimate" "estimates"}}</summary>
 <form class="filter" method="get" action="/#estimates">
 <input class="field" type="search" name="est" value="{{.EstimatesQ}}" placeholder="project or class" aria-label="filter the memory estimates by project or memory class">
 {{if .Q}}<input type="hidden" name="q" value="{{.Q}}">{{end}}<button class="btn" type="submit">Filter</button>{{if .EstimatesQ}} <a class="btn-quiet" href="/{{if .Q}}?q={{.Q}}{{end}}#estimates">Clear</a> <span class="meta">{{len .EstimatesShown}} of {{len .Estimates}} match</span>{{end}}
 </form>
-{{range .EstimateGroups}}<details class="est-group" id="est-{{.Project}}" data-project="{{.Project}}">
-<summary><span class="dot" style="--c: {{projectColor .Project}}"></span><strong>{{.Project}}</strong> <span class="meta">{{.Note}}</span></summary>
+{{range .EstimateGroups}}<details class="est-group" id="est-{{.Project}}" data-remember="estimates.{{.Project}}">
+<summary><span class="{{projectClass .Project}}"><span class="dot"></span><strong>{{.Project}}</strong></span> <span class="meta">{{.Note}}</span></summary>
 <table class="table data-table estimates">
 <thead><tr><th>Kind</th><th>Memory class</th><th class="num">Estimate</th><th>Source</th><th>Last peaks (newest last)</th></tr></thead>
 <tbody>
@@ -75,56 +115,10 @@
 {{end}}</tbody>
 </table>
 </details>
-{{else}}<p class="empty">{{if and .EstimatesQ .Estimates}}No estimate matches {{.EstimatesQ}}.{{else}}There are no estimates yet: the queue learns them from the first sessions of a project.{{end}}</p>
+{{else}}<p class="empty">No estimate matches {{.EstimatesQ}}.</p>
 {{end}}
 {{template "pager" .EstimatesPager}}
-</section>
-
-{{if .StoredPlansShown}}<section id="stored-plans">
-<h2>Stored plans</h2>
-{{if .StoredPlansError}}<p class="error">Stored plans: {{.StoredPlansError}}</p>{{end}}
-{{range .StoredPlans}}<h3><span class="dot" style="--c: {{projectColor .Project}}"></span>{{.Project}}</h3>
-<table class="table data-table stored-plans">
-<thead><tr><th>Plan</th><th class="num">Packages</th><th>Last run</th><th>Status</th><th>Put</th></tr></thead>
-<tbody>
-{{range .Plans}}<tr><td>{{.Name}}</td><td class="num">{{.Packages}}</td><td>{{if .LastRun}}<span class="cut" title="{{.LastRun}}"><a href="/runs/{{.LastRun}}">{{.LastRun}}</a></span>{{else}}<span class="none">never run</span>{{end}}</td><td>{{if .LastStatus}}<span class="{{badge .LastStatus}}">{{.LastStatus}}</span>{{else}}-{{end}}</td><td>{{dash .PutAt}}</td></tr>
-{{end}}</tbody>
-</table>
-{{else}}<p class="empty">There are no stored plans: store one from chat or with wavego plan put.</p>
+</details>
+{{else}}<p class="empty">There are no estimates yet: the queue learns them from the first sessions of a project.</p>
 {{end}}</section>
-
-{{end}}<section id="active">
-<h2>Active runs ({{len .Active}})</h2>
-{{template "runs" .ActiveTable}}
-{{template "pager" .ActivePager}}
-</section>
-
-<section id="waiting-runs">
-<h2>Waiting runs ({{len .WaitingRuns}})</h2>
-{{if .WaitingRuns}}<table class="table data-table runs waiting-runs">
-<thead><tr><th>Run</th><th>Project</th><th>Feature</th><th>Waits for</th><th>Then branch</th><th>Since</th></tr></thead>
-<tbody>
-{{range .WaitingRuns}}<tr class="{{.Status}}">
-<td class="cut-id" title="{{.ID}}"><a href="/runs/{{.ID}}">{{.ID}}</a></td><td><span class="dot" style="--c: {{projectColor .Project}}"></span>{{.Project}}</td><td>{{.Feature}}</td>
-<td>{{if .After}}<a href="/runs/{{.After}}">{{.After}}</a>{{else}}-{{end}}</td><td>{{dash .Branch}}</td><td>{{.Started}}</td>
-</tr>{{end}}
-</tbody>
-{{template "total" .WaitingRunsTotal}}
-</table>
-{{else}}<p class="empty">No run waits for another.</p>
-{{end}}
-</section>
-
-<section id="recent">
-<h2>Recent runs ({{.RecentPager.Total}})</h2>
-<form class="filter" method="get" action="/">
-<input class="field" type="search" name="q" value="{{.Q}}" aria-label="filter the recent runs">
-{{if .EstimatesQ}}<input type="hidden" name="est" value="{{.EstimatesQ}}">{{end}}<button class="btn" type="submit">Filter</button>{{if .Q}} <a class="btn-quiet" href="/{{if .EstimatesQ}}?est={{.EstimatesQ}}{{end}}">Clear</a>{{end}}
-<span class="meta">Terms such as project:example-app, status:stopped or -kind:land; a word alone matches the run, plan and feature.</span>
-</form>
-{{range .Problems}}<p class="error problem">{{.Term}}: {{.Message}}</p>
-{{end}}
-{{template "runs" .RecentTable}}
-{{template "pager" .RecentPager}}
-</section>
 {{end}}

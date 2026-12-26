@@ -96,7 +96,7 @@ func TestQueueEstimates(t *testing.T) {
 		{Project: storetest.ProjectA, Kind: core.KindPackage, Estimate: 6 << 30, Source: core.EstimateLearned, Peaks: []int64{3 << 30, 5 << 30}},
 		{Project: storetest.ProjectB, Kind: core.KindIntegration, Estimate: 2 << 30, Source: core.EstimateDefault},
 	}
-	body := f.page(t, "/", "Memory estimates (2)", "learned from 2 sessions", "3G, 5G", "6G", fmtInt(6<<30), "default")
+	body := f.page(t, "/", "Show 2 estimates", "learned from 2 sessions", "3G, 5G", "6G", fmtInt(6<<30), "default")
 	if !strings.Contains(body, `<table class="table data-table estimates">`) {
 		t.Fatal("no estimate table")
 	}
