@@ -73,6 +73,7 @@ func parse(data []byte) (*core.Plan, *lines, error) {
 	}
 	var batches []batchLine
 	rowLine := map[core.PackageID]int{}
+	prLine := 0 // the line of "# pr:"
 
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -93,6 +94,7 @@ func parse(data []byte) (*core.Plan, *lines, error) {
 					c := strings.ToLower(strings.TrimSpace(f))
 					columns = append(columns, c)
 					servicesColumn = servicesColumn || c == "services"
+					p.Graph = p.Graph || c == "after"
 				}
 				continue
 			}
@@ -109,6 +111,8 @@ func parse(data []byte) (*core.Plan, *lines, error) {
 				ln.services = n
 			case "integrate-services":
 				ln.integrateSvcs = n
+			case "pr":
+				prLine = n
 			}
 			if key == "batch" {
 				var ids []core.PackageID
@@ -144,6 +148,19 @@ func parse(data []byte) (*core.Plan, *lines, error) {
 	}
 	if p.Prefix == "" {
 		return nil, nil, errors.New("no \"# prefix:\" line; add one such as \"# prefix: abc1\" before the rows")
+	}
+	if p.Graph {
+		if len(batches) > 0 {
+			return nil, nil, fmt.Errorf("line %d: the plan has both an after column and a \"# batch:\" line; "+
+				"keep the column and remove every \"# batch:\" line, or remove the column", batches[0].line)
+		}
+		if err := checkGraph(p, rowLine, prLine); err != nil {
+			return nil, nil, err
+		}
+		// Inside, a graph run is one batch of every package (v2.33 SPEC G1).
+		if all := packageIDs(p); len(all) > 0 {
+			p.Batches = [][]core.PackageID{all}
+		}
 	}
 	inBatch := map[core.PackageID]int{}
 	for _, b := range batches {
@@ -238,6 +255,8 @@ func setHeader(p *core.Plan, key, val string) error {
 			return fmt.Errorf("pr: %q is not a mode; use none, plan or batch", val)
 		}
 		p.PR = m
+	case "merge-check":
+		p.MergeCheck = unset(val)
 	case "mcp":
 		v := strings.ToLower(unset(val))
 		if v != "" && v != "none" && v != "inherit" {
@@ -308,6 +327,8 @@ func parseRow(line string, cols []string) (core.Package, error) {
 				return pk, fmt.Errorf("turns column: %w", err)
 			}
 			pk.Turns = n
+		case "after":
+			pk.After = afterIDs(v)
 		}
 	}
 	if pk.ID == "" {
