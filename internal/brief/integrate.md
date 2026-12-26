@@ -10,8 +10,9 @@ bullets under `integration:`; when a digest shows none, open the report and look
 2. Every package of {packages} must report `STATUS: done` and have its commit on `wt/{prefix}/<package>`. If one
    is missing or stopped, merge nothing and stop.
 3. Merge each `wt/{prefix}/<package>` with `--no-ff`, in the order of {packages}. A conflict in `PROGRESS.md`,
-   when the plan has one: keep both sides. Any other conflict: resolve it only if both changes are plainly
-   independent lines; otherwise `git merge --abort` and stop.
+   when the plan has one: keep both sides. Resolve any other conflict in two cases only: both changes are
+   plainly independent lines, or the reports or notes of the packages involved say what the result must be; open
+   those reports and look before you give up. Otherwise do not guess: `git merge --abort` and stop.
 4. Apply every `integration:` note. When two disagree, take the one that changes less and record the other under
    "Next run". Do not apply `wiring:` notes: wavego carries them to the briefs of the last batch.
 5. Run the plan's full check set once, as its "Check sets" section gives it; without one,
@@ -22,8 +23,11 @@ bullets under `integration:`; when a digest shows none, open the report and look
 6. When the plan keeps a `PROGRESS.md` in the repository, update it. Commit
    `{prefix}(batch {batch}): integrate {packages}`, staged by explicit path.
 7. Write the batch report to {report}: `STATUS: done` on its own line, the merged packages with their commits,
-   the checks with their durations, the defaults the packages applied, and a "Next run" list. Your final message
-   is the whole report.
+   the checks with their durations, how each conflict was resolved and why (the file, the rule or the note it
+   followed), the defaults the packages applied, and a "Next run" list. Your final message is the whole report.
+   Whenever you stop, write the report too, with `STATUS: stopped` and, on one line of its own outside any code
+   block, `STOPPED FOR: <one sentence, a question when a person must choose>`. The owner reads that sentence
+   first: name the packages, the file and what has to be decided.
 8. Leave the checkout clean and on `feat/{prefix}`.
 
 Never: push, delete a branch or open a pull request (wavego does what is needed); `git stash`, a force push, a

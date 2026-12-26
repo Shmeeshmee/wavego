@@ -153,7 +153,7 @@ func Inbox(ctx context.Context, e Env, all bool) ([]Listed, error) {
 		if stoppedOpen(st) {
 			q := base
 			q.ID, q.Kind, q.Blocking = StoppedID(sum.ID), core.QuestionStopped, true
-			q.Text, q.Asked = stoppedText(st), runEnded(run)
+			q.Text, q.Asked = stoppedText(st, run.Dir()), runEnded(run)
 			if q.Asked.IsZero() {
 				q.Asked = sum.Ended
 			}
@@ -354,12 +354,18 @@ func diagnosis(dir string, t *core.TriageState) (cause, next string) {
 	return cmp.Or(cause, t.Kind), cmp.Or(next, t.Next)
 }
 
-func stoppedText(st core.RunState) string {
+// stoppedText is the question of a stopped run: why it stopped, for a merge that stopped also what it stopped
+// for and where its batch report is, and what to do.
+func stoppedText(st core.RunState, runDir string) string {
 	s := "The run " + st.Status
 	if st.Reason != "" {
 		s += ": " + st.Reason
 	}
-	return s + ". Resume it with a note for its sessions."
+	s = report.EndSentence(s)
+	if m, ok := report.StoppedMerge(st, runDir); ok {
+		s += " " + report.EndSentence(m.Text(st.Reason))
+	}
+	return s + " Resume it with a note for its sessions."
 }
 
 // reportPath is the report of a package, or of an integration ("batch-<n>"), in the run folder. It does not

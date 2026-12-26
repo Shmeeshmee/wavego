@@ -56,7 +56,7 @@ var fieldKeyRe = regexp.MustCompile(`^([A-Z][A-Z ]*[A-Z]|integration|wiring):`)
 // templateKeys are the fields of the report templates, read even behind a list or heading mark.
 var templateKeys = map[string]bool{"PACKAGE": true, "BATCH": true, "STATUS": true, "COMMIT": true, "BUILT": true,
 	"CHECKS": true, "READINGS": true, "INTEGRATION": true, "WIRING": true, "DEFERRED": true, "QUESTION": true,
-	"DEFAULT": true, "QUESTIONS FOR A PERSON": true, "STOP REASON": true}
+	"DEFAULT": true, "QUESTIONS FOR A PERSON": true, "STOP REASON": true, "STOPPED FOR": true}
 
 // reportFields splits a report into its fields, code fence lines skipped.
 func reportFields(report string) fieldList {

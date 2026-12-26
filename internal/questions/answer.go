@@ -142,7 +142,7 @@ func (e Env) answerStopped(ctx context.Context, run core.Run, st core.RunState, 
 	if answeredSince(lastByID(recs), rec.ID, asked) {
 		return core.AnswerResult{}, closedErr(rec.ID, "it was answered and the run is resuming")
 	}
-	rec.Question, rec.Asked = stoppedText(st), asked
+	rec.Question, rec.Asked = stoppedText(st, run.Dir()), asked
 	res := core.AnswerResult{ID: rec.ID, Did: "recorded; the run resumes with this note"}
 	switch err := e.resume(ctx, st, rec.Run, "--detach", "--note", rec.Text); {
 	case errors.Is(err, ErrNoAnswerYet):

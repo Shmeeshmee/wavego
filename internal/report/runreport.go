@@ -25,6 +25,9 @@ func (v *View) Markdown(now time.Time) string {
 	fmt.Fprintf(&b, "# Run report: %s\n\n", v.ID)
 	status := statusText(s, s.Reason)
 	fmt.Fprintf(&b, "- Status: **%s**\n", status)
+	if m, ok := StoppedMerge(s, v.Dir); ok {
+		fmt.Fprintf(&b, "- %s\n", m.Text(s.Reason))
+	}
 	fmt.Fprintf(&b, "- Project: %s (%s)\n", s.Project, s.Repo)
 	switch {
 	case v.IsTest():

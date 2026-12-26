@@ -215,13 +215,16 @@ digest and path.
 1. Confirm the checkout is on ` + "`feat/{prefix}`" + ` with a clean tree. If not, stop.
 2. Every package of {packages} must report ` + "`STATUS: done`" + ` and have its commit on ` + "`wt/{prefix}/<package>`" + `.
    If one is missing or stopped, merge nothing and stop.
-3. Merge each ` + "`wt/{prefix}/<package>`" + ` with ` + "`--no-ff`" + `, in order. A conflict you cannot resolve plainly:
-   ` + "`git merge --abort`" + ` and stop.
+3. Merge each ` + "`wt/{prefix}/<package>`" + ` with ` + "`--no-ff`" + `, in order. Resolve a conflict only when both
+   changes are plainly independent lines, or when the reports or notes of the packages involved say what the
+   result must be. Otherwise do not guess: ` + "`git merge --abort`" + ` and stop.
 4. Apply every ` + "`integration:`" + ` note of the reports.
 5. Run ` + "`wavego check -- make test`" + `. Fix what the merge broke.
 6. Commit ` + "`{prefix}(batch {batch}): integrate {packages}`" + `. Do not push and do not delete branches.
 7. Write the batch report to {report}: ` + "`STATUS: done`" + ` on its own line, the merged packages with their
-   commits, and the checks. Leave the checkout clean and on ` + "`feat/{prefix}`" + `.
+   commits, how each conflict was resolved and why, and the checks. Whenever you stop, write the report too,
+   with ` + "`STATUS: stopped`" + ` and, on one line of its own outside any code block,
+   ` + "`STOPPED FOR: <one sentence, a question when a person must choose>`" + `. Leave the checkout clean and on ` + "`feat/{prefix}`" + `.
 `)
 }
 
