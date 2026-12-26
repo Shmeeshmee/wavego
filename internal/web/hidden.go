@@ -290,8 +290,8 @@ func (b *removedBoard) removable(it hidden.Item) (hidden.Entry, error) {
 	case hidden.Ticket:
 		rows, problem := b.allTickets()
 		for _, t := range rows {
-			if t.Project == it.Project && hidden.TicketID(strings.ToLower(t.Source), t.Number, t.Key) == it.ID {
-				return entry(t.Project, oneLineOf(t.Title), nil)
+			if t.Project == it.Project && t.id == it.ID {
+				return entry(t.Project, oneLineOf(t.Title), hidden.TicketRule(t.State))
 			}
 		}
 		if problem != "" {
@@ -329,6 +329,13 @@ func (b *removedBoard) off(set hidden.Set, e hidden.Entry) bool {
 		for _, f := range flows {
 			if f.ID == e.ID {
 				return set.HidesFlow(f.ID, f.Status)
+			}
+		}
+	case hidden.Ticket:
+		rows, _ := b.allTickets()
+		for _, t := range rows {
+			if t.Project == e.Project && t.id == e.ID {
+				return set.HidesTicket(t.Project, t.id, t.State)
 			}
 		}
 	case hidden.Plan:

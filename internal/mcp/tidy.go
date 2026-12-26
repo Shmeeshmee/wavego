@@ -310,7 +310,7 @@ func (b *board) removable(kind hidden.Kind, id string) (hidden.Entry, error) {
 		for _, t := range list {
 			if hidden.TicketID(t.Source, t.Number, t.Key) == id {
 				e.Title = oneLine(t.Title, 120)
-				return e, nil
+				return e, hidden.TicketRule(string(t.State))
 			}
 		}
 		return none, errors.New("no such ticket in this repository; its id is github:<number> or jira:<key>")

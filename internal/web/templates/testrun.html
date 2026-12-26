@@ -1,27 +1,24 @@
-{{/* A test run on the Tests tab (tests.go, v2.23 SPEC T4): what it tested and follows, then each area with its
-     session's report and its findings, their evidence (screenshots inline from the run's folder, logs as text)
-     and the issue or ticket each became. */}}
-{{define "head"}}<link rel="stylesheet" href="/static/pages.css">{{end}}
+{{/* A test run on the Tests tab (tests.go, v2.23 SPEC T4): what it tested and follows, then its findings as cards,
+     the worst first (v2.28), with their evidence (screenshots inline from the run's folder, logs as text) and the
+     issue or ticket each became, then each area with its session's report. */}}
+{{define "head"}}<link rel="stylesheet" href="/static/pages.css">
+<link rel="stylesheet" href="/static/tests.css">{{end}}
 
 {{define "content"}}
-<section id="testrun">
-{{with .Run}}<h1>Test run {{.ID}} <span class="{{badge .Status}}">{{.Status}}</span></h1>
-<p class="meta"><a href="/tests">All test runs</a> &middot; <a href="/runs/{{.ID}}">the run's page</a></p>
+<section id="testrun" class="t-run">
+{{with .Run}}<h1>{{template "heading" .PageHeading}}</h1>
+<p class="meta"><span class="{{.Badge}}" title="{{.Status}}">{{.Result}}</span> &middot; <a href="/tests">All test runs</a> &middot; <a href="/runs/{{.ID}}">the run's page</a></p>
 <dl class="panel">
-<dt>When</dt><dd>{{dash .Started}}</dd>
-<dt>Where</dt><dd>{{dash .Where}}</dd>
-<dt>Repository</dt><dd title="{{.Repo}}">{{dash .RepoName}}</dd>
-<dt>Commit</dt><dd>{{if .Commit}}<code>{{.Commit}}</code>{{else}}-{{end}}</dd>
-<dt>Findings</dt><dd>{{.Findings}}, {{.Filed}} filed</dd>
-<dt>Follows</dt><dd>{{range $i, $l := .Follows}}{{if $i}}, {{end}}{{$l.Kind}} <a href="{{$l.URL}}">{{$l.ID}}</a>{{else}}-{{end}}</dd>
+<dt>When</dt><dd>{{template "ago" .When}}</dd>
+<dt>Where</dt><dd>{{.Where}}</dd>
+<dt>Repository</dt><dd title="{{.Repo}}">{{.RepoName}}</dd>
+<dt>Commit</dt><dd>{{if .Commit}}<code>{{.Commit}}</code>{{end}}</dd>
+{{if .Follows}}<dt>Follows</dt><dd>{{range $i, $l := .Follows}}{{if $i}}, {{end}}{{$l.Kind}} <a class="link" href="{{$l.URL}}" title="{{$l.ID}}">{{or $l.Title $l.ID}}</a>{{end}}</dd>{{end}}
 </dl>{{end}}
-{{range .Areas}}<section class="panel test-area" id="area-{{.Pkg}}">
-<h2>{{.Name}} <span class="{{badge .Status}}">{{.Status}}</span> <span class="meta">{{count .Findings "finding" "findings"}} &middot; <a href="{{.PkgURL}}">session</a></span></h2>
-{{if .Report}}<details><summary>Report</summary><pre class="report">{{.Report}}</pre></details>{{else}}<p class="none">no report yet</p>{{end}}
-{{if .Error}}<p class="error">Findings: {{.Error}}</p>{{end}}
-{{range .List}}<article class="finding">
+<h2>Findings <span class="tally">{{len .Findings}}</span></h2>
+{{range .Findings}}<article class="card finding">
 <h3><span class="badge badge-{{if eq .Severity "high"}}failed{{else if eq .Severity "medium"}}waiting{{else}}muted{{end}}">{{.Severity}}</span> {{.Title}}</h3>
-<p>{{with .Filed}}{{if .Again}}seen again: <a href="{{.URL}}">{{.URL}}</a>{{else}}filed: <a href="{{.URL}}">{{.URL}}</a>{{end}}{{else}}<span class="none">not filed</span>{{end}}</p>
+<p class="meta">{{.Area}} &middot; {{with .Filed}}{{if .Again}}seen again: <a href="{{.URL}}">{{.URL}}</a>{{else}}filed: <a href="{{.URL}}">{{.URL}}</a>{{end}}{{else}}not filed{{end}}</p>
 {{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
 {{if .Expected}}<p><strong>Expected</strong> {{.Expected}}</p>{{end}}
 {{if .Actual}}<p><strong>Actual</strong> {{.Actual}}</p>{{end}}
@@ -30,7 +27,12 @@
 {{else if .Image}}<p><a href="{{.URL}}">{{.Path}}</a></p><a href="{{.URL}}"><img src="{{.URL}}" alt="{{.Path}}" loading="lazy"></a>
 {{else}}<p><a href="{{.URL}}">{{.Path}}</a>{{if .Cut}} <span class="why">(cut; the link has all of it)</span>{{end}}</p><pre>{{.Text}}</pre>
 {{end}}</div>{{end}}
-</article>{{else}}{{if not .Error}}<p class="none">no findings</p>{{end}}{{end}}
+</article>{{else}}<p class="empty">{{if .Live}}No findings so far.{{else}}There are no findings.{{end}}</p>{{end}}
+<h2>Areas <span class="tally">{{len .Areas}}</span></h2>
+{{range .Areas}}<section class="panel test-area" id="area-{{.Pkg}}">
+<h3><span class="{{badge .Status}}" title="{{.Status}}">{{.Name}}</span> <span class="meta">{{.Status}} &middot; {{if .Findings}}{{count .Findings "finding" "findings"}}{{else}}no findings{{end}} &middot; <a href="{{.PkgURL}}">session</a></span></h3>
+{{if .Error}}<p class="error">Findings: {{.Error}}</p>{{end}}
+{{if .Report}}<details><summary>Report</summary><pre class="report">{{.Report}}</pre></details>{{else}}<p class="none">no report yet</p>{{end}}
 </section>{{end}}
 </section>
 {{end}}

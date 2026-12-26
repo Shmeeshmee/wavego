@@ -2,17 +2,22 @@ package web
 
 // The Tickets page (v2.8 SPEC §8 W1): one row per ticket of every project, read from the ticket store
 // ($WAVEGO_HOME/projects/<project>/tickets/<n>.json), with filters by repository and state, a totals row and
-// the usual pager; /api/tickets gives the same rows as JSON.
+// the usual pager. Two tabs, Open and Closed (v2.28); the ones removed from the board are left out. /api/tickets
+// gives the same rows as JSON, those of both tabs unless ?tab= names one.
 
 import (
+	"cmp"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/tickets"
 )
 
@@ -23,6 +28,21 @@ const TicketsEmpty = "There are no tickets. To enable them, list the repositorie
 // TicketStates are the states a ticket may be in, in the order of its life, for the state filter.
 var TicketStates = []core.TicketState{core.TicketPicked, core.TicketPlanning, core.TicketQuestion, core.TicketRunning,
 	core.TicketReview, core.TicketMerging, core.TicketMerged, core.TicketBlocked, core.TicketDropped, core.TicketIgnored}
+
+// ticketClosed says whether a ticket in this state is done with: the Closed tab.
+func ticketClosed(state string) bool {
+	switch core.TicketState(state) {
+	case core.TicketMerged, core.TicketDropped, core.TicketIgnored:
+		return true
+	}
+	return false
+}
+
+// The tabs of the page (?tab=).
+const (
+	ticketsOpen   = "open"
+	ticketsClosed = "closed"
+)
 
 // TicketRow is one ticket on the page. Repo is the repository's path, RepoName its last element; IssueURL,
 // RunURL and PRURL are the links ("" when there is none). Ref is how a person reads the ticket (core.Ticket.Ref:
@@ -47,6 +67,25 @@ type TicketRow struct {
 	PRURL    string  `json:"pr_url,omitempty"`
 	CostUSD  float64 `json:"cost_usd"`
 	Updated  string  `json:"updated"`
+	// Heading is its title with the project, and its number and source as small print; When is Updated as a person
+	// says it. Remove is nil while it is worked on (hidden.TicketRule).
+	Heading Heading    `json:"heading"`
+	When    Ago        `json:"-"`
+	Remove  *Removable `json:"-"`
+	id      string     // hidden.TicketID
+}
+
+// Badge is the class of the row's state.
+func (r TicketRow) Badge() string {
+	switch core.TicketState(r.State) {
+	case core.TicketQuestion, core.TicketReview:
+		return "badge badge-waiting"
+	case core.TicketPlanning, core.TicketMerging:
+		return "badge badge-running"
+	case core.TicketBlocked:
+		return "badge badge-failed"
+	}
+	return badgeClass(r.State)
 }
 
 // TicketOption is one choice of a filter.
@@ -64,6 +103,11 @@ type TicketsPage struct {
 	Repos   []TicketOption `json:"repos"`
 	States  []TicketOption `json:"states"`
 	Rows    []TicketRow    `json:"rows"`
+	Tab     string         `json:"tab"` // open | closed; "" for both (the JSON without ?tab=)
+	Tabs    []Tab          `json:"tabs"`
+	Asking  int            `json:"asking"` // tickets that wait for the owner's answer
+	Removed Removed        `json:"removed"`
+	KeepTab string         `json:"-"` // the ?tab= the filter form sends on
 	All     int            `json:"all"`
 	Matched int            `json:"matched"`
 	Pager   Pager          `json:"pager"`
@@ -116,7 +160,14 @@ func (s *Server) ticketRow(project string, t core.Ticket) TicketRow {
 	r := TicketRow{Project: project, Repo: t.Repo, RepoName: filepath.Base(t.Repo), Number: t.Number, Key: t.Key,
 		Ref: t.Ref(), Source: sourceName(t), IssueURL: t.URL,
 		Title: t.Title, State: string(t.State), Reason: t.Reason, Merge: t.Merge, Run: t.Run, PR: t.PR, CostUSD: t.CostUSD,
-		Updated: fmtTimeIn(t.Updated, s.loc)}
+		Updated: fmtTimeIn(t.Updated, s.loc), When: s.ago(t.Updated), id: hidden.TicketID(t.Source, t.Number, t.Key)}
+	r.Heading = Heading{Project: project, Title: cmp.Or(oneLineOf(t.Title), "Issue "+r.Ref), Sub: r.Ref + " \u00b7 " + r.Source}
+	if webURL(t.URL) {
+		r.Heading.URL = t.URL
+	}
+	if hidden.TicketRule(r.State) == nil {
+		r.Remove = s.removable(hidden.Ticket, project, r.id, r.Heading.Title)
+	}
 	if t.Repo == "" {
 		r.RepoName = ""
 	}
@@ -142,6 +193,10 @@ func (s *Server) ticketsData(r *http.Request) (any, error) {
 		Repos: []TicketOption{}, States: []TicketOption{}}
 	all, problem := s.allTickets()
 	p.Error = problem
+	set, before := s.hiddenSet(), len(all)
+	all = slices.DeleteFunc(all, func(t TicketRow) bool { return set.HidesTicket(t.Project, t.id, t.State) })
+	p.Removed = removedOf(hidden.Ticket, before-len(all))
+	p.Asking = s.askingTickets(r)
 	p.All = len(all)
 	repos := map[string]string{}
 	for _, t := range all {
@@ -160,9 +215,37 @@ func (s *Server) ticketsData(r *http.Request) (any, error) {
 	for _, st := range TicketStates {
 		p.States = append(p.States, TicketOption{Value: string(st), Text: string(st), Selected: string(st) == p.State})
 	}
+	open, closed := 0, 0
+	for _, t := range all {
+		switch {
+		case p.Repo != "" && t.Repo != p.Repo:
+		case ticketClosed(t.State):
+			closed++
+		default:
+			open++
+		}
+	}
+	p.Tab = strings.TrimSpace(q.Get("tab"))
+	if p.Tab != ticketsOpen && p.Tab != ticketsClosed {
+		p.Tab = ""
+	}
+	p.KeepTab = p.Tab
+	switch {
+	case p.State != "" && ticketClosed(p.State): // a state is in one tab only, whatever ?tab= says
+		p.Tab = ticketsClosed
+	case p.State != "":
+		p.Tab = ticketsOpen
+	case p.Tab != "" || strings.HasPrefix(r.URL.Path, "/api/"):
+	case open == 0 && closed > 0:
+		p.Tab = ticketsClosed
+	default:
+		p.Tab = ticketsOpen
+	}
+	p.Tabs = []Tab{ticketsTab("Open", ticketsOpen, open, p), ticketsTab("Closed", ticketsClosed, closed, p)}
 	var kept []TicketRow
 	for _, t := range all {
-		if (p.Repo == "" || t.Repo == p.Repo) && (p.State == "" || t.State == p.State) {
+		if (p.Repo == "" || t.Repo == p.Repo) && (p.State == "" || t.State == p.State) &&
+			(p.Tab == "" || ticketClosed(t.State) == (p.Tab == ticketsClosed)) {
 			kept = append(kept, t)
 		}
 	}
@@ -180,8 +263,12 @@ func (s *Server) ticketsData(r *http.Request) (any, error) {
 	p.Pager = NewPager(r, "", TablePage, len(kept))
 	p.Rows = append(p.Rows, kept[p.Pager.From:p.Pager.To]...)
 	switch {
+	case p.All == 0 && p.Removed.Count > 0:
+		p.Empty = "Every ticket is removed from the board."
 	case p.All == 0:
 		p.Empty = TicketsEmpty
+	case len(kept) == 0 && p.Repo == "" && p.State == "":
+		p.Empty = "There are no " + p.Tab + " tickets."
 	case len(kept) == 0:
 		p.Empty = "No ticket matches these filters."
 	default:
@@ -189,7 +276,24 @@ func (s *Server) ticketsData(r *http.Request) (any, error) {
 		for _, t := range kept {
 			usd += t.CostUSD
 		}
-		p.Total = newTotal(len(kept), len(p.Rows), "ticket", "tickets", 8).add(costCell(usd, 0), blankCell(1))
+		p.Total = newTotal(len(kept), len(p.Rows), "ticket", "tickets", 5).add(costCell(usd, 0), blankCell(2))
 	}
 	return p, nil
+}
+
+// ticketsTab is one tab of the page; it keeps the repository filter.
+func ticketsTab(label, tab string, n int, p TicketsPage) Tab {
+	v := url.Values{"tab": {tab}}
+	if p.Repo != "" {
+		v.Set("repo", p.Repo)
+	}
+	return Tab{Label: label, Count: n, URL: "/tickets?" + v.Encode(), Here: p.Tab == tab}
+}
+
+// askingTickets is how many tickets wait for the owner's answer: what /questions?kind=ticket lists, where the
+// line above the table goes.
+func (s *Server) askingTickets(r *http.Request) int {
+	q := r.Clone(r.Context())
+	q.URL.RawQuery = "kind=" + string(core.QuestionTicket)
+	return len(s.questionsView(q).Waiting)
 }

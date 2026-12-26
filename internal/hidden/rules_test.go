@@ -85,3 +85,28 @@ func TestActiveShows(t *testing.T) {
 		t.Errorf("the run's mark moved to %s", at)
 	}
 }
+
+// A ticket that is worked on cannot be removed, and shows when it was removed before.
+func TestTicketRule(t *testing.T) {
+	home := t.TempDir()
+	st := hidden.Store{Home: home}
+	it := hidden.Item{Kind: hidden.Ticket, Project: "example-app", ID: "github:19"}
+	if err := st.Hide(time.Now(), "page", hidden.Entry{Item: it}); err != nil {
+		t.Fatal(err)
+	}
+	set, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for state, ok := range map[string]bool{"question": true, "review": true, "merged": true, "running": false, "merging": false} {
+		if got := hidden.TicketRule(state) == nil; got != ok {
+			t.Errorf("TicketRule(%q): %v", state, got)
+		}
+		if got := set.HidesTicket("example-app", "github:19", state); got != ok {
+			t.Errorf("HidesTicket in state %q: %v", state, got)
+		}
+	}
+	if set.HidesTicket("other-app", "github:19", "merged") {
+		t.Error("another project's ticket is hidden")
+	}
+}
