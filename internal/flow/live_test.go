@@ -317,6 +317,32 @@ func TestLive(t *testing.T) {
 	if !got.You || got.Plans[1].Why != "waits for you" || got.Plans[2].Why != "waits for c, which waits for you" || spanMins(got.Finish) != mins(1, 5, 25) {
 		t.Errorf("with a question: %+v", got)
 	}
+	// In a graph run a question holds up only what waits on it: while anything else goes on, the finish stays.
+	graphRun := func(merged bool, joins ...core.JoinState) core.RunState {
+		return core.RunState{Status: core.RunRunning, Questions: 1, Graph: map[core.PackageID][]core.PackageID{"1": {}, "2": {}, "3": {"1", "2"}},
+			Batches: []core.BatchState{{N: 1, Status: core.BatchRunning, Joins: joins, Packages: []core.PkgState{
+				{ID: "1", Status: core.PkgDone, Merged: merged}, {ID: "2", Status: core.PkgQuestion},
+				{ID: "3", Status: core.PkgPending, After: []core.PackageID{"1", "2"}}}}}}
+	}
+	was := r.st
+	ready := graphRun(true)
+	ready.Batches[0].Packages = append(ready.Batches[0].Packages, core.PkgState{ID: "4", Status: core.PkgPending, After: []core.PackageID{"1"}})
+	for _, tc := range []struct {
+		name string
+		st   core.RunState
+		you  bool
+	}{
+		{"a package waits for its merge", graphRun(false), false},
+		{"a join session runs", graphRun(true, core.JoinState{K: 1, Status: core.JoinRunning}), false},
+		{"a package is ready", ready, false},
+		{"only the question is left", graphRun(true, core.JoinState{K: 1, Status: core.JoinDone}), true},
+	} {
+		r.st = tc.st
+		if got = Live(d, state(), ln, st0); got.You != tc.you || !tc.you && spanMins(got.Plans[1].Finish) != mins(20, 40, 70) {
+			t.Errorf("a graph run where %s: %+v", tc.name, got)
+		}
+	}
+	r.st = was
 	r.st.Questions = 0
 
 	// What cannot be read is a reason, a cost that cannot be read is told.
