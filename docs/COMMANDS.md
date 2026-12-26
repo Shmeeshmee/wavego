@@ -51,7 +51,18 @@ it. `resume` takes `--max`, `--detach`, `--dry-run`, `--no-push`, `--timeout`, `
 `--trust-git`, `--reload-plan`, `--unhold`, `--budget` and `--note <text>` (a note for the sessions of this resume, see
 "Questions"). `resume`, `rollback` and `run --after` also work when wavego is started from a linked worktree.
 
-In a run of a graph plan (RUN.tsv with an `after` column), `rollback` goes back to the commit before the run and refuses
+**Graph plans** (RUN.tsv with an `after` column; [DESIGN.md](DESIGN.md#graph-runs)). `wavego run <plan> <pkg>...` takes a
+part of the plan, and refuses a package whose `after` is not among them or their own, with the ids to add; `--then`
+adds its packages to the same graph; `--pr batch` is refused. `run --dry-run` prints the start order with each
+package's score, the longest chain with its time, how many packages can run at once, and the time at the session limit
+(`--max`, at most `memory.max_sessions`). `wavego plan put` prints the longest chain and how many can run at once.
+`status` and `watch` say "2 of 6 packages merged" and, per package, what it waits on, that it waits for its merge, and
+how many it holds up; join sessions and the finishing session are rows named `join 1` and `finish`, whose logs are
+`wavego logs <run-id> join-1` and `batch-1`. `status --json` has per package `waits_on`, `holds_up`, `merged` and
+`merged_at`, and per batch `joins` (`k`, `status`, `why`: `conflict`, `check` or `notes`, `reason`, `packages`,
+`pre_head`, `head`, `session`).
+
+In a run of a graph plan, `rollback` goes back to the commit before the run and refuses
 `--batch 2` or higher: single joins cannot be undone. The next `resume` merges the finished packages again without
 running them. A `resume` refuses when the row of a package that has started is changed or gone in RUN.tsv; rows of
 packages that have not started may change.
@@ -75,7 +86,9 @@ nothing has failed, and no triage is started. "Left to do" in the report gives t
 --unhold 1.1` (or `--unhold all`) releases the hold of those packages of the run and goes on; an id that is not a
 package of the run is refused by name. The release is recorded as a `pkg.unheld` event, so a later resume does not
 stop for it again, even with `--reload-plan`. RUN.tsv is not changed. `unhold` on a run that is not stopped by a
-hold resumes it as usual, and the released holds apply when their batch comes.
+hold resumes it as usual, and the released holds apply when their batch comes. In a graph run a held package keeps
+only itself and what waits on it from starting: the rest is run and merged first, then the run stops "on hold before
+2.1".
 
 Flags of `land`: `--pr N` (repeatable), `--all`, `--reviewed` (the owner's say-so, below), `--note <text>` (the owner's words for every fix session, under
 "A note from the owner" in its brief, at most 2000 characters; [Landing](LANDING.md)), `--dry-run`, `--no-merge`, `--detach`, `--max N` and `--budget D`,
@@ -428,7 +441,7 @@ and each plan it finds. It exits 1 only when an item failed.
 
 ### Estimates
 
-An estimate is a wall time and a cost, each as a low, a middle and a high value (the 25th, 50th and 75th percentile of past packages of the project with the same model, effort and type, plus one integration per batch), with its basis. With fewer than 5 matching packages in the project it uses all projects with the same model and type and says so; with fewer than 5 there, it gives no numbers and says "not enough past packages to estimate (n found)".
+An estimate is a wall time and a cost, each as a low, a middle and a high value (the 25th, 50th and 75th percentile of past packages of the project with the same model, effort and type, plus one integration per batch), with its basis. A graph plan is laid out by what waits on what: every merge counts as a join (the project's past joins, else a third of an integration), and one integration at the end stands for the finishing session. The dry run's start order is a second, simpler reckoning: it counts no merges, takes one past package as enough and gives a time even without any. With fewer than 5 matching packages in the project it uses all projects with the same model and type and says so; with fewer than 5 there, it gives no numbers and says "not enough past packages to estimate (n found)".
 
 A flow adds each plan's land: the median, 25th and 75th percentile land time per pull request of the project's past lands
 (20, 15 and 40 minutes with fewer than 3 lands), one per plan (a flow runs each plan with `--pr plan`). Lanes run side
