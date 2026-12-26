@@ -120,7 +120,7 @@ func TestWriteGoodStory(t *testing.T) {
 	if _, err := os.Stat(ran); !os.IsNotExist(err) {
 		t.Errorf("the session's folder is still there: %v", err)
 	}
-	if len(q.req) != 1 || q.req[0].Kind != Kind || q.req[0].Class != core.ClassBare || q.released != 1 {
+	if len(q.req) != 1 || q.req[0].Kind != core.KindProgress || q.req[0].Class != core.ClassBare || q.released != 1 {
 		t.Fatalf("queue: %+v, released %d", q.req, q.released)
 	}
 }

@@ -737,6 +737,9 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 			if l.Kind == core.KindTicketPlan {
 				row.Pkg = core.TicketPlanLabel(l.Pkg)
 			}
+			if l.Kind == core.KindProgress {
+				row.Pkg = core.ProgressLabel
+			}
 			if l.State == "running" {
 				row.For = since(now, l.StartedAt)
 				row.Uncapped = s.uncapped(states, l.RunID, l.Pkg)

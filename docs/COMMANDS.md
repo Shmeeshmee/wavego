@@ -10,6 +10,7 @@ wavego rollback [<run-id>] [--batch N] [--yes]           feature branch back to 
 wavego land [--pr N]... [--all] [--reviewed] [--note T] [--dry-run] [--no-merge]  do what reviews asked, wait for CI, merge
 wavego deploy [--commit <sha>] [--detach]                deploy a commit to staging through the repository's workflow
 wavego test [--local|--staging] [--area <name>]... [--commit <sha>] [--detach] [--check]  test the app by .wavego/TESTS.md
+wavego progress <project> [--days N] [--from <day> --to <day>] [--no-story] [--detach]  a report of how a project is going
 wavego status [<plan>|<run-id>] [--watch] [--json] [--all]  runs going and waiting, or one run
 wavego watch [<plan>|<run-id>] [--once] [--every 2s]    live view in the terminal; q leaves
 wavego report [<run-id>] [--summary] [--mark-read]       the run report, also mid-run
