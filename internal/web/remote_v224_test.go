@@ -149,6 +149,8 @@ var remoteWrites = []struct{ path, body string }{
 	{"/api/runs/r1/resume", `{}`},
 	{"/api/runs/r1/cancel", `{}`},
 	{"/api/questions/q1/answer", `{"text":"yes"}`},
+	{"/api/questions/confirm", `{"ids":["q1"]}`},
+	{"/api/hidden", `{"action":"hide","items":[{"kind":"run","id":"r1"}]}`},
 	{"/api/flows", `{"action":"stop","flow":"f9","confirm":true}`},
 }
 

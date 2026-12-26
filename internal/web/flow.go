@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -474,18 +475,18 @@ var (
 	flowsErr  error
 )
 
-// flowsTemplates parses the page with the layout, once.
+// flowsTemplates parses the page once, for the fragments of a preview; the page itself uses pageTemplate.
 func flowsTemplates() (*template.Template, error) {
 	flowsOnce.Do(func() {
 		flowsTmpl, flowsErr = template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS,
-			"templates/layout.html", "templates/flows.html")
+			append(slices.Clone(layoutFiles), "templates/flows.html")...)
 	})
 	return flowsTmpl, flowsErr
 }
 
 // flowsPage is GET /flows.
 func (s *Server) flowsPage(w http.ResponseWriter, r *http.Request) {
-	t, err := flowsTemplates()
+	t, err := s.pageTemplate(nil, "templates/flows.html")
 	if err != nil {
 		http.Error(w, "web: template flows: "+err.Error(), http.StatusInternalServerError)
 		return

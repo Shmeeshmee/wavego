@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
@@ -158,7 +157,7 @@ func (s *Server) comparePage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	t, err := compareTemplate()
+	t, err := s.pageTemplate(compareFuncs, "templates/compare.html")
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -198,15 +197,6 @@ func (s *Server) compareAPI(w http.ResponseWriter, r *http.Request) {
 	j.Packages = append(append(append(j.Packages, p.Matched...), p.OnlyA...), p.OnlyB...)
 	writeJSON(w, http.StatusOK, j)
 }
-
-var compareTemplate = sync.OnceValues(func() (*template.Template, error) {
-	t, err := template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).Funcs(compareFuncs).
-		ParseFS(templateFS, "templates/layout.html", "templates/compare.html")
-	if err != nil {
-		return nil, fmt.Errorf("web: template compare: %w", err)
-	}
-	return t, nil
-})
 
 // comparePicker is one picker of the page; compareOnly is the packages only one run has.
 type comparePicker struct {

@@ -218,6 +218,7 @@ type FlowCreateOut struct {
 // FlowStatusOut is the answer of status, stop and resume.
 type FlowStatusOut struct {
 	Flow    string        `json:"flow"`
+	Title   string        `json:"title,omitempty"` // what the page calls it (v2.28 SPEC S3)
 	Name    string        `json:"name,omitempty"`
 	Repo    string        `json:"repo"`
 	Status  string        `json:"status"`
@@ -252,6 +253,7 @@ func (r *FlowStatusOut) SetFinish(l flow.LiveFinish, now time.Time) {
 // FlowListItem is one flow of list.
 type FlowListItem struct {
 	Flow    string         `json:"flow"`
+	Title   string         `json:"title,omitempty"` // what the page calls it (v2.28 SPEC S3)
 	Name    string         `json:"name,omitempty"`
 	Repo    string         `json:"repo"`
 	Status  string         `json:"status"`
@@ -376,6 +378,7 @@ func (s *server) flowList(in FlowIn) (string, error) {
 			continue
 		}
 		it := ListItem(f)
+		it.Title = s.flowTitle(f)
 		if FlowGoes(f) && flows.Live != nil {
 			now := s.d.Now()
 			l := s.flowLive(f, now)
@@ -481,6 +484,7 @@ func (s *server) flowByID(ctx context.Context, action string, in FlowIn) (string
 		}
 	}
 	res := StatusResult(state)
+	res.Title = s.flowTitle(state)
 	res.Note, res.Next = note, next
 	if action == "status" && FlowGoes(state) && flows.Live != nil {
 		now := s.d.Now()

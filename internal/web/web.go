@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/buildinfo"
@@ -66,6 +67,8 @@ type Options struct {
 	Progress ProgressFunc
 	// Remote is the remote listener served beside this one with RemoteHandler (v2.19 P1); nil: it is off.
 	Remote *Remote
+	// Hidden is what the owner removed from the board (v2.28); nil: nothing is hidden and no Remove is drawn.
+	Hidden Hidden
 }
 
 // ProgressFunc gives the last progress of each running package of run runID; nil or a missing package when
@@ -84,13 +87,17 @@ type Server struct {
 	idle   int         // poll period in milliseconds otherwise, as given at the start
 	dk     core.Docker // the containers panel's Docker; nil: the package default (see containersDocker)
 	loc    *time.Location
-	plans  planLister     // the stored plans; nil: none shown
-	ctl    Control        // the run page's actions; nil: not available
-	build  buildinfo.Info // the build that serves the page, for the header
-	bin    string         // the wavego binary on disk; empty: no newer-binary notice
-	start  time.Time      // when the server started: a binary changed after it is newer than the server
-	prog   ProgressFunc   // the last progress of running packages; nil: the state's
-	remote *Remote        // the remote listener; nil: off
+	plans  planLister                    // the stored plans; nil: none shown
+	ctl    Control                       // the run page's actions; nil: not available
+	build  buildinfo.Info                // the build that serves the page, for the header
+	bin    string                        // the wavego binary on disk; empty: no newer-binary notice
+	start  time.Time                     // when the server started: a binary changed after it is newer than the server
+	prog   ProgressFunc                  // the last progress of running packages; nil: the state's
+	remote *Remote                       // the remote listener; nil: off
+	hidden Hidden                        // what was removed from the board; nil: nothing, and no Remove buttons
+	colors colorCache                    // the projects' colours
+	tmplMu sync.Mutex                    // guards tmpls
+	tmpls  map[string]*template.Template // the parsed pages, by their files (pageTemplate)
 	pages  map[string]*template.Template
 	mux    *http.ServeMux
 	routes []string // the patterns registered on mux, for the page-list test
@@ -102,7 +109,7 @@ func New(opt Options) (*Server, error) {
 		return nil, errors.New("web: no store given; open one with store.Open")
 	}
 	s := &Server{st: opt.Store, q: opt.Queue, clk: opt.Clock, token: opt.Token, cfg: opt.ConfigPath, total: opt.TotalMem, dk: opt.Docker,
-		ctl: opt.Control, prog: opt.Progress, remote: opt.Remote, pages: map[string]*template.Template{}}
+		ctl: opt.Control, prog: opt.Progress, remote: opt.Remote, hidden: opt.Hidden, pages: map[string]*template.Template{}}
 	if s.remote != nil && s.remote.Pairing == nil {
 		return nil, errors.New("web: a remote listener needs the paired devices (Remote.Pairing)")
 	}
@@ -126,10 +133,10 @@ func New(opt Options) (*Server, error) {
 	if opt.RefreshIdle > 0 {
 		s.idle = int(opt.RefreshIdle / time.Millisecond)
 	}
-	for _, p := range []string{"queue", "run", "pkg", "error", "tickets", "tests", "testrun"} {
-		t, err := template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS, "templates/layout.html", "templates/pager.html", "templates/"+p+".html")
+	for _, p := range []string{"queue", "run", "pkg", "error", "tickets", "tests", "testrun", "removed", "reports"} {
+		t, err := s.pageTemplate(nil, "templates/"+p+".html")
 		if err != nil {
-			return nil, fmt.Errorf("web: template %s: %w", p, err)
+			return nil, err
 		}
 		s.pages[p] = t
 	}
@@ -178,9 +185,16 @@ func New(opt Options) (*Server, error) {
 	m.HandleFunc("GET /questions", s.questionsPage)
 	m.HandleFunc("GET /api/questions", s.api(s.questionsData))
 	m.HandleFunc("POST /api/questions/{id}/answer", s.guardWrite(s.questionAnswer))
+	m.HandleFunc("POST /api/questions/confirm", s.guardWrite(s.questionsConfirm))
 	m.HandleFunc("GET /flows", s.flowsPage)
 	m.HandleFunc("GET /api/flows", s.flowsAPI)
 	m.HandleFunc("POST /api/flows", s.guardWrite(s.flowsPost))
+	m.HandleFunc("GET /removed", s.page("removed", s.removedData))
+	m.HandleFunc("GET /api/removed", s.api(s.removedData))
+	m.HandleFunc("POST /api/hidden", s.guardWrite(s.hiddenPost))
+	m.HandleFunc("GET /reports", s.page("reports", s.reportsData))
+	m.HandleFunc("GET /reports/{project}/{id}", s.reportPage)
+	m.HandleFunc("GET /api/reports", s.api(s.reportsData))
 	m.HandleFunc("GET /runs/{id}/{pkg}/containers", s.containersFragment)
 	m.HandleFunc("GET /api/runs/{id}/{pkg}/containers", s.containersAPI)
 	m.HandleFunc("GET /api/runs/{id}/{pkg}/containers/{service}/logs", s.containerLogsAPI)
@@ -269,6 +283,8 @@ type pageData struct {
 	VersionLine     string // the full line of the serving build, the header's title and the Settings line
 	Newer           bool   // the binary on disk is newer than this server: the page asks for a restart
 	Remote          bool   // the remote listener is on: the header says "remote on" (v2.19 P1)
+	Colors          string // the projects' colours as JSON, for wavego.color (v2.28)
+	Wide            bool   // the page takes the full width: its data has wide() true (v2.28)
 	D               any
 }
 
@@ -340,6 +356,10 @@ func (s *Server) frame(pd *pageData) {
 	pd.Version, pd.VersionLine = s.build.Short(), s.build.Line()
 	pd.Newer = s.newerBinary()
 	pd.Remote = s.remote != nil
+	_, pd.Colors = s.projectColors()
+	if d, ok := pd.D.(wider); ok {
+		pd.Wide = d.wide()
+	}
 }
 
 // newerBinary reports whether the wavego binary on disk was written after this server started, so the page

@@ -4,20 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="wavego-token" content="{{.Token}}">
+<meta name="wavego-colors" content="{{.Colors}}">
 <title>{{block "title" .}}{{.Title}}{{end}} - wavego</title>
 <script>document.documentElement.classList.add("js")</script>
 <link rel="stylesheet" href="/static/style.css">
 {{block "head" .}}{{end}}
 </head>
-<body data-api="{{.API}}" data-live="{{if .Live}}1{{end}}" data-poll="{{.Poll}}" data-poll-live="{{.PollLive}}" data-poll-idle="{{.PollIdle}}">
-<nav class="top">
-  <strong class="brand">wavego</strong>
+<body data-api="{{.API}}" data-live="{{if .Live}}1{{end}}" data-poll="{{.Poll}}" data-poll-live="{{.PollLive}}" data-poll-idle="{{.PollIdle}}"{{if .Wide}} data-wide{{end}}>
+<nav class="top" aria-label="Pages">
+  <strong class="brand"><svg viewBox="0 0 28 16" width="28" height="16" aria-hidden="true"><path d="M2 11c3 0 3-7 6-7s3 8 6 8 3-8 6-8 3 7 6 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>wavego</strong>
   <a href="/"{{if eq .Nav "queue"}} class="here" aria-current="page"{{end}}>Queue</a>
-  <a href="/overview"{{if eq .Nav "overview"}} class="here" aria-current="page"{{end}}>Overview</a>
-  <a href="/tickets"{{if eq .Nav "tickets"}} class="here" aria-current="page"{{end}}>Tickets</a>
-  <a href="/questions"{{if eq .Nav "questions"}} class="here" aria-current="page"{{end}}>Questions <span class="badge badge-waiting" id="questions-badge" title="questions waiting on you" hidden></span></a>
   <a href="/flows"{{if eq .Nav "flows"}} class="here" aria-current="page"{{end}}>Flows</a>
+  <a href="/questions"{{if eq .Nav "questions"}} class="here" aria-current="page"{{end}}>Questions <span class="badge badge-waiting" id="questions-badge" title="questions waiting on you" hidden></span></a>
+  <a href="/tickets"{{if eq .Nav "tickets"}} class="here" aria-current="page"{{end}}>Tickets</a>
   <a href="/tests"{{if eq .Nav "tests"}} class="here" aria-current="page"{{end}}>Tests</a>
+  <a href="/overview"{{if eq .Nav "overview"}} class="here" aria-current="page"{{end}}>Overview</a>
   <a href="/settings"{{if eq .Nav "settings"}} class="here" aria-current="page"{{end}}>Settings</a>
   <span class="nav-end">{{if .Remote}}<span class="remote" id="remote-mark" title="the page answers paired phones on its remote listener">remote on</span> {{end}}<span class="live" id="live-mark" title="something runs: this page refreshes by itself"{{if not .Live}} hidden{{end}}>live</span> <span class="version" id="version" title="{{.VersionLine}}">{{.Version}}</span></span>
 </nav>
@@ -28,6 +29,7 @@
 <script src="/static/chart.umd.min.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/ui.js"></script>
+<script src="/static/remove.js"></script>
 <script src="/static/questions.js"></script>
 <script src="/static/pager.js" defer></script>
 {{block "scripts" .D}}{{end}}

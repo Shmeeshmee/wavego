@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -18,11 +17,6 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/models"
 )
-
-// settingsTemplate is the Settings page; it is parsed once, beside the pages New parses.
-var settingsTemplate = sync.OnceValues(func() (*template.Template, error) {
-	return template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS, "templates/layout.html", "templates/settings.html")
-})
 
 // settingRow is one setting as the page shows it.
 type settingRow struct {
@@ -285,7 +279,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	if _, remote := onRemote(r); !remote {
 		v.Remote = s.remoteBox()
 	}
-	t, err := settingsTemplate()
+	t, err := s.pageTemplate(nil, "templates/settings.html")
 	if err != nil {
 		http.Error(w, "web: template settings: "+err.Error(), http.StatusInternalServerError)
 		return

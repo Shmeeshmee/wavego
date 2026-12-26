@@ -3,13 +3,11 @@ package web
 import (
 	"context"
 	"errors"
-	"html/template"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/questions"
@@ -167,24 +165,9 @@ func (s *Server) questionsData(r *http.Request) (any, error) {
 	return s.questionsView(r), nil
 }
 
-var (
-	questionsOnce sync.Once
-	questionsTmpl *template.Template
-	questionsErr  error
-)
-
-// questionsTemplates parses the view with the layout, once.
-func questionsTemplates() (*template.Template, error) {
-	questionsOnce.Do(func() {
-		questionsTmpl, questionsErr = template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS,
-			"templates/layout.html", "templates/questions.html")
-	})
-	return questionsTmpl, questionsErr
-}
-
 // questionsPage answers GET /questions: the view, or with ?part=list only its groups.
 func (s *Server) questionsPage(w http.ResponseWriter, r *http.Request) {
-	t, err := questionsTemplates()
+	t, err := s.pageTemplate(nil, "templates/questions.html")
 	if err != nil {
 		http.Error(w, "web: template questions: "+err.Error(), http.StatusInternalServerError)
 		return

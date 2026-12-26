@@ -283,7 +283,7 @@ func TestFlowStatusAnswersEachPlan(t *testing.T) {
 		t.Fatalf("error: %s", out)
 	}
 	want := map[string]any{
-		"flow": "flow-20261220-130000", "name": "night", "repo": e.repo, "status": "finished", "target": "flow/night",
+		"flow": "flow-20261220-130000", "title": "night", "name": "night", "repo": e.repo, "status": "finished", "target": "flow/night",
 		"branch": true, "created": "2026-12-20T13:00:00Z", "pr_url": "https://github.com/o/r/pull/30",
 		"plans": []any{
 			map[string]any{"plan": "a", "state": "merged", "run": "a-20261220-130100", "land": "land-20261220-140000",
@@ -322,7 +322,7 @@ func TestFlowListStopResume(t *testing.T) {
 	if isErr {
 		t.Fatalf("error: %s", out)
 	}
-	want := map[string]any{"flows": []any{map[string]any{"flow": "flow-20261220-120000", "name": "n", "repo": e.repo,
+	want := map[string]any{"flows": []any{map[string]any{"flow": "flow-20261220-120000", "title": "n", "name": "n", "repo": e.repo,
 		"status": "running", "created": "2026-12-20T12:00:00Z", "plans": 2.0,
 		"states": map[string]any{"merged": 1.0, "running": 1.0}}}}
 	if got := decodeFlow[map[string]any](t, out); !reflect.DeepEqual(got, want) {

@@ -8,7 +8,7 @@ description: Plan work as packages that run at the same time and run it with wav
 wavego runs a plan as parallel headless Claude Code sessions: one session per package, each in its own
 git worktree and branch, batch after batch. After each batch an integration session merges the packages into the
 feature branch. You reach it through the MCP tools of the `wavego` server (`wave_projects`, `wave_start`,
-`wave_plan`, `wave_status`, `wave_report`, `wave_stop`, `wave_resume`, `wave_queue`, `wave_land`, `wave_answer`, `wave_tickets`, `wave_flow`, `wave_sync`, `wave_test`).
+`wave_plan`, `wave_status`, `wave_report`, `wave_stop`, `wave_resume`, `wave_queue`, `wave_land`, `wave_answer`, `wave_tickets`, `wave_flow`, `wave_sync`, `wave_test`, `wave_look`, `wave_tidy`).
 
 ## When to use it
 

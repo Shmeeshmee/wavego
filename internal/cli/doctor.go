@@ -37,6 +37,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/sched"
 	"github.com/Shmeeshmee/wavego/internal/session"
+	"github.com/Shmeeshmee/wavego/internal/shot"
 	"github.com/Shmeeshmee/wavego/internal/store"
 	"github.com/Shmeeshmee/wavego/internal/testrun"
 	"github.com/Shmeeshmee/wavego/internal/triage"
@@ -242,6 +243,7 @@ func doctor(e doctorEnv) []doctorLine {
 	doctorNotify(e, add)
 	doctorTriage(e, add)
 	doctorPage(e, add)
+	doctorPictures(e, add)
 	doctorRemote(e, add)
 	doctorTickets(e, add)
 	doctorJira(e, add)
@@ -598,6 +600,16 @@ func doctorPage(e doctorEnv, add addFn) {
 	}
 	add(levelOK, "page", "`wavego serve` answers at http://%s/; the page refreshes every %s while something runs and every %s otherwise "+
 		"(serve.refresh_live, serve.refresh_idle; changeable on its Settings page)", sv.Addr, live, idle)
+}
+
+// doctorPictures says whether a browser is there for the pictures of the chat tool wave_look (v2.28 SPEC S7).
+func doctorPictures(e doctorEnv, add addFn) {
+	p, err := shot.Find(e.LookPath)
+	if err != nil {
+		add(levelWarning, "pictures", "%v; install one for the chat tool wave_look, everything else works without", err)
+		return
+	}
+	add(levelOK, "pictures", "%s draws the pictures of the chat tool wave_look", p)
 }
 
 // certWarn is how near its end the remote listener's certificate makes the remote line a warning.
