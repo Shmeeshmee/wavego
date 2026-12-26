@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -665,12 +666,57 @@ func TestCappedSessionRunsInScope(t *testing.T) {
 		t.Fatalf("result %+v", r)
 	}
 	sd := startedData(t, f.rec)
-	if !sd.Capped || sd.Measured != core.MeasuredCgroup || sd.Scope != "wavego-test.scope" || s.Scope() != "wavego-test.scope" || sd.UncappedWhy != "" {
+	if !sd.Capped || sd.Measured != core.MeasuredCgroup || !scopeOf("wavego-test", sd.Scope) || s.Scope() != sd.Scope || sd.UncappedWhy != "" {
 		t.Fatalf("session.started = %+v; want capped true, measured cgroup", sd)
 	}
 	got, _ := os.ReadFile(filepath.Join(f.dir, "scope.txt"))
-	if !strings.Contains(string(got), "--unit=wavego-test.scope") || !strings.Contains(string(got), "MemoryMax=9663676416") {
+	if !strings.Contains(string(got), "--unit="+sd.Scope+" ") || !strings.Contains(string(got), "MemoryMax=9663676416") {
 		t.Fatalf("systemd-run args = %s", got)
+	}
+}
+
+// scopeOf reports whether unit is base, a dash, eight hex digits and ".scope".
+func scopeOf(base, unit string) bool {
+	return regexp.MustCompile("^" + regexp.QuoteMeta(base) + `-[0-9a-f]{8}\.scope$`).MatchString(unit)
+}
+
+// TestResumeGetsItsOwnUnitName: systemd refuses a unit name that is still taken, so a session resumed under the
+// scope name of its first start must ask for another one (v2.32 SPEC S3).
+func TestResumeGetsItsOwnUnitName(t *testing.T) {
+	bin := t.TempDir()
+	// A stand-in for systemd-run that refuses a unit name it has seen: mkdir of one name works once.
+	fake := `#!/bin/sh
+while [ "$1" != "--" ]; do
+	case "$1" in --unit=*) mkdir "$SEEN_UNITS/${1#--unit=}" 2>/dev/null || { echo "Unit ${1#--unit=} was already loaded" >&2; exit 1; } ;; esac
+	shift
+done
+shift
+exec "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SEEN_UNITS", t.TempDir())
+	f := newFixture(t, `echo ran >> runs.txt; cat `+sample("stream-sample.jsonl"))
+	f.l.cfg.Memory.Cap = true
+	f.l.scopes = func() (bool, string) { return true, "" }
+	first := f.start(core.SessionSpec{MemMax: 9 << 30, Scope: "wavego-run-1_2.scope"})
+	if r := f.wait(first); r.Error != "" {
+		t.Fatalf("first start: %+v", r)
+	}
+	second := f.start(core.SessionSpec{MemMax: 9 << 30, Scope: "wavego-run-1_2.scope", ResumeID: sampleSID})
+	if r := f.wait(second); r.Error != "" {
+		t.Fatalf("resume: %+v", r)
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.dir, "runs.txt")); string(b) != "ran\nran\n" {
+		t.Errorf("claude ran %q, want twice", b)
+	}
+	if a, b := first.Scope(), second.Scope(); a == b || !scopeOf("wavego-run-1_2", a) || !scopeOf("wavego-run-1_2", b) {
+		t.Errorf("scopes %q and %q", a, b)
+	}
+	if s := uniqueScope(""); !scopeOf("wavego", s) {
+		t.Errorf("without an asked name: %q", s)
 	}
 }
 

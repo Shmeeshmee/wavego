@@ -97,10 +97,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 	default:
 		var ok bool
 		if ok, why = l.scopes(); ok {
-			scope = spec.Scope
-			if scope == "" {
-				scope = fmt.Sprintf("wavego-%d-%d.scope", os.Getpid(), time.Now().UnixNano())
-			}
+			scope = uniqueScope(spec.Scope)
 			argv = ScopeArgv(scope, spec.MemMax, argv)
 		}
 	}
