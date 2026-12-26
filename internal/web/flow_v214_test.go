@@ -92,7 +92,7 @@ func TestFlowsFormChoices(t *testing.T) {
 	if strings.Contains(body, `value="alpha"`) {
 		t.Error("alpha has an unfinished run and is offered")
 	}
-	if g, ran, b := strings.Index(body, `value="gamma"`), strings.Index(body, "Show plans that already ran (1)"), strings.Index(body, `value="beta"`); !(g < ran && ran < b) {
+	if g, ran, b := strings.Index(body, `value="gamma"`), strings.Index(body, `Show plans that already ran <span class="tally">1</span>`), strings.Index(body, `value="beta"`); !(g < ran && ran < b) {
 		t.Error("beta, which finished a run, is not behind its button")
 	}
 	var p FlowsPage

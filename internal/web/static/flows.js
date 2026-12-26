@@ -172,6 +172,9 @@
       var ran = ev.target.closest('.flow-ran');
       if (ran && ev.target.checked) { // a plan that already ran joins the others, to be put in order with them
         ran.parentNode.querySelector('.flow-fresh').appendChild(ev.target.closest('li'));
+        var left = ran.querySelectorAll('.flow-pick').length;
+        ran.querySelector('summary .tally').textContent = String(left);
+        ran.hidden = !left;
         ev.target.focus();
       }
       hint();
