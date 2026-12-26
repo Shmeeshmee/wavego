@@ -298,7 +298,8 @@ type RunPage struct {
 	UnusedInlinedFiles int   `json:"unused_inlined_files"`
 	UnusedKnown        bool  `json:"unused_known"`
 	// UnusedInlinedText is UnusedInlined for a person: "12.5 KB".
-	UnusedInlinedText string `json:"-"`
+	UnusedInlinedText string  `json:"-"`
+	view              runView // what only the page draws (runpage.go)
 }
 
 // CheckoutView is the folder a run works in and whether it is the main checkout (the owner's folder).
@@ -504,6 +505,7 @@ type PkgPage struct {
 	MemoryPager Pager `json:"memory_pager"`
 	// Numbers is the block of the package's turns, context and brief (v1.8 SPEC §6).
 	Numbers PkgNumbers `json:"numbers"`
+	view    runView    // what only the page draws (runpage.go)
 }
 
 // PkgNumbers is what a package's sessions and brief came to: the turns of all its sessions, the context of
@@ -1047,6 +1049,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	}
 	p.Actions = runActions(p.Run.ID, p.Run.Status, st.Kind, st.After)
 	p.Triage = triageView(st.Triage, run.Dir())
+	p.view = s.runView(p.Run, sum)
 	o := st.Outcome
 	p.Outcome = OutcomeView{Resumes: o.Resumes, FailedIntegrations: o.FailedIntegrations, RateLimitPauses: o.RateLimitPauses,
 		PressureStops: o.PressureStops, Uncapped: o.Uncapped, PRURL: o.PRURL, PRMerged: sum.Outcome.PRMerged,
@@ -1169,6 +1172,7 @@ func (s *Server) pkgData(r *http.Request) (any, error) {
 	}
 	p := PkgPage{RunID: st.ID, Project: st.Project, RunStatus: st.Status, Pkg: row, Tools: []ToolRow{}, Checks: []CheckView{},
 		Memory: []MemPoint{}, Transcript: []Entry{}, TranscriptFrom: from, TranscriptPrev: -1, TranscriptNext: -1, Live: active(st.Status) && !finalStatus(row.Status)}
+	p.view = s.pkgView(st, pkg, filepath.Dir(filepath.Dir(dir)))
 	p.noteQueued(evs, pkg)
 	p.Pkg.noteQueued(queuedOf(evs))
 	p.Numbers = pkgNumbers(evs, pkg, dir)

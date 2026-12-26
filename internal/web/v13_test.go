@@ -144,7 +144,7 @@ func TestUncappedPressureAndBudget(t *testing.T) {
 	if n := strings.Count(body, `class="mark uncapped"`); n != 1 {
 		t.Fatalf("%d uncapped marks on the run page, want 1 (only 1.1)", n)
 	}
-	if body := f.page(t, "/runs/"+r.ID()+"/1.1", "(tree)", "uncapped", "stopped by the memory guard 1 times"); strings.Contains(body, "class <code>") {
+	if body := f.page(t, "/runs/"+r.ID()+"/1.1", "(tree)", "uncapped", "stopped by the memory guard 1 time<"); strings.Contains(body, "class <code>") {
 		t.Fatal("a package queued without a class shows one")
 	}
 	// The services of a package come from its pkg.queued (v1.4).

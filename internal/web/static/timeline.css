@@ -1,5 +1,7 @@
 /* The run page's timeline and forecast (templates/timeline.html). Colours are the status colours of style.css.
-   The SVG has no viewBox, so its text and rows keep their pixel sizes at any width (v1.8 SPEC §6). */
+   The SVG has no viewBox, so its text and rows keep their pixel sizes at any width (v1.8 SPEC §6). The section takes the page's
+   whole width, past the column of a reading page (v2.28). */
+body:not([data-wide]) main > #timeline { width: 100%; }
 .timeline-summary { color: var(--muted); margin: .2em 0 .6em; }
 .timeline-summary span { color: var(--fg); }
 .forecast { margin: .4em 0 .8em; }
@@ -12,14 +14,23 @@
 .timeline-missing ul { margin: .2em 0 .6em; }
 .timeline-chart { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: start; }
 .timeline-labels { list-style: none; margin: 0; padding: 0; font-size: 13px; }
-.timeline-labels li { height: 28px; line-height: 28px; white-space: nowrap; }
+.timeline-labels li { height: 34px; line-height: 34px; white-space: nowrap; }
 .timeline-labels .timeline-axis-gap { height: 26px; }
+.timeline-labels .timeline-axis-gap.cut-axis { height: 44px; }
 .timeline-labels .row-integration { color: var(--muted); }
 .timeline-svg { display: block; width: 100%; overflow: visible; }
 .timeline-svg text { font-size: 12px; fill: var(--fg); font-family: inherit; }
-.timeline-svg .tick-label { fill: var(--muted); font-size: 12px; }
+.timeline-svg .tick-label, .timeline-svg .gap-label { fill: var(--muted); font-size: 12px; }
 .timeline-svg .tick { stroke: var(--line); stroke-width: 1; }
 .timeline-svg .row-line { stroke: var(--line); stroke-width: .5; }
+.timeline-svg .bar { rx: 5px; }
+.timeline-svg .bar-checking { rx: 3px; }
+/* the row under the pointer: a rectangle under its bars that is seen only then */
+.row-light { fill: transparent; transition: fill .12s ease; }
+.row:hover .row-light { fill: var(--surface-2); }
+/* an idle gap that was cut out of the axis */
+.gap-break { fill: url(#timeline-hatch); }
+.hatch { stroke: var(--muted); stroke-width: 2; stroke-opacity: .45; }
 .bar-queued, .key-queued { fill: var(--muted-bg); background: var(--muted-bg); stroke: var(--line); }
 .bar-running, .key-running { fill: var(--running); background: var(--running); }
 .bar-checking, .key-checking { fill: var(--done); background: var(--done); }
@@ -28,5 +39,7 @@
 .bar-ci, .key-ci { fill: color-mix(in srgb, var(--running) 45%, var(--surface)); background: color-mix(in srgb, var(--running) 45%, var(--surface)); }
 .bar-merging, .key-merging { fill: var(--accent); background: var(--accent); }
 .timeline-legend { color: var(--muted); font-size: var(--fs-s); }
-.timeline-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 .2em 0 .8em; vertical-align: middle; }
+.timeline-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 .2em 0 .8em; vertical-align: middle; }
 .timeline-legend .key:first-child { margin-left: 0; }
+@media not all and (min-width: 1000px) { .timeline-svg .tick-label:nth-of-type(even) { display: none; } }
+@media not all and (min-width: 700px) { .timeline-svg .tick-label:not(:nth-of-type(4n + 1)) { display: none; } }

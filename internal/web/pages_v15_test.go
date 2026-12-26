@@ -114,8 +114,8 @@ func TestModelEffortServicesClass(t *testing.T) {
 		t.Errorf("old package page estimate %q", got)
 	}
 	pkg = f.page(t, "/runs/"+r.ID()+"/1.2")
-	if got := factOf(t, pkg, "measured"); got != "-" {
-		t.Errorf("package without model measured: %q, want a dash", got)
+	if got := factOf(t, pkg, "measured"); got != "" {
+		t.Errorf("package without model measured: %q, want nothing", got)
 	}
 	for _, class := range []string{"model", "effort"} {
 		if got := factOf(t, pkg, class); got != "" {
@@ -207,7 +207,7 @@ func TestContainersSectionPlaced(t *testing.T) {
 		}
 		ids = append(ids, m[3])
 	}
-	if got := strings.Join(ids, ","); got != "pkg-head,session-numbers,containers,report,tools,checks,memory,transcript" {
+	if got := strings.Join(ids, ","); got != "pkg-head,report,tools,checks,memory,session-numbers,containers,transcript" {
 		t.Fatalf("package page sections %s", got)
 	}
 }
