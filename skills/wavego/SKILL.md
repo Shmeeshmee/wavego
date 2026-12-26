@@ -58,8 +58,7 @@ The loop:
 No other file is accepted. A file may be 512 KB, a plan 4 MB and 200 files. A plan has no `PROGRESS.md`: wavego
 records the progress.
 
-`wave_plan` also has `get` (`name`, optionally `file`), `list` (with each plan's last run) and `remove` (refused
-while a run of it is active or waiting). Putting a name again replaces the plan; an existing run keeps its copy
+`wave_plan` also has `get`, `list` and `remove` (refused while a run of it is active or waiting). Putting a name again replaces the plan; an existing run keeps its copy
 unless a stopped one is resumed with `wave_resume` `reload_plan: true` (`wavego resume <run-id> --reload-plan`;
 refused for a repository's plan folder). Sessions read the whole plan in the run's folder.
 
@@ -89,12 +88,12 @@ Tab-separated. Header lines are `# key: value`; any other `#` line is a comment.
 # type: feature
 # turns: 40
 # merge-check: make check
-# package	after	tickets	title	hold	model	effort	type
-0.1	-	-	The item type and its store interface	-	-	-	contracts
-1.1	0.1	-	Storage of items	-	-	-	feature
-1.2	0.1	-	Due dates	-	-	high	feature
-1.3	-	-	Docs of the item format	-	-	-	docs
-2.1	1.1 1.2	-	The list page	hold	-	-	feature
+# package	after	tickets	title	hold	model	effort	type	services
+0.1	-	-	The item type and its store interface	-	-	-	contracts	none
+1.1	0.1	-	Storage of items	-	-	-	feature	db
+1.2	0.1	-	Due dates	-	-	high	feature	none
+1.3	-	-	Docs of the item format	-	-	-	docs	none
+2.1	1.1 1.2	-	The list page	hold	-	-	feature	db,cache
 ```
 
 **Write new plans as graphs**, with the `after` column. The older form has `# batch:` lines in its place; use it only
@@ -126,8 +125,7 @@ Header keys:
 - `pr`: `none`, `plan` (one pull request at the end) or `batch` (one stacked pull request per batch; refused with `after`).
 - `mcp`: `none` (sessions start without the user's MCP servers) or `inherit`.
 - `purge`: `plan` (remove the plan folder from the feature branch at the end) or `keep`; a stored plan ignores it.
-- `services`: the default of the `services` column (below).
-- `integrate-services`: what integration sessions may start; default: `services`.
+- `services`, `integrate-services`: defaults of the `services` column and of integrations (else `services`).
 - `type`: the default of the `type` column (below).
 - `turns`: the default turn budget of a package, a whole number such as `40`; without it, wavego estimates one.
 - `batch`: the older form: one line per batch, in order, listing its package ids.
@@ -141,20 +139,22 @@ position):
 - `title`: a short title.
 - `hold`: `hold` keeps the package and what waits on it from starting (in batches: stops the run before its batch).
 - `model`, `effort`: this package's, over the header's.
-- `services`: the containers the package may start: `none`, `all`, or compose service names separated by
-  commas. Empty or `-`: the plan's `# services:`; with the column and no header, `none`.
+- `services`: what it may start (below).
 - `type`: what kind of work it is (below). Empty or `-`: the plan's `# type:`.
 - `turns`: this package's turn budget, a whole number. Empty or `-`: the header's `# turns:`, else an estimate.
 
 Empty or `-` is unset. Errors name the ids: an unknown id in `after`, a package after itself, a circle, a duplicate
 row, a package in two batches or without a row.
 
-### Services: when to use `none`
+### Services: give every package its `services`
 
-Add the `services` column whenever the repository has a compose file. Give `none` to every package that needs
-no container (unit tests with fakes, documentation, the CLI): it is estimated at 2 GB until learned, so several run at
-once. Give a list (`db` or `db,cache`) to one whose tests need exactly those, and `all` only to one that needs the
-whole stack. Without the column or header every session may start anything and counts as a full stack.
+With a compose file, fill the column in every row: `none`, the names its tests need (`db,cache`), or `all` for the
+whole stack. Without column and header every session holds a full stack's memory.
+
+Containers run only for `wavego check --services db -- <command>`, so many sessions run beside few stacks. Keep tests
+with services to the packages that need them. wavego runs the `merge-check` and integration lines without the flag:
+keep the merge check free of services. Status 75 means run the check again, not a failure. More:
+`docs/COMMANDS.md`, "Services of a check".
 
 ### IMPLEMENTATION_PLAN.md
 
@@ -263,7 +263,7 @@ upgrade: `wavego tickets timer install` again.
 | `wave_report` | when a run has ended or stopped: a summary by default (status, outcome, the package table, totals, warnings, questions for a person, what is left, and which reports exist); `full: true` for the whole run report; one package's report with `pkg` (`1.2`, `batch-1`, `join-1`). Start with the summary. Reading a finished run's report marks it read. |
 | `wave_stop` | the user wants a run stopped: drains by default (running sessions finish); `now` stops them at once. Cancels a waiting run. |
 | `wave_resume` | a stopped run should go on, after its cause was fixed (read the triage diagnosis first, below); `unhold` (package ids, or `["all"]`) releases holds, see "A run stopped by a hold"; `reload_plan: true` after `wave_plan` `put` revised a stored plan whose run stopped, so the run takes the revised plan (refused for a plan folder in a repository); `note`: the owner's own words for the resumed sessions |
-| `wave_queue` | sessions wait and the user wants to know why: memory, the session limit, or a pause after a rate limit and when it ends; it also shows the memory estimate per project with its `class` (`bare`, `stack`, `svc:...`) and where it comes from |
+| `wave_queue` | sessions wait and the user wants to know why: memory, the session limit, or a pause after a rate limit and when it ends; containers up or waited for (waiting is not stuck), memory estimates |
 | `wave_answer` | the user asks what is waiting on them, or gives an answer: `list`, or `answer` with `id`, `text` and `verdict` (`confirm` or `overrule` for a default). See "Questions for the owner". |
 | `wave_land` | the user has reviewed pull requests and asks to land them. `repo`; `prs` (numbers) or `all`; `dry_run` first; `no_merge` to stop short of the merge; `reviewed` only as below. Returns the run id, or with `dry_run` what it read and would do. |
 | `wave_flow` | the user asked for stored plans to run one after another and land on their own: `create` (`repo`, `plans`; `name`, `branch`, `dry_run`), `status`, `list`, `stop`, `resume` (`flow`). See "Flows". |
@@ -484,7 +484,7 @@ The user is notified when a run ends or needs them. Do not poll.
   write to it, `/api/settings`, `/api/views` or a run's actions yourself.
 - **Reports** (`/reports`), **Removed** (`/removed`).
 - **Flows** (`/flows`): the user's flows and their plans; its Start, Stop and Resume buttons are the user's.
-- **Containers** on run and package pages: a package's containers and logs.
+- **Containers**: the Queue and run pages; logs on package pages.
 
 ## What a report holds
 

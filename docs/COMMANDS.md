@@ -19,7 +19,7 @@ wavego logs <run-id> <pkg|batch-N|join-K> [-f] [--raw] [--from N]
 wavego queue                                             what runs, what waits, and why
 wavego questions [--all] [--json]                        the open questions: what waits on you, defaults to review
 wavego answer <id> [--confirm | --overrule] [<text> | -]  answer a question (- reads standard input)
-wavego check [--name N] [--tail N] [--no-slot] -- <command>...  quiet check wrapper
+wavego check [--name N] [--tail N] [--no-slot] [--services A,B [--hold D]] -- <command>...  quiet check wrapper
 wavego serve [--addr 127.0.0.1:7878] [--open] [--remote <host:port> [--public <host[:port]>]]  the web page (--remote: for paired phones, TLS)
 wavego pair [--list | --remove <name>]                   pair a phone with the page's remote listener
 wavego mcp                                               MCP server on stdio
@@ -195,6 +195,33 @@ tests), which integrations and the last package run. A plan names the set in eac
 An older command form also works: `wavego <plan> --all --max N --headless` is `wavego run <plan> --all --max N`
 (`--headless` does nothing), and `wavego <plan> --resume-batches` is `wavego resume <plan>`.
 
+### Services of a check
+
+`wavego check --services db,cache -- <command>` runs a command that needs containers. They run while a check needs
+them, not for the whole session ([why](DESIGN.md#two-budgets-sessions-and-containers)).
+
+- It takes a check slot, then a **lease** for the containers, starts exactly these services of the worktree's own
+  compose project, waits until they are healthy (running, for one without a health check), runs the command and
+  prints as usual. Services that already run are used as they are. `--services all` is the whole compose file.
+- A service the plan's [`services`](PLAN_FORMAT.md#services) does not allow the package is refused, with what it may
+  start. That, a flag without a name and a bad `--hold` exit with status 2.
+- **Status 75**: no room within [`containers.wait`](SETTINGS.md#settings). One line, such as
+  `waiting for containers: place 2 of 3, about 3 min; run the same command again`. It is not a failed check: run
+  the same command again. The place is kept for 5 minutes.
+- Services that are not healthy within `containers.start` fail the check, with the last 20 log lines of each.
+- After the command the stack stays up, **idle**, for the next check. It is stopped (not removed, the data stays)
+  after `containers.idle`, or at once when another request does not fit. `--hold 10m` (at most 30m, inside a session
+  only) keeps it up for work by hand; a held stack is not stopped for others.
+- Outside a session the check owns the lease and stops the containers at the end, unless some ran before.
+- With `containers.mode = "session"` there is no lease and no waiting: the check starts what does not run, and it
+  stays up.
+
+`wavego queue` adds a `containers:` line with the tables CONTAINERS (testing, idle, held) and WAITING FOR CONTAINERS.
+`status` and `watch` say which package waits for containers or has them up; `status` has a `containers:` line, and
+`status --json` per package `containers` (`state`, `since`, `services`, `waited_ms`, `up_ms`, `peak_bytes`). The run
+report has a "Containers" table: per package the time waited and up and the peak, and the total. `wavego doctor`'s
+`compose` line says whether `docker compose` can do this and how many stacks fit now.
+
 ### What a session starts with
 
 A package's brief carries the files its **Reads** line names, so the session starts with them instead of
@@ -237,7 +264,7 @@ waiting run. One run can wait for a given run. wavego never switches the main ch
 
 Every session's memory is measured while it runs: from its systemd scope (cgroup) when it has one, else as the
 sum of the resident memory of its process tree, read from `/proc`. The first sample is taken one second after the
-start, then every five seconds; Docker containers of the worktree are added. A session whose memory could not
+start, then every five seconds; Docker containers of the worktree are added where the session's lease counts them. A session whose memory could not
 be measured records no peak, and the run warns.
 
 With `memory.cap = true` each session runs in a systemd user scope with a hard cap (`MemoryMax`). wavego finds
@@ -253,17 +280,12 @@ same run already use the measured figure. A plan's `# mem:` comes first; before 
 `memory.default_estimate` applies. `wavego queue` lists the estimate per project and kind, where it comes from
 (`learned from N sessions` or `default`) and the last peaks.
 
-A plan says which containers each package needs in a `services` column of RUN.tsv (default for the plan:
-`# services:`): `none`, `all`, or a list of the compose file's service names. Use `none` for every package that
-needs no database or other container, such as code with unit tests and fakes, docs or the CLI: it may start no
-container, gets the small `memory.bare_estimate` (1 GB) before anything is learned, and so many more of them
-run at once. A list allows exactly those services in the worktree's own compose project; `all` the whole stack.
-A plan with neither the column nor the header is unchanged. Estimates are learned per class (`bare`, `stack`,
-`svc:<list>`); a service that ran without being allowed is a warning in the report. Details in
-[docs/PLAN_FORMAT.md](PLAN_FORMAT.md).
+A plan says which containers each package may start with [`services`](PLAN_FORMAT.md#services). Sessions of such a
+plan are counted without containers, and each stack has a lease of its own
+([two budgets](DESIGN.md#two-budgets-sessions-and-containers)).
 
-The pressure guard works across the machine. When available memory falls below `memory.floor` while sessions
-run, exactly one guard acts at a time (the shared queue's lock). It picks the youngest session admitted on the
+The pressure guard works across the machine. An idle stack of containers goes first. When available memory falls
+below `memory.floor` while sessions run, exactly one guard acts at a time (the shared queue's lock). It picks the youngest session admitted on the
 machine, of any run or land, and writes a stop request for it into the queue; integration sessions are never
 chosen, and a package is chosen before a land of the same age. The process that owns the session polls for stop
 requests every 2 seconds and stops it (SIGTERM to its process group, SIGKILL ten seconds later); a request nobody

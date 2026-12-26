@@ -24,7 +24,8 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 | Pull requests are opened by wavego, with GitHub Copilot requested as reviewer; a run never merges. | A person reads every change before it lands. |
 | `wavego land` merges only what a reviewer answered, and does exactly what the review asked: approve merges, comments are fixed then merged, a change request is fixed and waits for the reviewer. The same answers can be given as `/land`, nothing, or `/hold` in a comment. | A person reviews first; GitHub does not let an author approve their own pull request, so a word in a comment must do. |
 | A land never merges with a failing or pending check, a conflict or an unanswered comment, never forces a push and never uses administrator rights. | Landing is only worth automating if it can be left alone. |
-| A package says which containers it needs (`services`); memory is learned separately for packages with and without containers. | Most packages need no database; estimating them like the whole stack kept the machine half idle. |
+| A package says which containers it may start (`services`), and they have a lease of their own, held from the check that needs them until they are idle. | A package needs its database for minutes; holding the stack's memory for the whole session let few packages fit. |
+| `wavego check` does not guess that a command needs a service; the session passes `--services`. | A guess would start a stack for the wrong command, or miss one silently; a test that cannot connect says so. |
 | `run --prepare` makes the branch and commits the plan folder alone, and refuses when anything else is uncommitted. | A chat that wrote a plan can start it without a terminal, and nothing but the plan is ever committed for you. |
 | The MCP server serves only the repositories in an allow list (edited with `wavego allow`, never through the server), has no rollback and returns no transcript. | A chat may start work, not undo it or read every session. |
 | The only dependency is cobra. No database, no MCP SDK, no TOML library. | Less to build, to update and to trust. |
@@ -358,20 +359,38 @@ their PATH.
 
 - Every session, of any run of any repository, takes a lease from one queue before it starts. Integration
   sessions too.
-- Every lease has a class: `bare` (a package with services `none`), `stack` (`all`, or a plan without the
-  services setting) or `svc:<sorted list>`. The estimate: the plan's `# mem:` if set; else 1.15 × the 90th
-  percentile of the last ten measured peaks for the project, kind and class; else `memory.bare_estimate` (1 GB)
-  for `bare` and `memory.default_estimate` (6 GB) for the others. Never below 2 GB (512 MB for `bare`). Docker memory is not
+- Every lease has a class: `bare` (no containers in it), `stack` (the whole compose file) or `svc:<sorted list>`.
+  The estimate: the plan's `# mem:` if set; else 1.15 × the 90th percentile of the last ten measured peaks for the
+  project, kind and class; else the default below. Never below 2 GB (512 MB for `bare`). Docker memory is not
   sampled for `bare` sessions.
-- Services: RUN.tsv's `services` column and `# services:` header (`none`, `all` or compose service names;
-  `# integrate-services:` for integrations). A plan with either tells each session in its brief what it may
-  start (`docker compose up -d <services>` in the worktree's own project); afterwards the worktree's compose
-  projects are looked at and a service that ran without being allowed is a warning naming it, never a failure.
-  A service name the compose file lacks is an error at `--dry-run` and at the start.
-- A lease is granted when the estimate fits in available memory minus the reserve minus the unused part of every
-  running lease's estimate, fewer than `memory.max_sessions` leases run on the machine, and fewer than `--max`
+- Services: RUN.tsv's [`services`](PLAN_FORMAT.md#services). A plan that uses it tells each session in its brief what
+  it may start and to run it through [`wavego check --services`](COMMANDS.md#services-of-a-check); afterwards the
+  worktree's compose projects are looked at and a service that ran without being allowed is a warning naming it, never
+  a failure. A service name the compose file lacks is an error at `--dry-run` and at the start.
+- A session lease is granted when the estimate fits in available memory minus the reserve minus the unused part of
+  every running lease's estimate, fewer than `memory.max_sessions` sessions run on the machine, and fewer than `--max`
   run in this run. First come, first served; a later request may go first only when the head does not fit and
   has waited less than 10 minutes.
+
+### Two budgets: sessions and containers
+
+Sessions and containers are counted apart and draw on the same free memory.
+
+- **Sessions** of a plan with `services` are all class `bare`: their estimate has no containers in it
+  (`memory.bare_estimate`, 1 GB, until learned), so many run at once, up to `memory.max_sessions` and `--max`.
+- **Containers** have a lease of the kind `containers`, class `stack` or `svc:<list>`, learned from the measured
+  memory of the containers; before that 2 GB for a list and `memory.default_estimate` for the whole stack. Their
+  number is limited by memory and `containers.max`, not by the session limits.
+- A plan without `services`, and land, deploy and test sessions, have one lease with everything in it. Its sessions
+  are not told to use `--services`; one that does is counted a second time. `containers.mode = "session"` counts
+  every plan this way.
+
+The check asks for the lease, after its check slot, so that nobody waits for a slot while holding containers others
+want. The lease belongs to the run's supervisor, which measures each stack, stops an idle one after
+`containers.idle` or when a waiting request does not fit, and leaves neither containers nor leases behind when a
+package or the run ends. Among requests of one run the highest score of the moment goes first; between runs, first
+come; a container request goes before a session request, since finishing work frees more than starting it.
+
 - Leases of dead owners are released by whoever looks next.
 - With systemd user scopes each session runs in one with `MemoryMax = max(1.5 × estimate, 8 GB)` and swap off.
   `--force` skips the memory test, never the cap.
@@ -674,6 +693,9 @@ merge); the forecast as at a run's start is kept in the
 history for the Overview's accuracy insight. The **insights** of the Overview (`Query.Insights`): forecast
 against actual, causes of stops, cost of rework, parallelism and cache share. **Compare**
 (`/compare?a=&b=`) sets two runs side by side, totals first, then packages matched by id.
+
+Waits and stacks are `containers` events; the Queue page, the run page, the timeline and the run report read them
+([The web page](PAGE.md)).
 
 The **Containers** panel asks Docker (`internal/dockerx`) for the containers of the compose projects of a
 package's worktree, by name from its own list, never from the address alone, and reads a container's log on
