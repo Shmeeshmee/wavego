@@ -129,7 +129,7 @@ func TestTimelineTextKeepsItsSize(t *testing.T) {
 	short := sampleTimeline()
 	long := sampleTimeline()
 	long.End, long.Wall = tlStart.Add(10*time.Hour), 10*time.Hour
-	long.Rows[3].Spans[0].End = long.End // still queued, so nothing is idle
+	long.Rows[3].Spans[1].End = long.End // still running, so nothing is idle
 	a, _ := tlFragment(t, &fakeTLQuery{tl: short, fc: sampleForecast()})
 	b, _ := tlFragment(t, &fakeTLQuery{tl: long, fc: sampleForecast()})
 	ha, hb := heightsOf(a), heightsOf(b)

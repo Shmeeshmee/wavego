@@ -1813,7 +1813,10 @@ func (a pkgSum) row(shown int) *TotalRow {
 	default:
 		t.Label += " and " + countWords(a.integrations, "integration", "integrations")
 	}
-	peak := TotalCell{Text: fmtBytes(a.peak), Num: true, Title: "the highest peak of a session, not a sum"}
+	peak := TotalCell{Num: true}
+	if a.peak > 0 {
+		peak.Text, peak.Title = fmtBytes(a.peak), "the highest peak of a session, not a sum"
+	}
 	return t.add(textCell(fmt.Sprintf("%d done, %d not done, %d held", a.done, a.notDone, a.held)),
 		tokensSplit(a.usage, 4), numCell(fmtDur(a.session)), tokensCell(a.usage.Total()), costCell(a.usage.CostUSD, a.partial),
 		peak, blankCell(3))

@@ -133,7 +133,7 @@ func (s *Server) timelineFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b strings.Builder
-	if err := t.Execute(&b, timelineView(tl, fc, fcErr, s.loc)); err != nil {
+	if err := t.Execute(&b, timelineView(tl, s.stopsOf(tl.Run), fc, fcErr, s.loc)); err != nil {
 		http.Error(w, "web: render timeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -174,6 +174,43 @@ func (s *Server) timelineOf(id string, always bool) (tl core.Timeline, fc core.F
 	return tl, fc, fcErr, nil
 }
 
+// stopsOf are the stretches the run was stopped, from its events: from each end, or from the last event before a
+// start when the supervisor was killed and wrote no end, to the start that resumed it.
+func (s *Server) stopsOf(id string) []tlGap {
+	run, err := s.st.OpenRun(id)
+	if err != nil {
+		return nil
+	}
+	evs, err := run.Events()
+	if err != nil {
+		return nil
+	}
+	return stopsIn(evs)
+}
+
+func stopsIn(evs []core.Event) []tlGap {
+	var out []tlGap
+	var ended, last time.Time
+	started := false
+	for _, e := range evs {
+		switch e.Type {
+		case core.EvRunFinished:
+			ended = e.Time
+		case core.EvRunStarted:
+			from := ended
+			if from.IsZero() {
+				from = last
+			}
+			if started && e.Time.After(from) {
+				out = append(out, tlGap{from, e.Time})
+			}
+			started, ended = true, time.Time{}
+		}
+		last = e.Time
+	}
+	return out
+}
+
 // capSentence makes a message a sentence: a capital first letter and a full stop.
 func capSentence(s string) string {
 	s = sentence(s)
@@ -183,8 +220,9 @@ func capSentence(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// timelineView lays out the timeline: x follows the time from the run's start to its end.
-func timelineView(tl core.Timeline, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
+// timelineView lays out the timeline: x follows the time from the run's start to its end, less the idle gaps. stops
+// are the stretches the run was stopped.
+func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
 	v := TimelineView{Run: tl.Run, Missing: tl.Missing, Summary: timelineSummary(tl, tl.Wall)}
 	if tl.Active {
 		v.Forecast = forecastView(fc, fcErr, loc)
@@ -197,13 +235,15 @@ func timelineView(tl core.Timeline, fc core.Forecast, fcErr error, loc *time.Loc
 	if end.Before(start) || end.Equal(start) {
 		end = start.Add(time.Second)
 	}
-	ax := newAxis(tl, start, end)
+	ax := newAxis(tl, stops, start, end)
 	axisH := tlAxis
 	if len(ax.gaps) > 0 {
 		axisH += tlGapBand
 	}
 	if len(ax.gaps) > 0 {
-		v.Summary = timelineSummary(tl, tl.Wall-ax.idle())
+		worked := tl
+		worked.Sessions -= ax.hidden(tl.Rows)
+		v.Summary = timelineSummary(worked, tl.Wall-ax.idle())
 	}
 	v.RowH, v.AxisH = tlRow, axisH
 	v.Height = axisH + float64(len(tl.Rows))*tlRow + tlBottom
@@ -220,9 +260,20 @@ func timelineView(tl core.Timeline, fc core.Forecast, fcErr error, loc *time.Loc
 			rv.Link = "/runs/" + urlPath(tl.Run) + "/" + urlPath(string(row.Pkg))
 		}
 		for _, sp := range drawOrder(row.Spans) {
-			bar := timelineBar(sp, ax, top, loc)
-			present[bar.key] = true
-			rv.Bars = append(rv.Bars, bar)
+			pieces := ax.pieces(sp)
+			for _, p := range pieces {
+				bar := timelineBar(sp, p, ax, top, loc)
+				present[bar.key] = true
+				rv.Bars = append(rv.Bars, bar)
+			}
+			if len(pieces) == 0 { // all of it is in a break, whose title then says it
+				for j, g := range ax.gaps {
+					if !sp.Start.Before(g.from) && !sp.End.After(g.to) {
+						v.Gaps[j].Title += "; " + rv.Label + " " + spanTitle(sp, loc)
+						break
+					}
+				}
+			}
 		}
 		v.Rows = append(v.Rows, rv)
 	}
@@ -256,7 +307,7 @@ func drawOrder(spans []core.Span) []core.Span {
 	return out
 }
 
-// tlGap is one stretch of time with no bar.
+// tlGap is one stretch of time: idle, stopped, or a piece of a bar.
 type tlGap struct{ from, to time.Time }
 
 func (g tlGap) took() time.Duration { return g.to.Sub(g.from) }
@@ -267,18 +318,23 @@ type tlAxisMap struct {
 	gaps       []tlGap
 }
 
-// newAxis finds the idle gaps of a timeline: the stretches no span of any row covers, also before the first one
-// and after the last. A timeline whose spans take no time at all is not cut.
-func newAxis(tl core.Timeline, start, end time.Time) tlAxisMap {
+// newAxis finds the idle gaps of a timeline: the stretches in which nothing works, also before the first bar and
+// after the last. A queued or paused package does not work, and nothing does while the run is stopped, whatever
+// bar spans it. A timeline in which nothing worked yet is not cut.
+func newAxis(tl core.Timeline, stops []tlGap, start, end time.Time) tlAxisMap {
 	ax := tlAxisMap{start: start, end: end}
-	var spans []core.Span
+	var work []tlGap
 	for _, row := range tl.Rows {
-		spans = append(spans, row.Spans...)
+		for _, sp := range row.Spans {
+			if sp.State != core.SpanQueued && sp.State != core.SpanPaused {
+				work = append(work, without(tlGap{sp.Start, sp.End}, stops)...)
+			}
+		}
 	}
-	if len(spans) == 0 {
+	if len(work) == 0 {
 		return ax
 	}
-	sort.Slice(spans, func(i, j int) bool { return spans[i].Start.Before(spans[j].Start) })
+	sort.Slice(work, func(i, j int) bool { return work[i].from.Before(work[j].from) })
 	least := max(tlGapMin, end.Sub(start)/tlGapShare)
 	busy := start // up to here the axis is covered or a gap was looked at
 	look := func(to time.Time) {
@@ -286,12 +342,12 @@ func newAxis(tl core.Timeline, start, end time.Time) tlAxisMap {
 			ax.gaps = append(ax.gaps, g)
 		}
 	}
-	for _, sp := range spans {
-		if sp.Start.After(busy) {
-			look(earlier(sp.Start, end))
+	for _, w := range work {
+		if w.from.After(busy) {
+			look(earlier(w.from, end))
 		}
-		if sp.End.After(busy) {
-			busy = sp.End
+		if w.to.After(busy) {
+			busy = w.to
 		}
 	}
 	look(end)
@@ -299,6 +355,50 @@ func newAxis(tl core.Timeline, start, end time.Time) tlAxisMap {
 		ax.gaps = nil
 	}
 	return ax
+}
+
+// without is what is left of a stretch outside the cuts, which are in order. A stretch of no length stays whole
+// unless it is inside a cut.
+func without(s tlGap, cuts []tlGap) []tlGap {
+	var out []tlGap
+	from, cut := s.from, false
+	for _, c := range cuts {
+		if !c.to.After(from) {
+			continue
+		}
+		if !c.from.Before(s.to) {
+			break
+		}
+		if c.from.After(from) {
+			out = append(out, tlGap{from, c.from})
+		}
+		from, cut = c.to, true
+	}
+	if !cut || from.Before(s.to) {
+		out = append(out, tlGap{from, s.to})
+	}
+	return out
+}
+
+// pieces are the parts of a span that are drawn: a bar is clipped at the breaks.
+func (ax tlAxisMap) pieces(sp core.Span) []tlGap { return without(tlGap{sp.Start, sp.End}, ax.gaps) }
+
+// hidden is the time the running bars claim inside the gaps: a session whose end was never recorded, as the
+// supervisor was killed, seems to run until the resume.
+func (ax tlAxisMap) hidden(rows []core.TimelineRow) time.Duration {
+	var d time.Duration
+	for _, row := range rows {
+		for _, sp := range row.Spans {
+			if sp.State != core.SpanRunning {
+				continue
+			}
+			d += sp.End.Sub(sp.Start)
+			for _, p := range ax.pieces(sp) {
+				d -= p.took()
+			}
+		}
+	}
+	return d
 }
 
 func earlier(a, b time.Time) time.Time {
@@ -380,9 +480,10 @@ func roughDur(d time.Duration) string {
 	return strconv.Itoa(int(d.Round(24*time.Hour)/(24*time.Hour))) + " days"
 }
 
-// timelineBar is one span: a full-height bar, or a thinner one centred over the running bar for a check.
-func timelineBar(sp core.Span, ax tlAxisMap, top float64, loc *time.Location) TimelineBar {
-	x0, x1 := ax.x(sp.Start), ax.x(sp.End)
+// timelineBar is one piece of a span, with the times of the whole span in its title: a full-height bar, or a thinner
+// one centred over the running bar for a check.
+func timelineBar(sp core.Span, piece tlGap, ax tlAxisMap, top float64, loc *time.Location) TimelineBar {
+	x0, x1 := ax.x(piece.from), ax.x(piece.to)
 	w := x1 - x0
 	if w < tlMinBar {
 		w = tlMinBar
