@@ -1,13 +1,13 @@
 ---
 name: wavego
-description: Plan work as packages that run at the same time and run it with wavego, which starts one headless Claude Code session per package in its own git worktree, batch after batch, through the wavego MCP tools. Plans are submitted to wavego's plan store, not written into repositories. Use when the user asks for an implementation plan to run unattended, an overnight or batch run, to start, follow, stop or resume a wavego run, to read a run's reports, or to land pull requests they have reviewed.
+description: Plan work as packages that run at the same time and run it with wavego, which starts one headless Claude Code session per package in its own git worktree as soon as what it waits on is merged, through the wavego MCP tools. Plans are submitted to wavego's plan store, not written into repositories. Use when the user asks for an implementation plan to run unattended, an overnight or batch run, to start, follow, stop or resume a wavego run, to read a run's reports, or to land pull requests they have reviewed.
 ---
 
 # wavego
 
 wavego runs a plan as parallel headless Claude Code sessions: one session per package, each in its own
-git worktree and branch, batch after batch. After each batch an integration session merges the packages into the
-feature branch. You reach it through the MCP tools of the `wavego` server (`wave_projects`, `wave_start`,
+git worktree and branch. A plan is a **graph**: each package names what it waits on and starts when that is merged
+into the feature branch. Older plans run in batches, one after another. You reach it through the MCP tools of the `wavego` server (`wave_projects`, `wave_start`,
 `wave_plan`, `wave_status`, `wave_report`, `wave_stop`, `wave_resume`, `wave_queue`, `wave_land`, `wave_answer`, `wave_tickets`, `wave_flow`, `wave_sync`, `wave_test`, `wave_look`, `wave_tidy`, `wave_progress`).
 
 ## When to use it
@@ -41,17 +41,17 @@ The loop:
 2. **`wave_plan` with `action: "put"`**: `repo`, `name` (lowercase letters, digits, `.`, `-`, `_`; at most 64
    characters, not starting with a dot or `.put-` and not ending in `.prev`) and `files`, a map of file name to
    text.
-3. **Read them the answer** before a start: packages, batches, warnings, `estimate` (time, cost, basis). With
+3. **Read them the answer** before a start: packages, warnings, `graph` (`longest_chain`, `longest_time`, `at_once`), `estimate` (time, cost, basis). With
    `stored: false` fix all its `problems` and put it again.
 4. When the owner says go, **`wave_start` by name** (`plan: "<name>"`): no commit or `prepare`; their folder may be
    on any branch with changes. The feature branch starts from the plan's `# base:`.
 
 | File | Needed | What it is |
 |---|---|---|
-| `RUN.tsv` | always | prefix, settings, batches, one row per package |
+| `RUN.tsv` | always | prefix, settings, one row per package with what it waits on |
 | `IMPLEMENTATION_PLAN.md` | always | one section per package, plus the shared rules every package gets |
 | `SPEC.md`, `INTERFACES.md` | when packages share contracts | decisions; numbered sections (`§1`, `§2`...) with file owners and shared types |
-| `INTEGRATE_EXTRA.md` | rarely | only what a batch's integration must do beyond the usual |
+| `INTEGRATE_EXTRA.md` | rarely | only what the last session must do beyond the usual |
 | `INTEGRATE.md` | rarely | replaces the built-in integration prompt whole |
 | `README.md`, `notes/<pkg>.txt`, `tickets/<pkg>.md` | optional | for people; extra notes or tickets for one package |
 
@@ -63,9 +63,8 @@ while a run of it is active or waiting). Putting a name again replaces the plan;
 unless a stopped one is resumed with `wave_resume` `reload_plan: true` (`wavego resume <run-id> --reload-plan`;
 refused for a repository's plan folder). Sessions read the whole plan in the run's folder.
 
-**Plan folders in repositories** (`docs/<plan>/`) still run as before: committed on `feat/<prefix>`. One written
-but never committed starts with `prepare: true`, which commits that folder alone in the run's checkout; the
-owner's folder is not changed.
+**Plan folders in repositories** (`docs/<plan>/`) still run, committed on `feat/<prefix>`; `prepare: true` commits
+one that is not, in the run's checkout.
 
 ### RUN.tsv
 
@@ -89,15 +88,23 @@ Tab-separated. Header lines are `# key: value`; any other `#` line is a comment.
 # purge: plan
 # type: feature
 # turns: 40
+# merge-check: make check
+# package	after	tickets	title	hold	model	effort	type
+0.1	-	-	The item type and its store interface	-	-	-	contracts
+1.1	0.1	-	Storage of items	-	-	-	feature
+1.2	0.1	-	Due dates	-	-	high	feature
+1.3	-	-	Docs of the item format	-	-	-	docs
+2.1	1.1 1.2	-	The list page	hold	-	-	feature
+```
+
+**Write new plans as graphs**, with the `after` column. The older form has `# batch:` lines in its place; use it only
+to revise such a plan, or for `# pr: batch`. Both together are refused:
+
+```
 # batch: 1.1 1.2
 # batch: 2.1
 # package	tickets	title	hold	model	effort	type
-1.1	-	Storage of items	-	-	-	contracts
-1.2	-	Due dates	-	-	high	feature
-2.1	-	The list page	hold	-	-	feature
 ```
-
-The `type` column: see "Choosing a model and a size per package".
 
 Header keys:
 
@@ -107,52 +114,47 @@ Header keys:
 - `base`: the branch pull requests target; default `main`.
 - `model`, `effort`: defaults for every package session. `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
 - `integrate-model`, `integrate-effort`: the same for the integration sessions.
-- `timeout`: the ceiling on a session's total time (`4h` by default); `idle-timeout`: its stall time, how long it
-  may make no progress at all (no output, no CPU, no file change; `15m` by default). Slow work that keeps moving
-  is not stopped below the ceiling. `run.idle_timeout` and `run.idle_tool_limit` are old names of
-  `run.stall_timeout`.
+- `merge-check`: graph plans: the command wavego runs after merging, plain, such as `make check`. Always give one, quick
+  and able to show a broken merge; without it broken merges are found only at the end.
+- `timeout`: the ceiling on a session's total time (`4h` by default); `idle-timeout`: how long it may make no
+  progress (no output, no CPU, no file change; `15m` by default).
 - `mem`: a fixed memory estimate per session (`4G`) instead of the learned one.
 - `check-mem`: the memory cap of every `wavego check` in the plan's sessions (`8G`, or `off`), over the config's
-  `check.memory` (default `4G`). Set it only when the plan's checks need more than the default, such as a
-  repository whose full set builds something big; leave it out otherwise.
-- `budget`: the dollars a run of the plan may spend (`25` or `$25`); when its cost reaches that the run drains
-  and stops. The user's `--budget` overrides it, and it overrides the config's `run.budget`.
-- `pr`: `none`, `plan` (one pull request at the end) or `batch` (one stacked pull request per batch).
+  `check.memory` (default `4G`). Set it only when the checks need more.
+- `budget`: the dollars a run of the plan may spend (`25` or `$25`); at that cost the run drains
+  and stops. The user's `--budget` overrides it.
+- `pr`: `none`, `plan` (one pull request at the end) or `batch` (one stacked pull request per batch; refused with `after`).
 - `mcp`: `none` (sessions start without the user's MCP servers) or `inherit`.
-- `purge`: `plan` (archive the plan folder and remove it from the feature branch when the run finishes) or
-  `keep`. For repository folders only; a stored plan ignores it.
+- `purge`: `plan` (remove the plan folder from the feature branch at the end) or `keep`; a stored plan ignores it.
 - `services`: the default of the `services` column (below).
 - `integrate-services`: what integration sessions may start; default: `services`.
 - `type`: the default of the `type` column (below).
 - `turns`: the default turn budget of a package, a whole number such as `40`; without it, wavego estimates one.
-- `batch`: one line per batch, in order, listing its package ids.
+- `batch`: the older form: one line per batch, in order, listing its package ids.
 
 Columns, found by name from the `# package<TAB>...` line (without it: `package tickets title hold` by
 position):
 
 - `package`: the id, a string (`1.10` is not `1.1`).
+- `after`: the ids it waits on, separated by spaces; `-`: none. The column makes the plan a graph.
 - `tickets`: ticket keys separated by spaces, or `-`.
 - `title`: a short title.
-- `hold`: `hold` stops the run before that package's batch, unless the run is started with unhold.
+- `hold`: `hold` keeps the package and what waits on it from starting (in batches: stops the run before its batch).
 - `model`, `effort`: this package's, over the header's.
 - `services`: the containers the package may start: `none`, `all`, or compose service names separated by
   commas. Empty or `-`: the plan's `# services:`; with the column and no header, `none`.
-- `type`: what kind of work the package is, one lowercase word: usually `contracts`, `feature`, `tests`,
-  `wiring`, `fix`, `docs` or `cleanup`. Empty or `-`: the plan's `# type:`. See "Choosing a model and a size
-  per package".
+- `type`: what kind of work it is (below). Empty or `-`: the plan's `# type:`.
 - `turns`: this package's turn budget, a whole number. Empty or `-`: the header's `# turns:`, else an estimate.
 
-Empty or `-` is unset. Errors: no prefix, a package in two batches, a batch naming a
-package without a row, a duplicate row, an empty batch.
+Empty or `-` is unset. Errors name the ids: an unknown id in `after`, a package after itself, a circle, a duplicate
+row, a package in two batches or without a row.
 
 ### Services: when to use `none`
 
 Add the `services` column whenever the repository has a compose file. Give `none` to every package that needs
-no database or other container: unit tests with fakes, documentation, the CLI, the skill. Such a package
-starts no container and is estimated at a small 2 GB until learned, so several run at once. Give a list (`db` or `db,cache`) to a package whose tests need
-exactly those services, and `all` only to one that needs the whole stack, such as an end-to-end test. A plan
-without the column or header behaves as before: every session may start anything and is estimated as a full
-stack. A service that ran without being allowed is a warning in the report, not a failure.
+no container (unit tests with fakes, documentation, the CLI): it is estimated at 2 GB until learned, so several run at
+once. Give a list (`db` or `db,cache`) to one whose tests need exactly those, and `all` only to one that needs the
+whole stack. Without the column or header every session may start anything and counts as a full stack.
 
 ### IMPLEMENTATION_PLAN.md
 
@@ -163,49 +165,58 @@ stack. A service that ran without being allowed is a warning in the report, not 
 - A **Reads** line naming the files the package needs: wavego puts them into its brief (below).
 - A section that names `INTERFACES.md §N` gets that section of INTERFACES.md in its brief.
 - In "Rules for every package", give no rule about a `PROGRESS.md`: a stored plan has none.
-- Have a package that learns something the last batch must act on write a line `wiring: <text>` in its report.
-  These notes reach the briefs of the last batch by themselves; no file or step of yours carries them.
+- Have a package that learns something later ones must act on write a line `wiring: <text>` in its report. It reaches
+  the briefs of all that wait on that package, directly or not (in batches: of the last batch) by itself.
 
 ### Check sets: fast for packages, full for integrations
 
-Give the plan two check sets in its "Check sets" section when the repository has them (this one has `make
-check` and `make check-full`):
+Give the plan two check sets in its "Check sets" section when the repository has them:
 
 - **Packages get the fast set**: format, vet and the short tests, for their own code only, for example
   `wavego check -- make check PKG=./internal/x/...`. Tell them to run single tests while they work and the
   set once when done, not again and again.
-- **Integrations get the full set**, everything with the end-to-end tests (`wavego check -- make check-full`),
-  and so does the last package of a plan when it is the one that adds end-to-end tests.
+- **Integrations get the full set** (`make check-full`), with the end-to-end tests, and so does the package that adds
+  end-to-end tests. Write it as a line of exactly this kind, without flags or placeholders:
+  "- Integration: `wavego check -- make check-full`". wavego then runs it itself at the end of a graph run, and starts
+  no finishing session when it is green and no note is open.
 
 Every check goes through `wavego check`, which spares the machine: at most `check.max` checks at once (default
 2; the others wait for a slot, never a failure), at niceness `check.nice`, Go held to `check.procs` cores. A tiny
-check may pass `--no-slot`. Each check runs in its own systemd scope with a memory cap (default `4G`; a plan's
-`# check-mem:` changes it), so a runaway test fails its check, not the session. "Killed by the memory cap" names
-a test that used too much memory: fix it or, when the work needs it, set a larger `# check-mem:` in a revised plan.
+check may pass `--no-slot`. "Killed by the memory cap" names a test that used too much memory: fix it or, when the
+work needs it, set a larger `# check-mem:`.
 
-### The integration: INTEGRATE_EXTRA.md and INTEGRATE.md
+### Merging, and INTEGRATE_EXTRA.md
 
-The integration prompt is built in: it merges each `wt/<prefix>/<pkg>` into `feat/<prefix>` with `--no-ff`,
-applies the reports' `integration:` notes, runs the plan's full check set, commits and writes the batch report.
-It resolves a conflict only when both changes are independent lines or the packages' reports or notes say what the
-result must be; else it stops, and its `STOPPED FOR:` sentence is the run's reason: put it to the user.
-Add `INTEGRATE_EXTRA.md` only for what an integration must do beyond that; a part headed `## Batch <n> only` goes
-to that batch alone. Write no `INTEGRATE.md`: it replaces the prompt whole and must ask for that line itself.
+In a graph run wavego merges each package itself when it is done, then runs the merge check. A **join session**
+("join 1") starts only for a conflict, a red merge check, or an `integration:` note that a package about to start
+depends on. At the end a **finishing session** ("finish") applies the notes left and runs the full check set. In
+batches one integration session merges each batch and does both. These prompts are built in. They resolve a conflict
+only when both changes are independent lines or the packages' reports or notes say what the result must be; else they
+stop, and the `STOPPED FOR:` sentence is the run's reason: put it to the user.
+
+Add `INTEGRATE_EXTRA.md` only for what the finishing or integration session must do beyond that (a part headed
+`## Batch <n> only` goes to that batch alone; a graph is batch 1). Join sessions do not read it. Write no
+`INTEGRATE.md`: it replaces the prompt whole.
 
 ## Packages that can run at the same time
 
-The packages of one batch start from the same commit and are merged afterwards, so:
+A package starts from the feature branch as it is when everything in its `after` is merged. The time of a run is its
+longest chain, so plan for short chains:
 
-1. **Give every file to one package of a batch.** A table of owners (INTERFACES.md §1) helps. A
-   change a package needs in a file it does not own is an `integration:` note, applied by the integration session.
-2. **Contracts first.** Shared types, interfaces and stubs go in an earlier batch; later packages build against
-   them and do not change them.
-3. **Each package is checkable alone**: its own tests pass without the other packages of its batch.
-4. **One session's worth**: a brief of a few pages. Split anything larger. A package of many slow steps
-   (a browser walk) is split into packages of six to eight steps.
-5. **Shared files** (dependency lists, routers, registries) belong to one package or to the integration.
-6. Put a package that needs a person's decision on `hold`.
-7. **Plan rules for the runner**: say to commit after each finished step or group of steps
+1. **Name in `after` only what a package really needs**: the packages whose code it builds on. Never "the batch
+   before". Leave out what another one there already waits on.
+2. **Contracts first, and small**: shared types, interfaces and stubs, since much waits on them. Later packages build
+   against them and do not change them.
+3. **Split what holds up many.** wavego starts the longest chain first, by estimated time; `wavego run --dry-run`
+   prints the scores, the longest chain and how many run at once. When the chain is most of the time, cut it.
+4. **No two packages that can run together own the same file**: that is any two where neither waits on the other,
+   directly or not. A table of owners (INTERFACES.md §1) helps. A change in a file it does not own is an
+   `integration:` note. Shared files (dependency lists, routers) belong to one package.
+5. **Each package is checkable alone**, with only what it waits on merged.
+6. **One session's worth**: a brief of a few pages. Many slow steps (a browser walk): packages of six to eight steps.
+7. Put a package that needs a person's decision on `hold`, with little waiting on it.
+8. **Always a `# merge-check:`.**
+9. **Plan rules for the runner**: say to commit after each finished step or group of steps
    (`<prefix>(<pkg>): <what>`; the last commit is the one the report names), and to run any long command with its
    own time limit (`timeout 20m <command>`) and output that shows progress.
 
@@ -228,18 +239,15 @@ wavego does not guess a model or retry on another.
   past it by `run.turn_budget_margin` (1.5) the session is asked to wrap up: commit, `STATUS: stopped`, the rest as
   `integration:` notes. `wave_plan put` and `--dry-run` warn "package 1.3: about 85 turns" over `run.turn_too_big`
   (60): split it so each part finishes in about 40. Split the usual catch-all last
-  package in two: the tests in one, the documentation and the skill in another, so they run side by side and
-  the documentation one can use a smaller model.
+  package in two: the tests, and the documentation on a smaller model.
 - **Reads lines.** Name exact files, with a line range for a large one (`internal/x/big.go:40-120`). The files
   are put into the brief (whole up to `run.inline_file`, 12K, else as an outline; all of them up to
   `run.inline_total`, 60K), so every file named is paid for on every turn. Name what the package must change
   or imitate, not what is merely related. The warning "x.go was inlined and never used in the last 3 runs"
   means: name a line range or drop that entry.
-- **Check the choice after a few runs** on the Overview (`/overview?range=30d&q=project:example-app`). "Models by
-  type": a smaller model is worth it where it finishes first time about as often as the default, for less; rows
-  marked "few" (under 5 packages) alone change no rule. "Context per turn" and "Turns against budget": many turns
-  mean a package too big or a brief that left it searching; a large context means it read too much. "Inlined and
-  never used" lists the Reads entries to cut.
+- **Check the choice after a few runs** on the Overview (`/overview?range=30d&q=project:example-app`): "Models by
+  type" (a smaller model is worth it where it finishes first time about as often, for less; rows marked "few" change no
+  rule), "Context per turn", "Turns against budget" and "Inlined and never used".
 
 ## The tools
 
@@ -250,9 +258,9 @@ upgrade: `wavego tickets timer install` again.
 |---|---|
 | `wave_projects` | first: to see which repositories are allowed (listed ones, and every repository directly inside an allowed folder) and which plans they have (stored ones marked `stored`), with active and waiting runs, and `wavego_version`, the installed build |
 | `wave_plan` | to submit a plan, before any start (`put`), and to read, list or remove stored plans (`get`, `list`, `remove`). |
-| `wave_start` | the user said to run a plan. `repo` (absolute path from `wave_projects`) and `plan` (a stored plan's name, or a plan folder relative to the repository; `store:<name>` when both exist); `packages` to run only some as one batch; `pr`, `max`. Returns the run id. |
-| `wave_status` | to follow a run (`run`; the id alone is enough, no `repo`), or to see every active and waiting run (a waiting run says what it waits for). Each batch has `integration` (`pending`, `running`, `done`, `failed`); an active run has a `forecast` (finish and cost, each with a low and a high, and `basis`, the past packages it rests on) or a `forecast_reason` saying why there is none |
-| `wave_report` | when a run has ended or stopped: a summary by default (status, outcome, the package table, totals, warnings, questions for a person, what is left, and which reports exist); `full: true` for the whole run report; one package's report with `pkg` (`1.2`, `batch-1`). Start with the summary. Reading a finished run's report marks it read. |
+| `wave_start` | the user said to run a plan. `repo` (absolute path from `wave_projects`) and `plan` (a stored plan's name, or a plan folder relative to the repository; `store:<name>` when both exist); `packages` to run only some (in a graph, with all they are after); `pr`, `max`. Returns the run id. |
+| `wave_status` | to follow a run (`run`; the id alone is enough, no `repo`), or to see every active and waiting run (a waiting run says what it waits for). Each batch has `integration` (`pending`, `running`, `done`, `failed`); a graph run is one batch, its packages have `waits_on`, `holds_up` and `merged`, and `joins` lists its join sessions; an active run has a `forecast` (finish and cost, each with a low and a high, and `basis`, the past packages it rests on) or a `forecast_reason` saying why there is none |
+| `wave_report` | when a run has ended or stopped: a summary by default (status, outcome, the package table, totals, warnings, questions for a person, what is left, and which reports exist); `full: true` for the whole run report; one package's report with `pkg` (`1.2`, `batch-1`, `join-1`). Start with the summary. Reading a finished run's report marks it read. |
 | `wave_stop` | the user wants a run stopped: drains by default (running sessions finish); `now` stops them at once. Cancels a waiting run. |
 | `wave_resume` | a stopped run should go on, after its cause was fixed (read the triage diagnosis first, below); `unhold` (package ids, or `["all"]`) releases holds, see "A run stopped by a hold"; `reload_plan: true` after `wave_plan` `put` revised a stored plan whose run stopped, so the run takes the revised plan (refused for a plan folder in a repository); `note`: the owner's own words for the resumed sessions |
 | `wave_queue` | sessions wait and the user wants to know why: memory, the session limit, or a pause after a rate limit and when it ends; it also shows the memory estimate per project with its `class` (`bare`, `stack`, `svc:...`) and where it comes from |
@@ -272,7 +280,8 @@ A session asks only when the choice is the owner's and a wrong guess would waste
 
 - When the user asks what is waiting, call `wave_answer` `list` and read each question to them, with its default.
 - Answer only with the owner's own words or decision. Never answer for them, and never apply a `DEFAULT:` yourself.
-- A package in `question` waits for the owner, not stuck: do not stop, resume or restart it.
+- A package in `question` waits for the owner, not stuck: do not stop, resume or restart it. In a graph run only what
+  waits on it is held up.
 
 ### Starting a stored plan
 
@@ -297,7 +306,7 @@ PR, the answer read and what would be done; then without it, and follow it with 
 `wave_report` (packages `pr-<number>`: `merged`, `waiting`, `skipped`, `left`, `failed`). A fix
 session may disagree with a comment, with a reason; the pull request then waits for the reviewer. A land never
 merges an unanswered pull request, or with a failing or pending check, a conflict or an unanswered comment, and
-never forces a push or reviews code. On the command line: `wavego land [--pr N]... [--all] [--reviewed] [--dry-run]`.
+never forces a push or reviews code.
 
 **By itself.** The branch need not be free; the report gives `git pull --ff-only` if the main folder has it. A
 conflict before the merge gets another round within `land.rounds`, then stage `conflict`.
@@ -308,14 +317,10 @@ default; `land.ci_blocked = "wait"` is the older off) wavego runs the lines of `
 `make check`, in the land worktree (`land.local_timeout` each), and a pass counts as CI. A check that ran and
 failed is a failure. The merge leaves a comment and a report line.
 
-**When checks fail.** No fix session at once; in order: L1 a branch behind its base is updated and its checks
-re-run (once); L2 failed jobs are re-run (`land.rerun_failed`, default 1), and a pass is *flaky*: it merges and
-the report's "Flaky checks" lists the failure lines: tell the user which test to fix; L3 a check also failing
-on the base's head is main's fault: the land waits (`land.base_wait` 2h, polling `land.base_poll` 5m), the
-reason "main is red: <check> fails on <sha>" shows in `wave_status`, then updates the branch when main is
-green, or is `left` on the timeout (tell the user to fix main, then land again); L4 only then a fix session,
-which writes `NOT IN PR: <why>` and changes nothing when the cause is not in the pull request: the pull request
-is `left`, stage `ci`. Never fix main's failure in the pull request.
+**When checks fail**, in order: a branch behind its base is updated; failed jobs are re-run, and a pass is *flaky*
+(the report's "Flaky checks": tell the user which test to fix); a check that also fails on the base makes the land wait
+("main is red: ..." in `wave_status`), at the timeout `left` (tell the user to fix main, then land again); only then a fix
+session. Never fix main's failure in the pull request.
 
 **Copilot.** A land waits for a requested Copilot review up to `land.copilot_wait` (15m), unless billing blocks it.
 Say if it landed without it.
@@ -415,12 +420,11 @@ There is none after an owner stop, a budget stop, for a cancelled waiting run or
 
 ### A run stopped by a hold
 
-A run whose status reads "stopped: on hold before 1.1 (batch 2)" did not fail: the plan marks that package `hold`
-for a person's decision; its batch and package are `held`, its integration `not started`, and there is no triage.
-Propose no fix.
+A run whose status reads "stopped: on hold before 1.1" (in batches with "(batch 2)") did not fail: the plan marks that
+package `hold` for a person's decision, and there is no triage. A graph run first finishes all that does not wait on
+it. Propose no fix.
 
-Tell the owner which package is held and what the hold is for (the plan's notes for it, and the reports of the
-batches before). Release it with `wave_resume` and `unhold: ["1.1"]` (or `["all"]`) **only after the owner says
+Tell the owner which package is held and what the hold is for (the plan's notes for it, and the reports it builds on). Release it with `wave_resume` and `unhold: ["1.1"]` (or `["all"]`) **only after the owner says
 so**, in this conversation, for that package. The plan is not changed. An id that is not a package of the run is
 refused: read the refusal to the owner.
 
@@ -456,9 +460,7 @@ The user is notified when a run ends or needs them. Do not poll.
 
 - **Queue** (`/`) and the run and package pages (`/runs/<run-id>`, `/runs/<run-id>/<pkg>`): what runs and waits,
   each package's model, effort, services, memory class, report, checks and transcript.
-- **Tickets** (`/tickets`): one row per ticket with its issue, state, run, pull request and cost, filtered by
-  `repo=` and `state=` in the address. When the user asks how their tickets stand, `wave_tickets` `list` answers;
-  the page is for them.
+- **Tickets** (`/tickets`): one row per ticket, filtered by `repo=` and `state=`; you answer with `wave_tickets` `list`.
 - **Overview** (`/overview`): what runs cost and where the time went over a range, with a filter, both in the
   address. `range=24h|7d|30d|90d|all` (default `7d`) or `from=`/`to=` dates. The filter `q=` is
   space-separated `key:value` terms: `project`, `plan`, `model`, `effort`, `status`
@@ -467,19 +469,19 @@ The user is notified when a run ends or needs them. Do not poll.
   leading `-` leaves them out, a word without a key matches the run id, plan folder and title. Examples:
   `/overview?range=30d&q=project:example-app model:opus`, `/overview?q=status:stopped,interrupted -kind:land`. When the user
   asks what runs cost or which packages are slow, give them such an address; its insights say why runs stop.
-- The **run page** has a **timeline** of packages and integrations and, while the run is active, a **forecast**. When the
+- The **run page** has, for a graph run, the graph with each package's state and the longest chain left; a
+  **timeline** of packages and integrations and, while the run is active, a **forecast**. When the
   user asks when a run will be done, give `wave_status`'s forecast and point them to the run page.
 - The run page also has **Drain** and **Stop now** for an active run, **Resume** for a stopped or interrupted one
   and **Cancel** for a waiting one, each asked once before it happens, and shows the triage diagnosis. Those
   buttons are the user's.
 - **Compare** (`/compare?a=<run-id>&b=<run-id>`): two runs side by side, totals then packages matched by id.
   When the user asks why one run cost or took more than another, give them that address.
-- Whether a smaller model pays off: `/overview?range=30d&q=type:docs`.
 - **Settings** (`/settings`): every setting with value, default and meaning. The user can change tuning values
   there (models by project, sessions at once, memory, inlined reads, timeouts, budget, notification, refresh, checks, land,
   flows); a running run picks a change up for the sessions that start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules,
-  reviewers and the page's address stay in the terminal or the config file. It is
-  the user's page: never write to it, to `/api/settings`, `/api/views` or a run's actions yourself.
+  reviewers and the page's address stay in the terminal or the config file. Never
+  write to it, `/api/settings`, `/api/views` or a run's actions yourself.
 - **Reports** (`/reports`), **Removed** (`/removed`).
 - **Flows** (`/flows`): the user's flows and their plans; its Start, Stop and Resume buttons are the user's.
 - **Containers** on run and package pages: a package's containers and logs.
@@ -504,7 +506,7 @@ BUILT: <what was built>
 CHECKS: <each check and its result>
 READINGS: <decisions taken and why>
 integration: <changes needed in files the package does not own>
-wiring: <a note for the last batch, when there is one>
+wiring: <a note for the packages after it, when there is one>
 DEFERRED: <left for later>
 QUESTIONS FOR A PERSON: <or none>
 STOP REASON: <only if stopped>
