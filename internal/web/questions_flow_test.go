@@ -80,13 +80,13 @@ func TestQuestionsFlowPage(t *testing.T) {
 	}
 	r := p.Waiting[0]
 	if r.Kind != "flow" || r.Flow != "flow-1" || r.Plan != "v1" || r.PR != 40 || r.PRURL != "https://github.com/o/a/pull/40" ||
-		r.Issue != 0 || r.IssueURL != "" || r.FlowURL != "/flows" {
+		r.Issue != 0 || r.IssueURL != "" || r.FlowURL != "/flows?flow=flow-1" {
 		t.Fatalf("flow row %+v", r)
 	}
 
 	rec = a.do("GET", "/questions", "", "")
 	body := rec.Body.String()
-	for _, want := range []string{`data-kind="flow"`, `>flow</span>`, `</span> <a href="/flows">flow-1</a> &middot; plan v1`,
+	for _, want := range []string{`data-kind="flow"`, `>flow</span>`, `</span> <a href="/flows?flow=flow-1">flow-1</a> &middot; plan v1`,
 		`pull request <a href="https://github.com/o/a/pull/40">#40</a>`, `data-verdict="confirm"`, `>Retry the land</button>`,
 		`data-verdict="overrule"`, `>Skip the plan</button>`} {
 		if !strings.Contains(body, want) {

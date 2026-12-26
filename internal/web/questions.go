@@ -155,7 +155,7 @@ func (s *Server) questionRow(q core.Question, c *questionContext) QuestionRow {
 	}
 	if q.Kind == core.QuestionFlow {
 		r.Flow, r.Plan, _ = questions.FlowOf(q.ID)
-		r.FlowURL = "/flows"
+		r.FlowURL = "/flows?flow=" + url.QueryEscape(r.Flow)
 		r.PR, r.PRURL = questions.FlowPR(q)
 		r.Issue, r.IssueURL = 0, ""
 		if !webURL(r.PRURL) {
