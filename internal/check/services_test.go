@@ -555,12 +555,12 @@ func TestServicesCountedBySession(t *testing.T) {
 }
 
 func TestParseServices(t *testing.T) {
-	for v, want := range map[string][]string{"db": {"db"}, "db, cache,db": {"cache", "db"}, "all": nil, "db,all": nil} {
+	for v, want := range map[string][]string{"db": {"db"}, "db, cache,db": {"cache", "db"}, "all": nil, "db,all": nil, "own:db,db": {"db"}} {
 		if got, err := ParseServices(v); err != nil || !slices.Equal(got, want) {
 			t.Errorf("%q: %v, %v", v, got, err)
 		}
 	}
-	for _, v := range []string{"", ",", "--", "none", "a b"} {
+	for _, v := range []string{"", ",", "--", "none", "a b", "own:", "own:all", "own:none"} {
 		if got, err := ParseServices(v); err == nil {
 			t.Errorf("%q: %v", v, got)
 		}
