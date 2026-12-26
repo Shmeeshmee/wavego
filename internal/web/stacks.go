@@ -6,6 +6,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/queue"
+	"github.com/Shmeeshmee/wavego/internal/report"
 )
 
 // The containers of this machine on the Queue page, and the words for a package that waits for some (v2.34 SPEC C6).
@@ -30,7 +31,9 @@ type StackRow struct {
 	For      string `json:"for"`             // up for, or waiting for
 	Doing    string `json:"doing,omitempty"` // "testing", "idle for 40s", "idle for 40s, held until 14:20"
 	Why      string `json:"why,omitempty"`   // why it waits
-	Linked   bool   `json:"-"`               // the package has a page
+	// SharedBy is who uses the containers when they are a run's shared services, "7 packages" (v2.35 SPEC H5).
+	SharedBy string `json:"shared_by,omitempty"`
+	Linked   bool   `json:"-"` // the package, or for shared services the run, has a page
 }
 
 // Who names a stack without a page: its package and project, or the project alone for a check outside a run.
@@ -61,9 +64,13 @@ func (s *Server) containersNow(leases []core.Lease, now time.Time) *ContainersNo
 	for _, l := range leases {
 		row := StackRow{ID: l.ID, Run: l.RunID, Project: l.Project, Pkg: string(l.Pkg), Services: stackServices(l),
 			Estimate: l.Estimate, PID: l.OwnerPID}
-		if l.RunID != "" && l.Pkg != "" {
-			_, err := s.st.OpenRun(l.RunID)
-			row.Linked = err == nil
+		if l.RunID != "" {
+			dir := ""
+			if r, err := s.st.OpenRun(l.RunID); err == nil {
+				dir = r.Dir()
+			}
+			row.SharedBy, _ = report.SharedLease(l, dir)
+			row.Linked = dir != "" && (l.Pkg != "" || row.SharedBy != "")
 		}
 		if l.State != queue.StateRunning {
 			row.For, row.Why = since(now, l.EnqueuedAt), l.Reason
@@ -73,7 +80,10 @@ func (s *Server) containersNow(leases []core.Lease, now time.Time) *ContainersNo
 			c.Waiting = append(c.Waiting, row)
 			continue
 		}
-		row.For, row.Doing = since(now, l.StartedAt), "testing"
+		row.For = since(now, l.StartedAt)
+		if row.SharedBy == "" { // no one check has shared services
+			row.Doing = "testing"
+		}
 		if !l.Idle.IsZero() {
 			row.Doing = "idle for " + tookText(since(now, l.Idle))
 			if l.HoldUntil.After(now) {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/mem"
 	"github.com/Shmeeshmee/wavego/internal/queue"
+	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 func newQueueCmd() *cobra.Command {
@@ -40,7 +43,7 @@ func newQueueCmd() *cobra.Command {
 				printPause(w, until, reason, time.Now())
 			}
 			use := containerUse(q, leases)
-			if err := printQueue(w, cfg, probe, leases, use, time.Now()); err != nil {
+			if err := printQueue(w, cfg, probe, leases, use, sharedLeases(cfg.Home, leases), time.Now()); err != nil {
 				return err
 			}
 			rows, err := q.Estimates()
@@ -80,10 +83,39 @@ func containerUse(q core.Queue, leases []core.Lease) core.ContainerUse {
 	return use
 }
 
+// sharedLeases says of each container lease that holds a run's shared services who uses them, by its id: "shared by 7
+// packages of <run>" (v2.35 SPEC H5).
+func sharedLeases(home string, leases []core.Lease) map[string]string {
+	out := map[string]string{}
+	var st core.Store
+	for _, l := range leases {
+		if l.Kind != core.KindContainers || l.RunID == "" {
+			continue
+		}
+		if st == nil {
+			var err error
+			if st, err = store.Open(home); err != nil {
+				return out
+			}
+			defer st.Close()
+		}
+		dir := ""
+		if r, err := st.OpenRun(l.RunID); err == nil {
+			dir = r.Dir()
+		}
+		if text := report.SharedLeaseText(l, dir); text != "" {
+			out[l.ID] = text
+		}
+	}
+	return out
+}
+
 // printQueue writes the machine's memory and its containers, then the running sessions, the waiting ones with their
-// reasons, and the stacks, up and waited for (v2.34 SPEC C6). Without a stack nothing is said of containers.
-func printQueue(w io.Writer, all config.Config, probe core.MemProbe, leases []core.Lease, use core.ContainerUse, now time.Time) error {
+// reasons, and the stacks, up and waited for (v2.34 SPEC C6). Without a stack nothing is said of containers. shared
+// is what sharedLeases gives: the package column of those leases.
+func printQueue(w io.Writer, all config.Config, probe core.MemProbe, leases []core.Lease, use core.ContainerUse, shared map[string]string, now time.Time) error {
 	cfg := all.Memory
+	stackPkg := func(l core.Lease) string { return cmp.Or(shared[l.ID], leasePkg(l)) }
 	maxSess := cfg.MaxSessions
 	if maxSess <= 0 {
 		maxSess = queue.DefaultMaxSess
@@ -148,8 +180,8 @@ func printQueue(w io.Writer, all config.Config, probe core.MemProbe, leases []co
 		fmt.Fprintf(tw, "\nCONTAINERS (%d)\n", len(stacks))
 		fmt.Fprintln(tw, "LEASE\tRUN\tPROJECT\tPACKAGE\tSERVICES\tESTIMATE\tUP\tSTATE")
 		for _, l := range stacks {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.RunID, l.Project, leasePkg(l),
-				classServices(l.Class), config.FormatSize(l.Estimate), since(now, l.StartedAt), stackState(l, now))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.RunID, l.Project, stackPkg(l),
+				classServices(l.Class), config.FormatSize(l.Estimate), since(now, l.StartedAt), stackState(l, shared[l.ID] != "", now))
 		}
 	}
 	if len(stacksWaiting) > 0 {
@@ -160,7 +192,7 @@ func printQueue(w io.Writer, all config.Config, probe core.MemProbe, leases []co
 			if why == "" {
 				why = "not tried yet"
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, l.ID, l.RunID, l.Project, leasePkg(l),
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, l.ID, l.RunID, l.Project, stackPkg(l),
 				classServices(l.Class), config.FormatSize(l.Estimate), since(now, l.EnqueuedAt), why)
 		}
 	}
@@ -175,9 +207,12 @@ func stackCount(n int) string {
 }
 
 // stackState is what a stack that is up does: "testing" while a check uses it, else since when it is idle and until
-// when it is held.
-func stackState(l core.Lease, now time.Time) string {
+// when it is held. Shared services are "up": no one check has them.
+func stackState(l core.Lease, shared bool, now time.Time) string {
 	if l.Idle.IsZero() {
+		if shared {
+			return "up"
+		}
 		return "testing"
 	}
 	s := "idle for " + since(now, l.Idle)

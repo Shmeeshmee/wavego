@@ -942,7 +942,9 @@ type runOut struct {
 	// An active run (running or draining) has a forecast, or the reason it has none.
 	Forecast       *forecastOut `json:"forecast,omitempty"`
 	ForecastReason string       `json:"forecast_reason,omitempty"`
-	Batches        []batchOut   `json:"batches"`
+	// Shared is what the run's shared services do: "cache, db up for 12m00s, 3 databases made" (v2.35 SPEC H5).
+	Shared  string     `json:"shared_services,omitempty"`
+	Batches []batchOut `json:"batches"`
 }
 
 // forecastOut is the expected finish (RFC 3339, UTC) and cost (dollars) of an active run, and how many past
@@ -1168,6 +1170,7 @@ func statusOut(st core.RunState, pos map[string]int, now time.Time) runOut {
 	if st.Questions > 0 && (st.Status == core.RunRunning || st.Status == core.RunDraining) {
 		o.StatusText = report.StatusLine(st) + "; " + report.QuestionsText(st.Questions)
 	}
+	o.Shared = report.SharedText(st, 0, now, report.Dur)
 	holds := report.HoldsUp(st)
 	for _, b := range st.Batches {
 		active := st.Status == core.RunRunning || st.Status == core.RunDraining
@@ -1452,9 +1455,10 @@ type stackOut struct {
 	Place      int     `json:"place,omitempty"` // of a waiting one, from 1
 	Run        string  `json:"run"`
 	Pkg        string  `json:"pkg"`
+	Shared     string  `json:"shared,omitempty"` // a run's shared services: "shared by 7 packages of <run>" (v2.35)
 	Project    string  `json:"project"`
 	Services   string  `json:"services"` // "cache, db" | "all"
-	State      string  `json:"state"`    // testing | idle | waiting
+	State      string  `json:"state"`    // testing | idle | waiting; up for shared services
 	EstimateGB float64 `json:"estimate_gb"`
 	Since      string  `json:"since,omitempty"`      // up or waiting since
 	IdleSince  string  `json:"idle_since,omitempty"` // no check uses it since
@@ -1470,8 +1474,18 @@ type containersOut struct {
 	List    []stackOut `json:"list,omitempty"`
 }
 
-// stackOf is lease l of containers as wave_queue shows it; place is that of a waiting one.
-func stackOf(l core.Lease, place int) stackOut {
+// sharedLease is what report.SharedLeaseText says of lease l.
+func (s *server) sharedLease(l core.Lease) string {
+	dir := ""
+	if r, err := s.d.Store.OpenRun(l.RunID); err == nil {
+		dir = r.Dir()
+	}
+	return report.SharedLeaseText(l, dir)
+}
+
+// stackOf is lease l of containers as wave_queue shows it; place is that of a waiting one, shared what sharedLease
+// says of it.
+func stackOf(l core.Lease, place int, shared string) stackOut {
 	ts := func(t time.Time) string {
 		if t.IsZero() {
 			return ""
@@ -1482,13 +1496,15 @@ func stackOf(l core.Lease, place int) stackOut {
 	if names, ok := strings.CutPrefix(l.Class, core.ClassSvc); ok && len(services) == 0 {
 		services = strings.Split(names, ",")
 	}
-	o := stackOut{Run: l.RunID, Pkg: string(l.Pkg), Project: l.Project, Services: report.ServicesText(services), State: "testing",
+	o := stackOut{Run: l.RunID, Pkg: string(l.Pkg), Shared: shared, Project: l.Project, Services: report.ServicesText(services), State: "testing",
 		EstimateGB: gb(l.Estimate), Since: ts(l.StartedAt), IdleSince: ts(l.Idle), HeldUntil: ts(l.HoldUntil)}
 	switch {
 	case l.State == "queued":
 		o.Place, o.State, o.Since, o.Reason = place, core.ContainersWaiting, ts(l.EnqueuedAt), oneLine(l.Reason, 160)
 	case !l.Idle.IsZero():
 		o.State = core.ContainersIdle
+	case shared != "":
+		o.State = core.ContainersUp
 	}
 	return o
 }
@@ -1557,7 +1573,7 @@ func (s *server) queue(_ context.Context, in QueueIn) (string, error) {
 				bytes += l.Estimate
 			}
 			if repo := s.repoOfRun(l.RunID); s.ok(repo) && (only == "" || repo == only) {
-				out.Containers.List = append(out.Containers.List, stackOf(l, place))
+				out.Containers.List = append(out.Containers.List, stackOf(l, place, s.sharedLease(l)))
 			}
 			continue
 		}

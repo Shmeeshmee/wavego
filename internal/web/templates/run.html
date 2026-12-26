@@ -78,7 +78,8 @@
  works in <code class="checkout" title="{{if .Shared}}the main checkout, shared with you{{else}}the run's own checkout{{end}}">{{.Path}}</code> <span class="why">({{if .Shared}}your folder, shared{{else}}run checkout{{end}})</span> &middot; {{end}}{{end}}
  started {{template "ago" .Started}}{{if .Ended.Text}}, ended {{template "ago" .Ended}}{{end}} &middot; {{int .Run.Tokens}} tokens
  &middot; <span class="zone">times in {{.Zone}}</span></p>
-</section>
+{{with .SharedServices}}<p class="meta shared-services">Shared services: {{.}}</p>
+{{end}}</section>
 {{if not .Live}}{{template "outcome" .}}{{end}}
 
 <section id="run-questions" class="questions-part" data-questions="run" data-run="{{.Run.ID}}" hidden></section>

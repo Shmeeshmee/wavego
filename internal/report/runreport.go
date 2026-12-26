@@ -81,6 +81,7 @@ func (v *View) Markdown(now time.Time) string {
 	} else {
 		v.writePackages(&b, now)
 		v.writeContainers(&b, now)
+		v.writeShared(&b, now)
 		v.writeCarried(&b)
 	}
 

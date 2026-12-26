@@ -146,7 +146,8 @@ func ended(status string) bool {
 	return true
 }
 
-// shapeOf folds a run's events into timeline rows, in batch order with each batch's joins and integration last. Spans
+// shapeOf folds a run's events into timeline rows, in batch order with each batch's joins and integration last, and
+// after all of them the services the run's packages shared. Spans
 // still open end at end. It also says what the events could not give.
 func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.TimelineRow, []string) {
 	builds := map[core.PackageID]*rowBuild{}
@@ -338,6 +339,9 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 	for _, b := range rest {
 		finish(b)
 	}
+	if u := SharedUseOf(evs, end); len(u.Spans) > 0 {
+		rows = append(rows, core.TimelineRow{Kind: RowShared, Label: sharedLabel, Spans: u.Spans})
+	}
 	var missing []string
 	if sessionSeen && !queuedSeen {
 		missing = append(missing, missingQueued)
@@ -440,7 +444,9 @@ func lineRows(l *HistoryLine) ([]core.TimelineRow, []string) {
 }
 
 // Timeline is the shape of one run: a row per package and integration with its queued, running, checking and
-// paused spans, for a land's pull request its ci and merging spans (v1.8), and those of its containers (v2.34). An active run ends at now. A run whose folder is gone is drawn from its history line.
+// paused spans, for a land's pull request its ci and merging spans (v1.8), and those of its containers (v2.34),
+// and a row for the services its packages share (v2.35). An active run ends at now. A run whose folder is gone is
+// drawn from its history line.
 func (q query) Timeline(id string) (core.Timeline, error) {
 	if dir, project := q.s.findRun(id); dir != "" {
 		r := &run{s: q.s, id: id, project: project, dir: dir}

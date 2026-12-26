@@ -17,6 +17,8 @@ body:not([data-wide]) main > #timeline { width: 100%; }
 .timeline-labels li { height: 34px; line-height: 34px; white-space: nowrap; }
 .timeline-labels .timeline-axis-gap { height: 26px; }
 .timeline-labels .timeline-axis-gap.cut-axis { height: 44px; }
+/* the services the run's packages share (tlThin) */
+.timeline-labels .row-thin { height: 20px; line-height: 20px; }
 .timeline-labels .row-integration { color: var(--muted); }
 .timeline-svg { display: block; width: 100%; overflow: visible; }
 .timeline-svg text { font-size: 12px; fill: var(--fg); font-family: inherit; }
