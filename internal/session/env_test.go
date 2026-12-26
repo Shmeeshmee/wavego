@@ -11,6 +11,18 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 )
 
+// TestMain keeps every start of these tests away from the real config file, which a launcher copies.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "wavego-session")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("WAVEGO_CONFIG", filepath.Join(dir, "none.toml"))
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 func TestEnvPutsRunPathFirstInOrderOnce(t *testing.T) {
 	base := []string{"HOME=/home/user", "PATH=/usr/bin:/opt/tools/bin:/bin", "LANG=C"}
 	got := Env(base, config.Run{Path: []string{"/opt/tools/bin", "/home/user/go/bin/", "/opt/tools/bin"}})
@@ -77,5 +89,71 @@ func TestCheckMemEnv(t *testing.T) {
 	}
 	if got := CheckMemEnv(""); got != nil {
 		t.Errorf("none: %q", got)
+	}
+}
+
+// TestSessionCannotChangeOwnersConfig: a session that writes to the file $WAVEGO_CONFIG names writes to a copy in
+// its own package folder; the owner's file stays as it was, and the next start copies it anew (v2.32 SPEC S4).
+func TestSessionCannotChangeOwnersConfig(t *testing.T) {
+	owner := filepath.Join(t.TempDir(), "config.toml")
+	const text = "# mine\n[run]\nmax = 5\n"
+	if err := os.WriteFile(owner, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WAVEGO_CONFIG", owner)
+	f := newFixture(t, `cat "$WAVEGO_CONFIG" > seen.txt; echo "$WAVEGO_CONFIG" > path.txt; echo broken > "$WAVEGO_CONFIG"`)
+	own := filepath.Join(f.dir, "run", ConfigFile)
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for i := range 2 {
+		f.wait(f.start(core.SessionSpec{Env: []string{"WAVEGO_CONFIG=" + owner}}))
+		if got := read(filepath.Join(f.dir, "seen.txt")); got != text {
+			t.Errorf("start %d: the session read %q, want the owner's settings", i+1, got)
+		}
+		if got := strings.TrimSpace(read(filepath.Join(f.dir, "path.txt"))); got != own {
+			t.Errorf("start %d: WAVEGO_CONFIG = %q, want %q", i+1, got, own)
+		}
+		if got := read(own); got != "broken\n" {
+			t.Errorf("start %d: the copy holds %q", i+1, got)
+		}
+		if got := read(owner); got != text {
+			t.Fatalf("start %d: the owner's file changed to %q", i+1, got)
+		}
+	}
+	// A copy turned into a link to the owner's file is replaced, not followed.
+	if err := os.Remove(own); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(owner, own); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(f.start(core.SessionSpec{}))
+	if got := read(owner); got != text {
+		t.Fatalf("through a link the owner's file changed to %q", got)
+	}
+}
+
+func TestConfigEnvWithoutOwnersFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "none.toml")
+	t.Setenv("WAVEGO_CONFIG", missing)
+	dir := t.TempDir()
+	kv, err := ConfigEnv(dir)
+	if want := "WAVEGO_CONFIG=" + filepath.Join(dir, ConfigFile); err != nil || kv != want {
+		t.Fatalf("ConfigEnv = %q, %v; want %q", kv, err, want)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, ConfigFile)); err != nil || len(b) != 0 {
+		t.Errorf("the copy: %q, %v; want an empty file", b, err)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("the owner's file was made: %v", err)
+	}
+	t.Setenv("WAVEGO_CONFIG", t.TempDir()) // there, and not readable as a file
+	if _, err := ConfigEnv(dir); err == nil {
+		t.Error("a config file that cannot be read gave no error")
 	}
 }

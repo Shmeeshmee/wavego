@@ -1,6 +1,9 @@
 package session
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,4 +61,39 @@ func CheckMemEnv(checkMem string) []string {
 		return nil
 	}
 	return []string{"WAVEGO_CHECK_MEM=" + checkMem}
+}
+
+// ConfigFile is the name of a session's own copy of the config file, in its package folder.
+const ConfigFile = "config.toml"
+
+// ConfigEnv writes a copy of the owner's config file into dir and returns the environment entry that names it,
+// so that nothing a session runs can change the owner's settings (v2.32 SPEC S4). Without a file of the owner's
+// the copy is empty. Every start writes it anew, in place of whatever is there: a link is replaced, not followed.
+func ConfigEnv(dir string) (string, error) {
+	dir, err := filepath.Abs(dir) // the session runs in another folder
+	if err != nil {
+		return "", fmt.Errorf("session: the folder of the settings' copy: %w", err)
+	}
+	var b []byte
+	if owner := config.Path(); owner != "" {
+		if b, err = os.ReadFile(owner); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("session: read the config file to copy it for the session: %w", err)
+		}
+	}
+	p := filepath.Join(dir, ConfigFile)
+	tmp, err := os.CreateTemp(dir, ConfigFile+".*") // readable by the owner only
+	if err == nil {
+		_, err = tmp.Write(b)
+		err = errors.Join(err, tmp.Close())
+		if err == nil {
+			err = os.Rename(tmp.Name(), p)
+		}
+		if err != nil {
+			os.Remove(tmp.Name())
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("session: write the session's copy of the config file: %w", err)
+	}
+	return "WAVEGO_CONFIG=" + p, nil
 }

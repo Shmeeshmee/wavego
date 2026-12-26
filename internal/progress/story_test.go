@@ -67,6 +67,7 @@ func says(exit int, lines ...string) triage.Exec {
 func deps(t *testing.T, q core.Queue, e triage.Exec) Deps {
 	t.Helper()
 	t.Setenv("WAVEGO_HOME", t.TempDir())
+	t.Setenv("WAVEGO_CONFIG", filepath.Join(t.TempDir(), "none.toml"))
 	cfg := config.Default()
 	cfg.Home, cfg.Claude, cfg.Run.Model = t.TempDir(), "claude-for-tests", "model-for-tests"
 	return Deps{Cfg: cfg, Queue: q, Exec: e}
@@ -85,10 +86,13 @@ func TestWriteGoodStory(t *testing.T) {
 	var ran string
 	var argv []string
 	dp := deps(t, q, nil)
-	dp.Exec = func(ctx context.Context, dir string, a, _ []string, line func([]byte)) (int, string, error) {
+	dp.Exec = func(ctx context.Context, dir string, a, env []string, line func([]byte)) (int, string, error) {
 		ran, argv = dir, a
 		if dl, ok := ctx.Deadline(); !ok || time.Until(dl) > StoryTimeout {
 			t.Errorf("the session has no limit of %s", StoryTimeout)
+		}
+		if want := "WAVEGO_CONFIG=" + filepath.Join(dir, "config.toml"); !slices.Contains(env, want) {
+			t.Errorf("env %q, want %s: its own copy of the settings", env, want)
 		}
 		b, err := os.ReadFile(filepath.Join(dir, dataFile))
 		if err != nil || !json.Valid(b) || !strings.Contains(string(b), `$45.53`) || !strings.Contains(string(b), `+52%`) {

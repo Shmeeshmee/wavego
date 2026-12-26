@@ -239,7 +239,11 @@ func session1(ctx context.Context, d Deps, tc config.Triage, root, dir, sid, pro
 	if d.Cfg.Home != "" {
 		env = append(env, "WAVEGO_HOME="+d.Cfg.Home)
 	}
-	env = session.Env(env, d.Cfg.Run)
+	own, err := session.ConfigEnv(dir)
+	if err != nil {
+		return outcome{}, "it could not start: " + err.Error()
+	}
+	env = session.Env(append(env, own), d.Cfg.Run)
 
 	stream, _ := os.OpenFile(filepath.Join(dir, StreamFile), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if stream != nil {

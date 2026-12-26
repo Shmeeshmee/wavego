@@ -316,7 +316,11 @@ var errTurns = errors.New("turn limit")
 // run starts the session in tree and reads its stream; why says why it did not finish, "" when it did.
 func run(ctx context.Context, o Options, work, tree, prompt string, m *sampler) (cost float64, why string) {
 	argv := append([]string{o.Claude}, Args(o.Model, o.Effort, newUUID(), "wavego-plan-"+PlanName(o.Issue.Number), work, prompt)...)
-	env := append([]string{"CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "WAVEGO_HOME=" + o.Home}, o.Env...)
+	own, err := session.ConfigEnv(work)
+	if err != nil {
+		return 0, "it could not start: " + err.Error()
+	}
+	env := append([]string{"CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "WAVEGO_HOME=" + o.Home, own}, o.Env...)
 
 	stream, _ := os.OpenFile(filepath.Join(work, StreamFile), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if stream != nil {

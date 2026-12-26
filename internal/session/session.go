@@ -115,6 +115,10 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 	if err := os.MkdirAll(filepath.Dir(spec.StreamPath), 0o755); err != nil {
 		return nil, fmt.Errorf("session: create the stream folder: %w", err)
 	}
+	ownConfig, err := ConfigEnv(filepath.Dir(spec.StreamPath))
+	if err != nil {
+		return nil, err
+	}
 	stream, err := os.OpenFile(spec.StreamPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("session: open %s: %w", spec.StreamPath, err)
@@ -148,6 +152,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 		env = append(env, "WAVEGO_HOME="+l.cfg.Home)
 	}
 	env = append(env, spec.Env...)
+	env = append(env, ownConfig) // last, so that it counts: never the owner's file
 	if scope != "" {
 		env = mem.SessionEnv(env) // systemd-run --user needs the user's manager
 	}
