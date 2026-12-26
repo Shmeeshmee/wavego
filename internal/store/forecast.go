@@ -30,6 +30,7 @@ type sample struct {
 	project, typ         string // the run's project and the package's type from its plan (v2.21 estimate)
 	dur                  time.Duration
 	cost                 float64
+	graph                bool // of a graph run
 }
 
 // est is the first quartile, the median and the third quartile of a package's duration and cost.
@@ -109,7 +110,7 @@ func endedSamples(lines []*HistoryLine, self string, at time.Time, kind string, 
 				continue
 			}
 			s := sample{id: p.ID, ended: t, model: p.Model, effort: p.Effort, class: p.Class, project: l.Project, typ: p.Type,
-				dur: p.Duration, cost: p.Usage.CostUSD}
+				dur: p.Duration, cost: p.Usage.CostUSD, graph: inGraph}
 			_, join := core.JoinOf(p.ID)
 			switch {
 			case isIntegration(p.ID):
@@ -226,7 +227,7 @@ func forecastOf(pkgs, integs []sample, g *fcGraph, project string, at time.Time,
 	f.Basis = len(used)
 	if g != nil && len(g.joins) > 0 {
 		f.Basis += len(g.joins)
-	} else if g != nil {
+	} else if g != nil && graphPackages(pkgs) == 0 {
 		anyInteg = true // a join takes a part of an integration
 	}
 	if anyInteg {
@@ -243,7 +244,7 @@ func forecastOf(pkgs, integs []sample, g *fcGraph, project string, at time.Time,
 	sort.Ints(order)
 	var join est
 	if g != nil {
-		order, join = []int{1}, joinOf(g.joins, integ) // one batch, also when only merges are left
+		order, join = []int{1}, joinOf(g.joins, graphPackages(pkgs), integ) // one batch, also when only merges are left
 	}
 	var total [3]time.Duration
 	var cost [3]float64

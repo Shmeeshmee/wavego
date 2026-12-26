@@ -130,6 +130,38 @@ func TestEstimateGraphWithPastJoins(t *testing.T) {
 	}
 }
 
+// TestEstimateGraphCountsJoinsByHowOftenTheyHappened: most merges are made in code, so a merge adds a join only as often
+// as past graph runs needed one.
+func TestEstimateGraphCountsJoinsByHowOftenTheyHappened(t *testing.T) {
+	t.Parallel()
+	past := func(joins ...HistoryPkg) HistoryLine {
+		g, pkgs := map[string][]string{}, joins
+		for _, id := range []string{"1", "2", "3", "4"} {
+			g[id] = nil
+			pkgs = append(pkgs, graphPast(core.PackageID(id), "m", "backend", 30))
+		}
+		return withGraph(graphPastRun(t.Name()+"-graph", "example-app", pkgs...), g)
+	}
+	for _, c := range []struct {
+		name  string
+		line  HistoryLine
+		merge float64 // minutes one merge adds
+		joins int
+	}{
+		{"no join in four packages", past(), 0, 0},
+		{"one join of 10 minutes in four packages", past(graphPast("join-1", "m", "", 10)), 2.5, 1},
+	} {
+		st, _ := graphStore(t, diamondPast(t), c.line)
+		got := st.EstimatePlan(diamond(2), graphT0)
+		if want := gMin(3*30 + 3*c.merge + 6); got.Wall[1] != want || got.Basis != 9+1+c.joins {
+			t.Errorf("%s: %+v, want %v", c.name, got, want)
+		}
+		if want := 4*3 + 3*c.merge/10 + 0.6; got.Cost[1] < want-0.001 || got.Cost[1] > want+0.001 {
+			t.Errorf("%s: cost %v, want %v", c.name, got.Cost[1], want)
+		}
+	}
+}
+
 // graphRun is a run of the diamond 1; 2 and 3 after 1; 4 after 2 and 3, written event by event.
 type graphRun struct {
 	t   *testing.T

@@ -711,6 +711,7 @@ type fakeDocker struct {
 	stopped  []string
 	removed  []string
 	services []string // what Services answers: the compose services that ran in any worktree
+	noPort   string   // a service that is not up: it has no port
 	compose  []string // what ComposeServices answers; nil: no compose file
 	bytes    []string // the worktrees whose Docker memory was sampled
 	// containers is what Containers answers for every worktree; logs is what Logs answers per container ID.
@@ -860,7 +861,14 @@ func (d *fakeDocker) UpProject(_ context.Context, _, project, _ string, _ []stri
 	d.ups = append(d.ups, project)
 	return nil
 }
-func (d *fakeDocker) Port(_, _ string, port int) (int, error) { return 40000 + port, nil }
+func (d *fakeDocker) Port(_, service string, port int) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if service == d.noPort {
+		return 0, fmt.Errorf("no container of %s", service)
+	}
+	return 40000 + port, nil
+}
 func (d *fakeDocker) RemoveProject(project string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -17,6 +17,10 @@ const configFilesLabel = "com.docker.compose.project.config_files"
 // names of a container's compose files in a label, so this name tells such a project from every other.
 const SharedOverride = "wavego-shared.compose.yaml"
 
+// SharedLabel is on every network and volume of a run's shared services, with the compose project as its value. The
+// project's own label is no proof: another compose project may have the same name.
+const SharedLabel = "io.wavego.shared"
+
 func hasSharedOverride(files string) bool {
 	for _, f := range strings.Split(files, ",") {
 		if filepath.Base(strings.TrimSpace(f)) == SharedOverride {
@@ -164,7 +168,8 @@ func (d *docker) Port(project, service string, port int) (int, error) {
 // RemoveProject removes the containers of project with their anonymous volumes, then its networks, then its
 // volumes. It goes by Docker's labels and not by `docker compose down --volumes`, which removes every volume the
 // compose files name, whoever made it. A container that was started without the SharedOverride file means the
-// project is somebody else's: nothing is removed then.
+// project is somebody else's: nothing is removed then. Of the networks and volumes only those with SharedLabel go,
+// so that one of a project with the same name and no containers stays.
 func (d *docker) RemoveProject(project string) error {
 	if project == "" {
 		return errors.New("dockerx: no project to remove")
@@ -191,7 +196,7 @@ func (d *docker) RemoveProject(project string) error {
 	}
 	var errs []error
 	for _, kind := range []string{"network", "volume"} {
-		ids, err := d.lines(kind, "ls", "-q", "--filter", filter(project))
+		ids, err := d.lines(kind, "ls", "-q", "--filter", filter(project), "--filter", "label="+SharedLabel+"="+project)
 		if err == nil && len(ids) > 0 {
 			_, err = d.lines(append([]string{kind, "rm"}, ids...)...)
 		}

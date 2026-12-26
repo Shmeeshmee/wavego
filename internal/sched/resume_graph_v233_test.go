@@ -469,6 +469,16 @@ func TestRollbackGraph(t *testing.T) {
 		strings.Contains(out, "batch 1") {
 		t.Errorf("output:\n%s", out)
 	}
+	evs, err := w.r.run.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := core.Fold(evs)
+	for _, id := range []core.PackageID{"1.1", "1.2"} {
+		if p := st.Pkg(id); p.Merged || !p.MergedAt.IsZero() || p.Status != core.PkgDone {
+			t.Errorf("after the rollback %s is %s, merged %t", id, p.Status, p.Merged)
+		}
+	}
 	r, rp := w.prepare(Options{})
 	if len(rp.merged) != 0 || joinIDs(rp.toMerge) != "1.1 1.2" || !reflect.DeepEqual(rp.openNotes, []string{"1.1: integration: add a"}) {
 		t.Errorf("after the rollback: %+v", rp)

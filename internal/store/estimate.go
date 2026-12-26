@@ -16,7 +16,7 @@ const (
 	estimateMin = 5 // the fewest matching past packages an item's estimate rests on
 	landMin     = 3 // the fewest past lands a land estimate rests on
 
-	joinPart       = 3                // a join takes this part of an integration while no past graph run had one
+	joinPart       = 3                // a merge takes this part of an integration while there is no past graph run
 	packageDefault = 10 * time.Minute // a package's time when nothing of its plan has a sample (v2.33 SPEC G4)
 )
 
@@ -106,7 +106,7 @@ type planEst struct {
 // every project with the same model and type, and the estimate is "from all projects"; with fewer there too
 // the estimate has no numbers and names the fewest any package found. Every batch adds one integration from
 // the project's past integrations (every project's when the project has none, nothing when nobody has).
-// A graph plan is laid out by what its packages wait on: every merge takes a join (joinOf), and one integration
+// A graph plan is laid out by what its packages wait on: every merge takes its part of a join (joinOf), and one integration
 // at the end stands for the finishing session (v2.33).
 func (e estHistory) plan(sh core.PlanShape) planEst {
 	out := planEst{used: map[int]bool{}, usedInteg: map[int]bool{}, usedJoin: map[int]bool{}}
@@ -159,14 +159,20 @@ func (e estHistory) plan(sh core.PlanShape) planEst {
 		out.usedInteg[j] = true
 	}
 	if sh.Graph {
-		joins, joinIdx := ofProject(e.joins, sh.Project)
-		for _, j := range joinIdx {
-			out.usedJoin[j] = true
+		// Joins and the packages they were for come from the same runs: the project's graph runs, else everybody's.
+		var joins []sample
+		packages := graphPackages(ofOne(e.pkgs, sh.Project))
+		own := packages > 0 || len(ofOne(e.joins, sh.Project)) > 0
+		if !own {
+			packages = graphPackages(e.pkgs)
 		}
-		if len(joinIdx) == 0 {
-			joins = joinOf(nil, integ)
+		for j, s := range e.joins {
+			if !own || s.project == sh.Project {
+				joins = append(joins, s)
+				out.usedJoin[j] = true
+			}
 		}
-		if err := out.layGraph(sh, ests, integ, joins); err != nil {
+		if err := out.layGraph(sh, ests, integ, joinOf(joins, packages, integ)); err != nil {
 			return planEst{Estimate: core.Estimate{None: "no estimate: " + err.Error()}}
 		}
 		out.Basis = out.basis()
@@ -295,17 +301,45 @@ func pick(ss []sample, idx []int) []sample {
 	return out
 }
 
-// joinOf is what one join takes and costs: the quartiles of past joins; without any, a third of an integration
-// (v2.33).
-func joinOf(joins []sample, integ est) est {
+// joinOf is what one merge of a graph run is expected to add. wavego merges in code, which takes next to nothing; only
+// some merges need a join session. So it is the quartiles of past joins times how many of them there were for each of
+// packages, the packages done in the same past graph runs. No past graph run says how often: then a third of an
+// integration stands for it (v2.33).
+func joinOf(joins []sample, packages int, integ est) est {
+	if len(joins) == 0 && packages > 0 {
+		return est{}
+	}
+	e, share := integ, 1.0/joinPart
 	if len(joins) > 0 {
-		return estOf(joins)
+		e, share = estOf(joins), min(1, float64(len(joins))/float64(max(packages, 1)))
 	}
 	for k := range 3 {
-		integ.dur[k] /= joinPart
-		integ.cost[k] /= joinPart
+		e.dur[k] = time.Duration(float64(e.dur[k]) * share)
+		e.cost[k] *= share
 	}
-	return integ
+	return e
+}
+
+// graphPackages is how many of ss are packages of graph runs.
+func graphPackages(ss []sample) int {
+	n := 0
+	for _, s := range ss {
+		if s.graph {
+			n++
+		}
+	}
+	return n
+}
+
+// ofOne is the samples of project.
+func ofOne(ss []sample, project string) []sample {
+	var out []sample
+	for _, s := range ss {
+		if s.project == project {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // PackageTimes is the median time of every package of plan p, from which a graph run scores what starts first

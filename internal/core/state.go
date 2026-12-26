@@ -734,6 +734,12 @@ func (s *RunState) apply(e Event) {
 				p.Commit = d.Commit
 			}
 		}
+	case EvRunRolledBack:
+		if b := s.Batch(e.Batch); b != nil && s.Graph != nil {
+			for i := range b.Packages {
+				b.Packages[i].Merged, b.Packages[i].MergedAt = false, time.Time{}
+			}
+		}
 	case EvJoinStarted:
 		var d JoinStartedData
 		if e.Decode(&d) != nil {

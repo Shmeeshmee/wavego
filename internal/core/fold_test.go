@@ -178,6 +178,11 @@ func TestFoldFullRun(t *testing.T) {
 			}
 		}},
 		{ev(33, EvPurgeDone, 0, "", PurgeDoneData{Files: 3}), nil},
+		{ev(34, EvRunRolledBack, 1, "", RunRolledBackData{From: "fff0001", To: "abc1234"}), func(t *testing.T, s RunState) {
+			if pkg(s, "1.1").Status != PkgDone {
+				t.Fatal("a rollback changed a package of a run with batches")
+			}
+		}},
 	}
 	seen := map[string]bool{}
 	var events []Event

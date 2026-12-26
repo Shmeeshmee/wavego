@@ -427,7 +427,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 
 	// The brief is built before the package is queued so that pkg.queued carries its sizes (v1.7). The
 	// worktree's path is known before the worktree exists; until it does, the inlined reads come from the
-	// main checkout, which is what a new worktree starts from.
+	// main checkout, which is what a new worktree starts from. In a graph run it is built again from the worktree.
 	wt := r.d.Repo.WorktreePath(r.plan.Prefix, id)
 	branch := r.d.Repo.WorktreeBranch(r.plan.Prefix, id)
 	dir := r.run.PkgDir(id)
@@ -447,11 +447,12 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	} else if n == len(r.batches) {
 		carried = r.state().Carried
 	}
-	out, briefErr := packageBrief(brief.PackageInput{Plan: r.plan, Pkg: pk, RepoRoot: r.root, Worktree: wt,
+	in := brief.PackageInput{Plan: r.plan, Pkg: pk, RepoRoot: r.root, Worktree: wt,
 		Branch: branch, ReportPath: report, BriefPath: filepath.Join(dir, "brief.md"), NotesFile: notes,
 		Resume: resumeReason(m), Continue: m.cont, InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
 		Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), Carried: carried, NoProgress: r.stored(),
-		NoteFromOwner: r.resumeNote(), SessionContainers: r.cfg().Containers.Mode == modeSession, Shared: r.sharedNow()})
+		NoteFromOwner: r.resumeNote(), SessionContainers: r.cfg().Containers.Mode == modeSession, Shared: r.sharedNow()}
+	out, briefErr := packageBrief(in)
 
 	tb := r.turnBudget(pk, out)
 	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)
@@ -484,6 +485,11 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 			baseHead = r.graphBase(id, from)
 		}
 		made.Base = baseHead
+		// What the package waited on is merged, and the main checkout does not have it: the brief is built again from
+		// the worktree, so that the files put into it are those the session works on.
+		if out, briefErr = packageBrief(in); briefErr == nil {
+			made.Brief = &core.BriefData{Bytes: out.Bytes, InlinedBytes: out.BytesWithInlined, Inlined: out.Inlined, Outlined: out.Outlined}
+		}
 	}
 	ev(core.EvPkgWorktree, made)
 

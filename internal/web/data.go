@@ -575,6 +575,12 @@ func pkgNumbers(evs []core.Event, pkg core.PackageID, dir string) PkgNumbers {
 				n.Turns += d.Turns
 				context += d.Usage.CacheRead + d.Usage.Input
 			}
+		case core.EvPkgWorktree:
+			var d core.PkgWorktreeData
+			if e.Decode(&d) == nil && d.Brief != nil {
+				n.BriefBytes, n.BriefInlinedBytes, listed = d.Brief.Bytes, d.Brief.InlinedBytes, true
+				n.Inlined, n.Outlined = append([]string{}, d.Brief.Inlined...), append([]string{}, d.Brief.Outlined...)
+			}
 		case core.EvPkgQueued:
 			var d struct {
 				core.PkgQueuedData

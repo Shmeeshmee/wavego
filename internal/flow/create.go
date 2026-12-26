@@ -132,7 +132,7 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 	// Each plan's feature branch on the remote (v2.32 SPEC S7).
 	if d.Repo != nil && d.Repo.HasRemote() {
 		target := remote + "/" + defaultBranch(ctx, d.Runner, root, remote)
-		checked := map[string]bool{}
+		checked, fetched := map[string]bool{}, false
 		for _, n := range names {
 			pl := loaded[n]
 			if pl == nil || checked[pl.Prefix] {
@@ -145,6 +145,16 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 				from = feature
 			}
 			warning, err := gitx.CheckRemoteBranch(d.Repo, feature, from)
+			if err != nil && from == target {
+				// What is known here of the target may be old: a branch that was merged into it is no clash.
+				if !fetched {
+					fetched = true
+					if ferr := gitFetch(ctx, d.Runner, root, remote, defaultBranch(ctx, d.Runner, root, remote)); ferr != nil {
+						fmt.Fprintf(d.Out, "warning: %v\n", ferr)
+					}
+				}
+				warning, err = gitx.CheckRemoteBranch(d.Repo, feature, from)
+			}
 			if err != nil {
 				add("plan %s: %v", n, err)
 			}

@@ -353,15 +353,43 @@ func (r *runner) dropShared(n int, id core.PackageID, dir, wt string) {
 	r.emitData(core.EvShared, n, id, d)
 }
 
-// runDrop runs the drop command for name in wt with the file's variables. It does not end with the run's context: a
-// stopped run drops too.
-func (r *runner) runDrop(f *shared.File, name, wt string) error {
-	vars, err := f.Vars(name, func(service string, port int) (int, error) {
+// errNotShared marks an env line with a port of a service that this run does not share.
+var errNotShared = errors.New("not shared in this run")
+
+// dropVars is the variables of f's env lines for name. f may be a package's own file, which may name more services
+// than the run shares: such a line is left out, as the package's checks leave it out.
+func (r *runner) dropVars(f *shared.File, name string) ([]string, error) {
+	in := f.Shared
+	if now := r.sharedNow(); now != nil {
+		in = now.Shared
+	}
+	port := func(service string, port int) (int, error) {
+		if !slices.Contains(in, service) {
+			return 0, errNotShared
+		}
 		if r.d.Docker == nil {
 			return 0, errors.New("no Docker")
 		}
 		return r.d.Docker.Port(r.sharedProject(), service, port)
-	})
+	}
+	var out []string
+	for _, line := range f.Env {
+		v, err := (&shared.File{Env: []string{line}}).Vars(name, port)
+		if errors.Is(err, errNotShared) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v...)
+	}
+	return out, nil
+}
+
+// runDrop runs the drop command for name in wt with the file's variables. It does not end with the run's context: a
+// stopped run drops too.
+func (r *runner) runDrop(f *shared.File, name, wt string) error {
+	vars, err := r.dropVars(f, name)
 	if err != nil {
 		return err
 	}

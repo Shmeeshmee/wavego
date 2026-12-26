@@ -26,6 +26,7 @@ type Resource struct {
 	Kind    string `json:"kind"` // "network" or "volume"
 	Name    string `json:"name"`
 	Project string `json:"project"`
+	Shared  string `json:"shared,omitempty"` // the value of the label of a run's shared services
 }
 
 // publish is one published port of a service; Host 0: Docker chooses it.
@@ -44,6 +45,7 @@ type model struct {
 	Services []*service
 	Networks map[string]string
 	Volumes  map[string]string
+	Shared   map[string]string // that label's value, by the name of the network or volume
 }
 
 func (m *model) service(name string) *service {
@@ -116,11 +118,17 @@ func (m *model) read(data []byte, project string) error {
 				m.Services = append(m.Services, s)
 			}
 		case indent == 2 && (top == "networks" || top == "volumes"):
-			named := struct{ Name string }{project + "_" + k}
+			named := struct {
+				Name   string
+				Labels map[string]string
+			}{Name: project + "_" + k}
 			if replaced {
 				if err := json.Unmarshal([]byte(over), &named); err != nil {
 					return err
 				}
+			}
+			if l := named.Labels[dockerx.SharedLabel]; l != "" {
+				m.Shared[named.Name] = l
 			}
 			if top == "networks" {
 				m.Networks[k] = named.Name
@@ -170,7 +178,8 @@ func load(dir, project string, files []string) (*model, []string, error) {
 	if files == nil {
 		return nil, nil, errors.New("no configuration file provided: not found")
 	}
-	m := &model{Networks: map[string]string{"default": project + "_default"}, Volumes: map[string]string{}}
+	m := &model{Networks: map[string]string{"default": project + "_default"}, Volumes: map[string]string{},
+		Shared: map[string]string{}}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err == nil {
@@ -356,11 +365,11 @@ func (s *State) bind(k *Container, ports []publish) error {
 // start makes and starts the containers of the services that do not run, with the project's networks and volumes.
 func (c call) start(project string, m *model, files, names []string) error {
 	return Update(c.dir, func(s *State) error {
-		s.add(Resource{"network", m.Networks["default"], project})
+		s.add(Resource{"network", m.Networks["default"], project, m.Shared[m.Networks["default"]]})
 		for _, n := range names {
 			spec := m.service(n)
 			for _, v := range spec.Volumes {
-				s.add(Resource{"volume", m.Volumes[v[0]], project})
+				s.add(Resource{"volume", m.Volumes[v[0]], project, m.Shared[m.Volumes[v[0]]]})
 			}
 			k := s.of(project, n)
 			if k == nil {
@@ -429,10 +438,15 @@ func (c call) wait(project string, names []string, limit time.Duration) error {
 	}
 }
 
-// resources answers `network` and `volume` with `ls -q --filter label=<project label>=<project>` and `rm <name...>`.
+// resources answers `network` and `volume` with `ls -q --filter label=<project label>=<project>`, with or without a second `--filter label=<shared label>=<value>`, and `rm <name...>`.
 func (c call) resources(kind string, args []string) error {
-	if len(args) == 4 && slices.Equal(args[:3], []string{"ls", "-q", "--filter"}) {
+	limited := len(args) == 6 && args[4] == "--filter"
+	if (limited || len(args) == 4) && slices.Equal(args[:3], []string{"ls", "-q", "--filter"}) {
 		project, ok := strings.CutPrefix(args[3], "label="+projectLabel+"=")
+		value := ""
+		if limited && ok {
+			value, ok = strings.CutPrefix(args[5], "label="+dockerx.SharedLabel+"=")
+		}
 		if !ok {
 			return errUnknown
 		}
@@ -441,7 +455,7 @@ func (c call) resources(kind string, args []string) error {
 			return err
 		}
 		for _, r := range s.Resources {
-			if r.Kind == kind && r.Project == project {
+			if r.Kind == kind && r.Project == project && (!limited || r.Shared == value) {
 				fmt.Fprintln(c.out, r.Name)
 			}
 		}

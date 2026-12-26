@@ -719,6 +719,7 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 	if graph {
 		to, before, again = at, "the run", "Its packages are merged again"
 	}
+	emit(core.EvRunRolledBack, batch, core.RunRolledBackData{From: head, To: pre})
 	emit(core.EvWarning, batch, core.WarningData{Text: fmt.Sprintf("%s %s reset from %s to %s, %s", rolledBack, feature, head, pre, to)})
 	for n := batch; n <= len(st.Batches); n++ {
 		if st.Batches[n-1].Status != core.BatchPending {

@@ -187,7 +187,11 @@ func readGraphEvents(events []core.Event) graphEvents {
 			if e.Decode(&d) == nil && d.OK {
 				g.finish = false
 			}
-		case core.EvWarning:
+		case core.EvRunRolledBack:
+			clear(g.merged)
+			clear(g.joins)
+			g.join, g.finish = 0, false
+		case core.EvWarning: // a rollback before run.rolledback was written
 			var d core.WarningData
 			if e.Decode(&d) == nil && strings.HasPrefix(d.Text, rolledBack) {
 				clear(g.merged)

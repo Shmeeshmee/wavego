@@ -123,6 +123,7 @@ const (
 	EvJoinFinished        = "join.finished"   // v2.33: a join session ended (JoinFinishedData)
 	EvContainers          = "containers"      // v2.34: a package's containers changed state (ContainersData)
 	EvShared              = "shared"          // v2.35: the run's shared services changed state, or a package's part of them (SharedData)
+	EvRunRolledBack       = "run.rolledback"  // a rollback reset the feature branch (RunRolledBackData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -143,6 +144,7 @@ var EventTypes = []string{
 	EvPkgMerged, EvJoinStarted, EvJoinFinished,
 	EvContainers,
 	EvShared,
+	EvRunRolledBack,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -307,6 +309,17 @@ type PkgWorktreeData struct {
 	Created bool   `json:"created"`
 	// Base is the commit of the feature branch the worktree was made from, in a graph run (v2.33 SPEC G2).
 	Base string `json:"base,omitempty"`
+	// Brief is set in a graph run: the brief as the session gets it, built from the worktree. It counts instead of the
+	// one in pkg.queued, which was built before there was a worktree.
+	Brief *BriefData `json:"brief,omitempty"`
+}
+
+// BriefData is a brief's sizes and the reads in it, as in PkgQueuedData.
+type BriefData struct {
+	Bytes        int      `json:"bytes"`
+	InlinedBytes int      `json:"inlined_bytes"`
+	Inlined      []string `json:"inlined,omitempty"`
+	Outlined     []string `json:"outlined,omitempty"`
 }
 
 // PkgMergedData is the data of pkg.merged (v2.33 SPEC G3): the package is in the feature branch and the merge
@@ -315,6 +328,13 @@ type PkgMergedData struct {
 	Commit string `json:"commit"` // the package's commit
 	Head   string `json:"head"`   // the feature branch after the merge
 	By     string `json:"by"`     // MergedByCode, or the join session that merged it, such as "join-2"
+}
+
+// RunRolledBackData is the data of run.rolledback: the feature branch went back to the commit before the event's
+// batch. In a graph run no package is merged any more; what the packages made stays on their branches.
+type RunRolledBackData struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // MergedByCode is PkgMergedData.By of a merge wavego made itself.

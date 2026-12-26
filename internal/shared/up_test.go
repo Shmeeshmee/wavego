@@ -65,12 +65,12 @@ const wantOverride = `# Written by wavego from the repository's compose files: t
     "deploy":
       "restart_policy": !reset null
 "networks":
-  "back": !override {"name":"wavego-example-app-ab1_back"}
-  "default": !override {"name":"wavego-example-app-ab1_default"}
+  "back": !override {"labels":{"io.wavego.shared":"wavego-example-app-ab1"},"name":"wavego-example-app-ab1_back"}
+  "default": !override {"labels":{"io.wavego.shared":"wavego-example-app-ab1"},"name":"wavego-example-app-ab1_default"}
 "volumes":
-  "certs": !override {"name":"wavego-example-app-ab1_certs"}
-  "data": !override {"name":"wavego-example-app-ab1_data"}
-  "ram": !override {"driver_opts":{"device":"tmpfs","type":"tmpfs"},"name":"wavego-example-app-ab1_ram"}
+  "certs": !override {"labels":{"io.wavego.shared":"wavego-example-app-ab1"},"name":"wavego-example-app-ab1_certs"}
+  "data": !override {"labels":{"io.wavego.shared":"wavego-example-app-ab1"},"name":"wavego-example-app-ab1_data"}
+  "ram": !override {"driver_opts":{"device":"tmpfs","type":"tmpfs"},"labels":{"io.wavego.shared":"wavego-example-app-ab1"},"name":"wavego-example-app-ab1_ram"}
 `
 
 func TestPrepareAndTheCallsOfAServer(t *testing.T) {
@@ -117,14 +117,15 @@ func TestPrepareAndTheCallsOfAServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	label := "--filter label=com.docker.compose.project=" + testProject
+	ours := label + " --filter label=" + dockerx.SharedLabel + "=" + testProject
 	want := []string{
 		"docker compose version --short", configLine, "docker compose version --short", configLine,
 		"docker compose -p " + testProject + " -f " + checkout + "/compose.yml -f " + s.Override + " up -d --wait --wait-timeout 90 db cache",
 		"docker compose -p " + testProject + " port --protocol tcp db 5432",
 		"docker ps -a " + label + " --format {{.ID}}\t{{.Label \"com.docker.compose.project.config_files\"}}",
 		"docker rm -f -v c1",
-		"docker network ls -q " + label, "docker network rm n1",
-		"docker volume ls -q " + label, "docker volume rm v1 v2",
+		"docker network ls -q " + ours, "docker network rm n1",
+		"docker volume ls -q " + ours, "docker volume rm v1 v2",
 	}
 	if got := f.Lines(); !slices.Equal(got, want) {
 		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

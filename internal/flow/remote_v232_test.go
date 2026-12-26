@@ -67,6 +67,12 @@ func TestCreateChecksTheRemoteBranches(t *testing.T) {
 	}
 	assertNothingWritten(t, h, "")
 
+	// Merged into the remote's main by somebody else: no clash, though nothing here knows of the merge yet.
+	git(other, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+	if got, err := Create(context.Background(), d, CreateIn{Repo: h.root, Plans: []string{"own", "taken"}, DryRun: true}); err != nil || len(got.Problems) > 0 {
+		t.Errorf("a merged branch: %v %q", err, got.Problems)
+	}
+
 	if err := os.Rename(remote, remote+".away"); err != nil {
 		t.Fatal(err)
 	}

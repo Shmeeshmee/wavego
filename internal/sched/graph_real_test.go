@@ -292,3 +292,43 @@ func TestRealGraphResumeAfterRollback(t *testing.T) {
 		t.Errorf("index.txt %q", got)
 	}
 }
+
+// The files put into a graph package's brief are those of its worktree, with what it waited on, and not the main
+// checkout's (v2.33 SPEC G2).
+func TestRealGraphBriefHasWhatWasMerged(t *testing.T) {
+	w := newRealGraph(t, "1.1\tA\t-", "1.2\tB\t1.1")
+	old := w.tune
+	w.tune = func(d *Deps) {
+		old(d)
+		d.Cfg.Run.InlineFile, d.Cfg.Run.InlineTotal = 1<<20, 1<<20
+	}
+	writeFile(t, filepath.Join(w.src.Path(), "IMPLEMENTATION_PLAN.md"), "# Plan\n\n## Check sets\n\n- Integration: `true`\n\n"+
+		"### 1.1 A\n\nDo it.\n\n### 1.2 B\n\n**Reads:** `api.txt`\n\nDo it.\n")
+	writeFile(t, filepath.Join(w.root, "api.txt"), "the old call\n")
+	git(t, w.root, "add", "api.txt")
+	git(t, w.root, "commit", "--quiet", "-m", "api")
+	w.launc.scripts["1.1"] = func(sp core.SessionSpec) core.SessionResult {
+		writeFile(t, filepath.Join(sp.Dir, "api.txt"), "the new call\n")
+		git(t, sp.Dir, "add", "api.txt")
+		git(t, sp.Dir, "commit", "--quiet", "-m", "new api")
+		writeReport(sp, "STATUS: done")
+		return core.SessionResult{SessionID: sp.SessionID}
+	}
+	if err := w.wait(w.start(w.opts())); err != nil {
+		t.Fatalf("run: %v\n%s", err, w.out.String())
+	}
+	run := w.store.only(t)
+	b, err := os.ReadFile(filepath.Join(run.PkgDir("1.2"), "brief.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "the new call") || strings.Contains(string(b), "the old call") {
+		t.Errorf("the brief of 1.2 has not the merged file:\n%s", b)
+	}
+	for _, e := range eventsOf(t, run, core.EvPkgWorktree) {
+		var d core.PkgWorktreeData
+		if e.Decode(&d) != nil || d.Brief == nil || e.Pkg == "1.2" && (d.Brief.InlinedBytes != len(b) || len(d.Brief.Inlined) != 1) {
+			t.Errorf("%s: %+v, the brief is %d bytes", e.Pkg, d.Brief, len(b))
+		}
+	}
+}

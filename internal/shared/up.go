@@ -161,7 +161,8 @@ type composeService struct {
 //     program can take it in between; Port asks for it.
 //   - Fixed container names, restart policies and fixed addresses go.
 //   - Networks and volumes are the project's own, by name, also where the compose file gives a fixed name or
-//     names an external one: the owner's data and networks are never used.
+//     names an external one: the owner's data and networks are never used. Each has the label by which
+//     RemoveProject knows it.
 func overrideFor(config []byte, shared []string, checkout, project string) ([]byte, error) {
 	var m composeModel
 	if err := json.Unmarshal(config, &m); err != nil {
@@ -239,16 +240,17 @@ func overrideFor(config []byte, shared []string, checkout, project string) ([]by
 			line(2, "volumes", "", own) // merged by target: each takes the place of the folder
 		}
 	}
+	labels := map[string]string{dockerx.SharedLabel: project}
 	if len(networks) > 0 {
 		line(0, "networks", "", nil)
 		for _, n := range slices.Sorted(maps.Keys(networks)) {
-			line(1, n, "!override", map[string]any{"name": project + "_" + n})
+			line(1, n, "!override", map[string]any{"name": project + "_" + n, "labels": labels})
 		}
 	}
 	if len(volumes) > 0 {
 		line(0, "volumes", "", nil)
 		for _, n := range slices.Sorted(maps.Keys(volumes)) {
-			v := map[string]any{"name": project + "_" + n}
+			v := map[string]any{"name": project + "_" + n, "labels": labels}
 			// Of the driver options only a tmpfs is kept: others may point at a folder or a server with data.
 			if o := m.Volumes[n]; o.DriverOpts["type"] == "tmpfs" {
 				v["driver_opts"] = o.DriverOpts

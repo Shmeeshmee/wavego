@@ -240,6 +240,31 @@ func TestSharedDropThatFails(t *testing.T) {
 	w.stopAll(t, ch)
 }
 
+// A package's file that shares more than the run does: the line with a port of the service that is not up is left out.
+func TestSharedDropLeavesOutServicesTheRunDoesNotShare(t *testing.T) {
+	w, q, dropped := sharedWorld(t, nil, "1.1 1.2")
+	ch := w.start(w.opts())
+	startedAre(t, w, 2)
+	w.use(q, "1.1")
+	path := filepath.Join(w.repo.WorktreePath(prefix, "1.1"), ".wavego", "services.conf")
+	conf, err := os.ReadFile(filepath.Join(w.root, ".wavego", "services.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, strings.Replace(string(conf), "# shared: db\n", "# shared: db web\n# env: WEB_URL=127.0.0.1:{port:web:80}\n", 1))
+	w.dock.mu.Lock()
+	w.dock.noPort = "web"
+	w.dock.mu.Unlock()
+	w.launc.finish("1.1")
+	until(t, "the drop", func() bool {
+		return strings.Contains(w.sharedEvents(), "dropped 1.1") || strings.Contains(w.sharedEvents(), "failed 1.1")
+	})
+	if got := dropped(); !strings.HasPrefix(got, "wgo_tp_1_1 ") || strings.Contains(w.sharedEvents(), "failed") {
+		t.Fatalf("dropped %q, events %s", got, w.sharedEvents())
+	}
+	w.stopAll(t, ch)
+}
+
 // The services stay up, whoever else waits for room, until every package that may use them is merged; then they go
 // while the run goes on.
 func TestSharedStopWhenNobodyIsLeft(t *testing.T) {

@@ -525,6 +525,12 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 					p.TurnBudget = d.TurnBudget
 				}
 			}
+		case core.EvPkgWorktree:
+			var d core.PkgWorktreeData
+			if e.Decode(&d) == nil && d.Brief != nil {
+				p := get(e.Pkg, e.Batch)
+				p.BriefBytes, p.BriefInlinedBytes = d.Brief.Bytes, d.Brief.InlinedBytes
+			}
 		case core.EvPkgWrapUp:
 			get(e.Pkg, e.Batch).WrappedUp = true
 		case core.EvPkgFinalized:

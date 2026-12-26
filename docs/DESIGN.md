@@ -624,7 +624,7 @@ and whether MCP servers were left out), `session.rate_limited`, `session.exited`
 `tool.finished`, `check.finished`, `mem.peak`, `main.strays`, `integration.started`, `integration.finished`,
 `pkg.merged` (the commit, the feature branch's head after it and who merged: wavego or a join), `join.started`
 (its number, why, what is left to merge, how many notes), `join.finished`, `push.done`, `pr.opened`, `triage.started`, `triage.finished`, `queue.paused`, `purge.done`, `land.read`, `land.pushed`, `land.replied`, `land.ci`,
-`land.merged`, `land.retargeted`, `shared`, `settings.changed`, `warning`, `mem.pressure` (available memory, the floor,
+`land.merged`, `land.retargeted`, `shared`, `run.rolledback` (the feature branch went back: no package of a graph run is merged any more), `settings.changed`, `warning`, `mem.pressure` (available memory, the floor,
 the session stopped and its usage) and `notify.sent`. `session.started` also says whether the session is
 capped and how its memory is measured; `session.exited` says whether the pressure guard stopped it.
 

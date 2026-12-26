@@ -167,6 +167,12 @@ func TestRemoveProject(t *testing.T) {
 	if err := NewWith(f, found).RemoveProject(sharedProject); err != nil || len(f.Lines()) != 3 {
 		t.Fatalf("nothing left: %v after %v", err, f.Lines())
 	}
+	// A network or volume without wavego's own label is somebody else's.
+	for _, l := range f.Lines()[1:] {
+		if !strings.HasSuffix(l, "--filter label=io.wavego.shared="+sharedProject) {
+			t.Errorf("not limited to what wavego made: %s", l)
+		}
+	}
 	if err := NewWith(f, found).RemoveProject(""); err == nil {
 		t.Fatal("an empty name was not refused")
 	}
