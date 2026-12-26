@@ -148,7 +148,11 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 		return fail(stage, why, verdict == core.VerdictInterrupted)
 	}
 	if brief.Status(text) != "done" {
-		return fail(core.StageReport, "the batch report has no STATUS: done line", false)
+		why := brief.StoppedFor(text)
+		if why == "" {
+			why = "the batch report has no STATUS: done line"
+		}
+		return fail(core.StageReport, why, false)
 	}
 	branch, err := repo.Branch()
 	if err != nil {

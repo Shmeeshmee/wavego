@@ -27,7 +27,7 @@ A stopped run is never purged. `wavego purge [--dry-run]` cleans up after every 
 
 ```toml
 [run]
-max = 3                       # sessions of one run at once
+max = 3                       # sessions of one run at once; the Settings page takes 1 to 64
 timeout = "4h"                # the ceiling per session in total, 10m to 24h
 stall_timeout = "15m"         # a session with no output, no CPU and no file change this long is stopped, 1m to 2h
                               # (idle_timeout and idle_tool_limit are old names, read as aliases with a warning)
@@ -40,12 +40,14 @@ inline_file = "12K"           # a file a package reads up to this size goes into
 inline_total = "60K"          # all the files put in one brief together; past it, outlines
 turn_budget_margin = 1.5      # a package past its turn budget times this is asked to wrap up; 0: never, else 1.1 to 5
 turn_too_big = 60             # a plan check warns about a package estimated over this many turns, 10 to 500
+cache = "5m"                  # how long a session's prompt cache lives: "5m", "1h", or "" to leave it to claude;
+                              # an hour's cache costs more to write
 path = []                     # folders put in front of the PATH of sessions, checks and integrations
 
 [memory]
 reserve = "6G"                # kept free for the machine
 default_estimate = "6G"       # per session until estimates are learned
-max_sessions = 4              # sessions of every run on this machine at once
+max_sessions = 4              # sessions of every run on this machine at once; the Settings page takes 1 to 64
 cap = true                    # a hard memory cap per session (systemd user scope)
 floor = "2G"                  # below this much available memory the youngest session on the machine is stopped
 require_cap = false           # true: refuse to start a session that cannot get the cap

@@ -205,6 +205,10 @@ Only with a remote `origin`, and never with `--no-push`: the feature branch is p
 pull request gets a Copilot review request; a failed request is a warning. An open pull request is updated, not
 duplicated. wavego never merges and never pushes to the base.
 
+A push that fails opens and updates no pull request: the run ends `stopped` with the reason, and a resume pushes
+again. Before a start, in the dry run and at `wavego flow create`, a remote branch `feat/<prefix>` with commits
+the run would not push is refused; a remote that cannot be read is only a warning.
+
 ### The run report
 
 `RUN-REPORT.md`: the status; a table of batches and packages (result, commit, model, effort, duration, queue
@@ -536,7 +540,8 @@ When a run finishes with every batch integrated:
 
 1. With `purge.plan = "finish"` (and no `# purge: keep`), the plan folder is copied to `plan/` in the run folder
    and removed from the feature branch in one commit, `<prefix>(purge): remove <plan folder>`, before the final
-   push and pull request. A plan folder that is not committed is not purged.
+   push and pull request. A plan folder that is not committed is not purged. When the final push fails, the
+   removal is reverted, so that the resume finds the plan.
 2. With `purge.branches = true`, every `wt/<prefix>/<pkg>` branch the feature branch contains is deleted, and
    `git worktree prune` runs.
 3. In the run folder: `stream.jsonl`, `stderr.log`, `brief.md`, `prompt.txt`, `mem.jsonl` and the logs of passed

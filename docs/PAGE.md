@@ -243,14 +243,15 @@ Changeable on the Settings page: `memory.max_sessions`, `run.max`, `memory.reser
 `memory.bare_estimate`, `memory.floor`, `memory.require_cap`, `run.timeout`, `run.stall_timeout`, `run.budget`,
 `run.inline_file`, `run.inline_total`, `notify.desktop`, `notify.questions`, `serve.refresh_live`, `serve.refresh_idle`, `check.max`, `check.nice`, `check.procs`, `land.merge`, `land.rounds`, `land.ci_timeout`,
 `land.keep_going_billing`, `land.copilot_wait`, `land.local_timeout`, `land.delete_branch`, `triage.mode`, `triage.timeout`,
-`run.model`, `run.effort` and `models.by_repo`. A value outside its bounds is refused with the reason. A change rewrites only that key in
+`run.model`, `run.effort`, `run.cache` and `models.by_repo`. A value outside its bounds is refused with the reason. A change rewrites only that key in
 the config file, every other line and comment kept, and is checked to load before it replaces the file. Only
 the page `wavego serve` served can write: each write carries a token made when serve starts.
 
 A running run picks a change up without a restart: before each admission and each memory sample its supervisor
 looks at the config file, and applies the memory values and `max_sessions` at once, `run.max` when the run got
 no `--max`, the timeouts to sessions that start later, and `run.budget` when neither `--budget` nor the plan set
-one. The run's events show one `settings.changed` with the keys.
+one. The run's events show one `settings.changed` with the keys. `run.cache` applies to runs started or resumed
+afterwards.
 
 What stays in the terminal or the config file: `mcp.allow_repos` and `mcp.allow_parents` (`wavego allow`),
 `notify.command`, `triage.max_turns`, `purge.*`, `retention.*`, `run.path` (`wavego path`), `land.reviewers` and

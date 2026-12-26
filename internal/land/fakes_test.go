@@ -569,14 +569,15 @@ func (r *fakeRepo) RemoveWorktree(path string) error {
 	})
 	return nil
 }
-func (r *fakeRepo) WaveWorktrees() ([]string, error)     { return nil, nil }
-func (r *fakeRepo) MergeInProgress() bool                { return false }
-func (r *fakeRepo) AbortMerge() error                    { return nil }
-func (r *fakeRepo) ResetHard(string) error               { r.switched++; return nil }
-func (r *fakeRepo) Log(string, string) ([]string, error) { return nil, nil }
-func (r *fakeRepo) HasRemote() bool                      { return !r.noRemote }
-func (r *fakeRepo) Contains(string, string) bool         { return false }
-func (r *fakeRepo) SetBranch(string, string) error       { return nil }
+func (r *fakeRepo) WaveWorktrees() ([]string, error)        { return nil, nil }
+func (r *fakeRepo) MergeInProgress() bool                   { return false }
+func (r *fakeRepo) AbortMerge() error                       { return nil }
+func (r *fakeRepo) ResetHard(string) error                  { r.switched++; return nil }
+func (r *fakeRepo) Log(string, string) ([]string, error)    { return nil, nil }
+func (r *fakeRepo) HasRemote() bool                         { return !r.noRemote }
+func (r *fakeRepo) RemoteHead(string) (string, bool, error) { return "", false, nil }
+func (r *fakeRepo) Contains(string, string) bool            { return false }
+func (r *fakeRepo) SetBranch(string, string) error          { return nil }
 func (r *fakeRepo) Push(branch string) error {
 	r.inMain(func() {
 		r.mu.Lock()
