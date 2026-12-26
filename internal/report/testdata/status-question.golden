@@ -6,7 +6,7 @@ tokens in 4.0k  out 500  cache read 0  cache write 0  cost $2.00
 
 BATCH  PACKAGE  STATUS       MODEL            EFFORT  TIME    WAIT  TOKENS  COST   PEAK  NOTE
 1      1.1      done         claude-opus-5-5  high    15m00s  0s    2.3k    $1.00  -     11111111
-1      1.2      question     claude-opus-5-5  high    10m00s  0s    2.2k    $1.00  -     p:q1-20261205-090000:1.2: 1. Keep the old flag?
+1      1.2      question     claude-opus-5-5  high    20m00s  0s    2.2k    $1.00  -     p:q1-20261205-090000:1.2: 1. Keep the old flag?
 1      batch-1  not started  -                -       -       -     -       -      -     -
 2      2.1      pending      -                -       -       -     0       $0.00  -     -
 2      batch-2  not started  -                -       -       -     -       -      -     -

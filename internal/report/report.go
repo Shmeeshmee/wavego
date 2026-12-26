@@ -248,10 +248,10 @@ func (v *View) Took(now time.Time) time.Duration {
 	return end.Sub(v.Started)
 }
 
-// pkgTime is how long a package took: its session's duration, else its span, else so far.
+// pkgTime is how long a package took: the time of all its sessions, else its span, else so far.
 func pkgTime(p core.PkgState, now time.Time) time.Duration {
-	if p.Session.Duration > 0 {
-		return p.Session.Duration
+	if p.Session.Duration > 0 || p.Session.Earlier > 0 {
+		return p.Session.Total(now)
 	}
 	if p.StartedAt.IsZero() {
 		return 0
