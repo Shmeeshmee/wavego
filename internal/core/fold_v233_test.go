@@ -156,7 +156,7 @@ func TestV233OldEventsFoldAsBefore(t *testing.T) {
 			t.Errorf("batch %d has joins %+v", b.N, b.Joins)
 		}
 		for _, p := range b.Packages {
-			if p.Base != "" || p.Merged || !p.MergedAt.IsZero() || p.After != nil {
+			if p.Base != "" || p.Merged || !p.MergedAt.IsZero() || p.After != nil || p.Containers.State != "" {
 				t.Errorf("package %s: %+v", p.ID, p)
 			}
 		}
@@ -181,7 +181,7 @@ func TestV233OldEventsFoldAsBefore(t *testing.T) {
 		b := b.(map[string]any)
 		delete(b, "Joins")
 		for _, p := range b["Packages"].([]any) {
-			for _, k := range []string{"Base", "Merged", "MergedAt", "After"} {
+			for _, k := range []string{"Base", "Merged", "MergedAt", "After", "Containers"} {
 				delete(p.(map[string]any), k)
 			}
 		}

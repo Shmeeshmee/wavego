@@ -21,7 +21,7 @@ var specGroups = map[string][]string{
 	GroupNotify:   {"notify.desktop", "notify.questions"},
 	GroupPage:     {"serve.refresh_live", "serve.refresh_idle"},
 	GroupLand:     {"land.merge", "land.rounds", "land.ci_timeout", "land.keep_going_billing", "land.copilot_wait", "land.local_timeout", "land.delete_branch"},
-	GroupChecks:   {"check.max", "check.nice", "check.procs"},
+	GroupChecks:   {"check.max", "check.nice", "check.procs", "containers.mode", "containers.max", "containers.wait", "containers.idle", "containers.start"},
 	GroupReadOnly: {"mcp.allow_repos", "mcp.allow_parents", "notify.command", "purge.transcripts", "purge.plan", "purge.branches",
 		"purge.claude_transcripts", "land.reviewers", "run.path", "serve.addr", "land.ci_blocked"},
 }

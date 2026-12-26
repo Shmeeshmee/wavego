@@ -96,7 +96,7 @@ backoff_max = "2h"
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Memory{Reserve: 8 << 30, DefaultEstimate: 3 << 29, MaxSessions: 2, Cap: false, Floor: 2 << 30, BareEstimate: 2 << 30} // floor, bare_estimate: the defaults
+	want := Memory{Reserve: 8 << 30, DefaultEstimate: 3 << 29, MaxSessions: 2, Cap: false, Floor: 2 << 30, BareEstimate: 1 << 30} // floor, bare_estimate: the defaults
 	if c.Memory != want {
 		t.Fatalf("memory %+v", c.Memory)
 	}
