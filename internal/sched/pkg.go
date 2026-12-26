@@ -451,7 +451,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		Branch: branch, ReportPath: report, BriefPath: filepath.Join(dir, "brief.md"), NotesFile: notes,
 		Resume: resumeReason(m), Continue: m.cont, InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
 		Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), Carried: carried, NoProgress: r.stored(),
-		NoteFromOwner: r.resumeNote()})
+		NoteFromOwner: r.resumeNote(), SessionContainers: r.cfg().Containers.Mode == modeSession})
 
 	tb := r.turnBudget(pk, out)
 	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)

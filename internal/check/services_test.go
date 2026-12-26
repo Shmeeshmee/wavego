@@ -614,6 +614,19 @@ func TestServicesFor(t *testing.T) {
 	}
 }
 
+// A batch's and a join's folder are not as deep as each other; the peak is learned under the project all the same.
+func TestProjectOf(t *testing.T) {
+	run := filepath.Join("/h", "projects", "example-app", "runs", "r1")
+	for _, dir := range []string{filepath.Join(run, "packages", "1.1"), filepath.Join(run, "batches", "2"), core.JoinDir(run, 3)} {
+		if got := projectOf(dir); got != "example-app" {
+			t.Errorf("%s: %q", dir, got)
+		}
+	}
+	if got := projectOf("/tmp/x"); got != "" {
+		t.Errorf("outside a run: %q", got)
+	}
+}
+
 // The slot comes before the lease and goes back after it is idle.
 func TestServicesTakeTheSlotFirst(t *testing.T) {
 	e := newSvcEnv(t)

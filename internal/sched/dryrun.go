@@ -92,7 +92,8 @@ func (r *runner) dryRun() error {
 			out, err := packageBrief(brief.PackageInput{Plan: r.plan, Pkg: pk, RepoRoot: r.root, Worktree: wt, Branch: branch,
 				ReportPath: filepath.Join(dir, "report.md"), BriefPath: filepath.Join(dir, "brief.md"), NotesFile: r.o.Notes[id],
 				InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
-				Source: r.src, PlanDir: r.briefPlanDir(runDir), NoProgress: r.stored()})
+				Source: r.src, PlanDir: r.briefPlanDir(runDir), NoProgress: r.stored(),
+				SessionContainers: r.cfg().Containers.Mode == modeSession})
 			if err != nil {
 				fmt.Fprintf(w, "    brief: %v\n", err)
 				continue

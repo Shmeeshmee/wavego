@@ -187,9 +187,21 @@ func ServicesFor(list string, hold time.Duration, cfg config.Config, docker core
 		return nil, fmt.Errorf("%s=%q is not <pid>:<start>", OwnerEnv, owner)
 	}
 	s.Run, s.Pkg = os.Getenv("WAVEGO_RUN_ID"), os.Getenv("WAVEGO_PKG")
-	// <home>/projects/<project>/runs/<run>/packages/<package>
-	s.Project = filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Clean(pkgDir))))))
+	if p := projectOf(pkgDir); p != "" {
+		s.Project = p
+	}
 	return s, nil
+}
+
+// projectOf is the store's name of the project whose run has dir, the folder of a package, a batch or a join:
+// <home>/projects/<project>/runs/<run>/...; "" when dir is not in a run.
+func projectOf(dir string) string {
+	for d := filepath.Clean(dir); d != filepath.Dir(d); d = filepath.Dir(d) {
+		if filepath.Base(d) == "runs" {
+			return filepath.Base(filepath.Dir(d))
+		}
+	}
+	return ""
 }
 
 // refused says why the package may not start the services; nil when it may.

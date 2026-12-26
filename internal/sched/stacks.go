@@ -347,7 +347,7 @@ func (r *runner) takeDown(q core.ContainerQueue, l core.Lease, h stackHome, why 
 	for _, o := range r.ownStacks(q, l.Pkg) {
 		switch {
 		case o.ID == l.ID:
-			held = true
+			held = !o.Idle.IsZero() // else a check took it back before the lock was ours
 		case o.State == queue.StateRunning:
 			// A check has a new lease for the same containers: they are its own now.
 			r.releaseStack(q, l)

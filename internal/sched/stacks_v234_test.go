@@ -390,6 +390,15 @@ func TestStackModeChoosesTheClass(t *testing.T) {
 			may := map[core.PackageID]string{}
 			for _, s := range w.launc.specs {
 				may[pkgOf(s)] = envOf(s, "WAVEGO_SERVICES")
+				if pkgOf(s) == "1.4" || pkgOf(s) == "batch-1" {
+					told := s.Prompt // a package's rule is in its brief
+					if b, err := os.ReadFile(filepath.Join(envOf(s, "WAVEGO_PKG_DIR"), "brief.md")); err == nil {
+						told += string(b)
+					}
+					if byHand := strings.Contains(told, "docker compose up -d db"); byHand != (mode == "session") {
+						t.Fatalf("%s is told to start its containers itself: %v", pkgOf(s), byHand)
+					}
+				}
 				start, _ := procTicks(os.Getpid())
 				if envOf(s, "WAVEGO_OWNER") != fmt.Sprintf("%d:%d", os.Getpid(), start) || start == 0 || envOf(s, "WAVEGO_MAIN") != w.root {
 					t.Fatalf("environment %q", s.Env)
@@ -473,6 +482,22 @@ func TestStackWithANewLeaseIsNotStopped(t *testing.T) {
 	}
 }
 
+// A check that took its idle stack back before the supervisor had the lock keeps its containers and its lease.
+func TestStackInUseAgainIsNotStopped(t *testing.T) {
+	w, q := stackWorld(t, "1.1")
+	r, h := stackRunner(t, w)
+	id := w.up(q, "1.1")
+	w.idle(q, id, time.Time{})
+	l := w.lease(q, id)
+	if err := q.SetIdle(id, time.Time{}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	r.takeDown(q, l, h, core.ContainersWhyWanted)
+	if w.downs() != "" || stackLeases(t, q) != "1.1" || len(w.stackEvents()) != 0 {
+		t.Fatalf("stopped %q, leases of %q, events %q", w.downs(), stackLeases(t, q), w.stackEvents())
+	}
+}
+
 // A stack that could not be stopped keeps its lease and is tried again.
 func TestStackStopIsTriedAgain(t *testing.T) {
 	w, q := stackWorld(t, "1.1")
@@ -507,7 +532,9 @@ func TestStackStopWaitsForTheLock(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	l := w.lease(q, w.up(q, "1.1"))
+	id := w.up(q, "1.1")
+	w.idle(q, id, time.Time{})
+	l := w.lease(q, id)
 	done := make(chan struct{})
 	go func() { defer close(done); r.takeDown(q, l, h, core.ContainersWhyIdle) }()
 	until(t, "the wait", func() bool { return w.clock.Waiters() > 0 })

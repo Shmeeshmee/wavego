@@ -307,7 +307,7 @@ func (m *merger) join(k int, why, log string, left []core.PackageID) *sessionSto
 		prompt, err := brief.Join(brief.JoinInput{Plan: r.plan, K: k, Merge: left, Notes: notes, FailedLog: log,
 			Checkout: r.work, RunDir: r.run.Dir(), ReportPath: report, Reports: reports, Source: r.src, RepoRoot: r.root,
 			PlanDir: r.briefPlanDir(r.run.Dir()), Services: svc.names, ServicesSet: svc.set, NoProgress: r.stored(),
-			NoteFromOwner: r.resumeNote()})
+			NoteFromOwner: r.resumeNote(), SessionContainers: r.cfg().Containers.Mode == modeSession})
 		if err != nil {
 			return &sessionStop{why: err.Error()}
 		}
