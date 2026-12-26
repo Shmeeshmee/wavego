@@ -44,6 +44,29 @@ func TestPlan(t *testing.T) {
 	}
 }
 
+// The plan's name at the start of a title goes only when a colon or a dash follows it; else it is a word of the
+// sentence.
+func TestPlanNameInSentence(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ project, name, in, want string }{
+		{"example-app", "recipes", "Recipes for a rainy day: soups", "Recipes for a rainy day: soups"},
+		{"example-app", "store:recipes", "example-app: recipes for a rainy day", "Recipes for a rainy day"},
+		{"example-app", "docs/reminders", "Reminders by mail", "Reminders by mail"},
+		{"example-app", "v3", "V3 of the import", "V3 of the import"},
+		{"example-app", "recipes", "recipes: add soups", "Add soups"},
+		{"example-app", "recipes", "Recipes : add soups", "Add soups"},
+		{"example-app", "recipes", "Recipes - add soups", "Add soups"},
+		{"example-app", "recipes", "recipes – add soups", "Add soups"},
+		{"example-app", "recipes", "recipes — add soups", "Add soups"},
+		{"example-app", "recipes", "example-app v3 recipes: soups", "Soups"},
+		{"example-app", "recipes", "Recipes", "recipes"},
+	} {
+		if got := Plan(c.project, c.name, c.in); got != c.want {
+			t.Errorf("Plan(%q, %q, %q) = %q, want %q", c.project, c.name, c.in, got, c.want)
+		}
+	}
+}
+
 func TestLandAndTest(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ got, want string }{

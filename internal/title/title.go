@@ -80,9 +80,12 @@ func dropParens(s string) string {
 	return s
 }
 
-// dropLead drops one leading project name, plan name or version from s, with the colon or dash after it.
+// dropLead drops one leading project name, plan name or version from s, with the colon or dash after it. The
+// plan's name goes only when a colon or a dash follows it, or nothing: in "Recipes for a rainy day" it is
+// a word of the sentence.
 func dropLead(s, project, name string) (string, bool) {
-	for _, lead := range []string{clean(project), name, version.FindString(s)} {
+	project = clean(project)
+	for _, lead := range []string{project, name, version.FindString(s)} {
 		if lead == "" || len(s) < len(lead) || !strings.EqualFold(s[:len(lead)], lead) {
 			continue
 		}
@@ -91,11 +94,15 @@ func dropLead(s, project, name string) (string, bool) {
 			continue // only the start of a longer word
 		}
 		rest = strings.TrimSpace(rest)
+		ended := rest == ""
 		for _, sep := range []string{":", "- ", "– ", "— "} {
 			if after, ok := strings.CutPrefix(rest, sep); ok {
-				rest = strings.TrimSpace(after)
+				rest, ended = strings.TrimSpace(after), true
 				break
 			}
+		}
+		if !ended && strings.EqualFold(lead, name) && !strings.EqualFold(lead, project) {
+			continue
 		}
 		return rest, true
 	}
