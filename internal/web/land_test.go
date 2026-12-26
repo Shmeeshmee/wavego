@@ -125,7 +125,7 @@ func TestRunPageSectionsHaveStableIDs(t *testing.T) {
 		}
 		ids = append(ids, m[3])
 	}
-	if got := strings.Join(ids, ","); got != "run-head,timeline,plan,batches,containers,outcome,run-questions,report,purge,events" {
+	if got := strings.Join(ids, ","); got != "run-head,outcome,run-questions,timeline,batches,plan,events,run-containers,containers,report,purge" {
 		t.Fatalf("sections %s", got)
 	}
 	if again := f.page(t, "/runs/"+f.ids[0]); !strings.Contains(again, `<details id="events-list">`) {

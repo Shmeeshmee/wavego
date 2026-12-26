@@ -140,7 +140,6 @@ func TestRunPageHeaderCards(t *testing.T) {
 	}
 	cards := body[at : strings.Index(body[at:], "</dl>")+at]
 	for _, w := range []string{
-		`data-card="status"><dt>Status</dt><dd><span class="badge `,
 		`data-card="cost"><dt>Cost</dt><dd class="num">$`,
 		`data-card="wall"><dt>Wall time</dt><dd class="num">`,
 		`data-card="done"><dt>Packages done</dt><dd class="num">2 of 2</dd>`,
@@ -149,8 +148,8 @@ func TestRunPageHeaderCards(t *testing.T) {
 			t.Errorf("no %q in the cards:\n%s", w, cards)
 		}
 	}
-	if n := strings.Count(cards, `<div class="card run-card"`); n != 4 {
-		t.Errorf("%d cards, want 4", n)
+	if n := strings.Count(cards, `<div class="card run-card"`); n != 3 {
+		t.Errorf("%d cards, want 3", n)
 	}
 	if !strings.Contains(p["land"], `<dt>Pull requests merged</dt>`) {
 		t.Error("land: the done card does not count pull requests")

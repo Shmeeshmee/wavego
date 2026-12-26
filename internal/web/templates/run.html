@@ -8,7 +8,7 @@
 <td><span class="{{badge .Row.Status}}"{{with statusTitle .Row.Status}} title="{{.}}"{{end}}>{{.Row.Status}}</span>{{if .Row.RateLimited}} <span class="why">rate limited{{if eq .Row.Status "queued"}}, resumes after the pause{{end}}</span>{{end}}{{if .Row.Pressure}} <span class="mark pressure">stopped by the memory guard{{if gt .Row.Pressure 1}} {{.Row.Pressure}} times{{end}}{{if eq .Row.Status "queued"}}, resumes when memory frees{{end}}</span>{{end}}{{if .Row.Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}{{if .Row.TurnBudget}} <span class="turns {{if .Row.OverBudget}}error{{else}}why{{end}}"{{if .Row.OverBudget}} title="past the budget times run.turn_budget_margin"{{end}}>turns {{.Row.Turns}} / budget {{.Row.TurnBudget}}</span>{{end}}{{if .Row.WrappedUp}} <span class="mark wrapped-up" title="past its turn budget, wavego asked the session to wrap up">wrapped up</span>{{end}}</td>
 <td class="model">{{dash .Row.Model}}</td><td class="effort">{{dash .Row.Effort}}</td><td class="services">{{dash .Row.Services}}</td><td class="class">{{dash .Row.Class}}</td>
 <td class="num">{{.Row.Duration}}</td><td class="num">{{int .Row.Tokens}}</td><td class="num">{{cost .Row.CostUSD}}</td>
-<td class="num">{{bytes .Row.Peak}}</td>
+<td class="num">{{if .Row.Peak}}{{bytes .Row.Peak}}{{end}}</td>
 <td>{{.Row.Stage}}{{if .Row.Timeout}} timeout {{.Row.Timeout}}{{end}}{{if .Row.OOM}} oom{{end}}</td>
 <td class="why">{{.Row.Reason}}</td><td>{{with .Row.Commit}}<code class="cut" title="{{.}}">{{.}}</code>{{end}}</td>
 </tr>
@@ -16,7 +16,8 @@
 
 {{define "plansection"}}
 <section id="plan" data-run="{{.Run}}">
-<h2>Plan</h2>
+<details id="plan-files">
+<summary>Plan</summary>
 <p class="meta plan-source">{{.Source}}</p>
 {{if .Missing}}<p class="empty">{{.Missing}}</p>
 {{else}}<table class="table data-table plan-files">
@@ -25,8 +26,21 @@
 {{range .Files}}<tr><td><a href="{{.Link}}">{{.Name}}</a></td><td class="num">{{.Size}}</td></tr>
 {{end}}</tbody>
 </table>
-{{end}}</section>
+{{end}}</details>
+</section>
 {{end}}
+
+{{define "outcome"}}<section id="outcome">
+<h2>Outcome</h2>
+<dl class="outcome-cards">
+{{if not .Outcome.Land}}<div class="card outcome-pr"><dt>Pull request</dt><dd>{{with .Outcome.PRURL}}<a class="link" href="{{.}}">{{.}}</a>{{if $.Outcome.PRMerged}} (merged){{else}} (not merged){{end}}{{else}}none{{end}}</dd></div>
+<div class="card"><dt>Failed integrations</dt><dd class="num">{{.Outcome.FailedIntegrations}}</dd></div>
+{{end}}<div class="card"><dt>Resumes</dt><dd class="num">{{.Outcome.Resumes}}</dd></div>
+<div class="card"><dt>Rate-limit pauses</dt><dd class="num">{{.Outcome.RateLimitPauses}}</dd></div>
+<div class="card"><dt>Pressure stops</dt><dd class="num">{{.Outcome.PressureStops}}</dd></div>
+<div class="card"><dt>Uncapped sessions</dt><dd class="num">{{.Outcome.Uncapped}}</dd></div>
+</dl>
+</section>{{end}}
 
 {{define "head"}}<link rel="stylesheet" href="/static/timeline.css">
 <link rel="stylesheet" href="/static/pages.css">
@@ -34,41 +48,38 @@
 
 {{define "content"}}
 <section id="run-head">
-<h1>Run {{.Run.ID}}{{if eq .Run.Kind "land"}} <span class="mark land">land</span>{{end}}</h1>
-<dl class="grid-cards run-cards">
-<div class="card run-card" data-card="status"><dt>Status</dt><dd><span class="{{badge .Run.Status}}"{{with statusTitle .Run.Status}} title="{{.}}"{{end}}>{{.Run.Status}}</span>{{if .Run.Reason}} <span class="why">{{.Run.Reason}}</span>{{end}}</dd></div>
-<div class="card run-card" data-card="cost"><dt>Cost</dt><dd class="num">{{cost .Run.CostUSD}}{{if .Run.Budget}} <span class="cap">of {{cost .Run.Budget}} budget</span>{{end}}</dd></div>
-<div class="card run-card" data-card="wall"><dt>Wall time</dt><dd class="num">{{.Run.Duration}}</dd></div>
-<div class="card run-card" data-card="done"><dt>{{if eq .Run.Kind "land"}}Pull requests merged{{else}}Packages done{{end}}</dt><dd class="num">{{.Run.Done}} of {{.Run.Packages}}</dd></div>
-{{if .UnusedKnown}}<div class="card run-card" data-card="unused-inlined"><dt>Inlined and never used</dt><dd class="num">{{.UnusedInlinedText}} <span class="cap">in {{count .UnusedInlinedFiles "file" "files"}}</span></dd></div>
-{{end}}</dl>
-<p class="meta">{{if .Run.After}}{{if eq .Run.Status "waiting"}}waits for{{else}}waited for{{end}} <a href="/runs/{{.Run.After}}">{{.Run.After}}</a>{{if .Run.Branch}}, then {{.Run.Branch}}{{end}} &middot; {{end}}{{.Run.Project}}{{if .RepoName}} &middot; <span class="repo" title="{{.Repo}}">{{.RepoName}}</span>{{end}}{{if ne .Run.Kind "land"}} &middot; plan {{.Plan}} &middot; {{.Run.Feature}}{{end}}{{with .Checkout}}{{if .Path}}
- &middot; works in <code class="checkout" title="{{if .Shared}}the main checkout, shared with you{{else}}the run's own checkout{{end}}">{{.Path}}</code> <span class="why">({{if .Shared}}your folder, shared{{else}}run checkout{{end}})</span>{{end}}{{end}}
- &middot; started {{.Run.Started}} &middot; {{int .Run.Tokens}} tokens
- &middot; <span class="zone">times in {{.Zone}}</span></p>
+<div class="page-head">
+<h1>{{template "heading" .Heading}}{{if eq .Run.Kind "land"}} <span class="mark land">land</span>{{end}}</h1>
+{{if or .Actions .Remove}}<div class="head-actions">
 {{if .Actions}}<div id="run-actions" class="run-actions">
 {{range .Actions}}<div class="run-action" data-action="{{.Key}}">
-<button class="btn run-action-ask" type="button" aria-controls="run-action-{{.Key}}">{{.Label}}</button>
+<button class="btn{{if eq .Key "stop"}} btn-danger{{else if eq .Key "resume"}} btn-primary{{end}} run-action-ask" type="button" aria-controls="run-action-{{.Key}}">{{.Label}}</button>
 <p class="run-action-confirm" id="run-action-{{.Key}}" hidden>{{.Sentence}}
-<button class="btn run-action-yes" type="button" data-path="{{.Path}}" data-now="{{if .Now}}true{{else}}false{{end}}">{{.Confirm}}</button>
+<button class="btn{{if eq .Key "stop"}} btn-danger{{end}} run-action-yes" type="button" data-path="{{.Path}}" data-now="{{if .Now}}true{{else}}false{{end}}">{{.Confirm}}</button>
 <button class="btn btn-quiet run-action-no" type="button">Keep it as it is</button></p>
 </div>
 {{end}}<p class="meta run-action-status" role="status"></p>
 </div>
-{{end}}</section>
-{{with .Triage}}
-<section id="triage">
-<h2>Triage</h2>
-{{if .Note}}<p class="{{if .Cause}}meta{{else}}empty{{end}} triage-note">{{.Note}}</p>{{end}}
-{{if or .Kind .Next .Cause}}<dl class="triage">
-{{if .Cause}}<dt>Cause</dt><dd class="triage-cause">{{.Cause}}</dd>{{end}}
-{{if .Kind}}<dt>Kind</dt><dd class="triage-kind">{{.Kind}}</dd>{{end}}
-{{if .Next}}<dt>Next step</dt><dd class="triage-next">{{.Next}}</dd>{{end}}
-{{if .Confidence}}<dt>Confidence</dt><dd class="triage-confidence">{{.Confidence}}</dd>{{end}}
-</dl>{{end}}
+{{end}}{{with .Remove}}<div class="run-remove" data-removable>{{template "remove" .}}</div>
+{{end}}</div>
+{{end}}</div>
+<p class="run-status">{{template "status" .Run.Status}}{{if .Run.Reason}} <span class="why">{{.Run.Reason}}</span>{{end}}{{if .Removed}} <span class="why">removed from the board, <a href="/removed?kind=run">restore it there</a></span>{{end}}</p>
+{{template "progress" .Progress}}
+<dl class="grid-cards run-cards">
+<div class="card run-card" data-card="cost"><dt>Cost</dt><dd class="num">{{cost .Run.CostUSD}}{{if .Run.Budget}} <span class="cap">of {{cost .Run.Budget}} budget</span>{{end}}</dd></div>
+<div class="card run-card" data-card="wall"><dt>Wall time</dt><dd class="num">{{.Run.Duration}}</dd></div>
+<div class="card run-card" data-card="done"><dt>{{if eq .Run.Kind "land"}}Pull requests merged{{else}}Packages done{{end}}</dt><dd class="num">{{.Run.Done}} of {{.Run.Packages}}</dd></div>
+{{with .Forecast}}<div class="card run-card" data-card="forecast"><dt>Expected finish</dt><dd class="num">{{.Finish}} <span class="cap">at {{.Cost}}{{if .Overdue}}, overdue{{end}}</span></dd></div>
+{{end}}{{if .UnusedKnown}}<div class="card run-card" data-card="unused-inlined"><dt>Inlined and never used</dt><dd class="num">{{.UnusedInlinedText}} <span class="cap">in {{count .UnusedInlinedFiles "file" "files"}}</span></dd></div>
+{{end}}</dl>
+<p class="meta">{{if .Run.After}}{{if eq .Run.Status "waiting"}}waits for{{else}}waited for{{end}} <a href="/runs/{{.Run.After}}">{{.Run.After}}</a>{{if .Run.Branch}}, then {{.Run.Branch}}{{end}} &middot; {{end}}{{if .RepoName}}<span class="repo" title="{{.Repo}}">{{.RepoName}}</span> &middot; {{end}}{{if ne .Run.Kind "land"}}{{with .Plan}}plan {{.}} &middot; {{end}}{{.Run.Feature}} &middot; {{end}}{{with .Checkout}}{{if .Path}}
+ works in <code class="checkout" title="{{if .Shared}}the main checkout, shared with you{{else}}the run's own checkout{{end}}">{{.Path}}</code> <span class="why">({{if .Shared}}your folder, shared{{else}}run checkout{{end}})</span> &middot; {{end}}{{end}}
+ started {{template "ago" .Started}}{{if .Ended.Text}}, ended {{template "ago" .Ended}}{{end}} &middot; {{int .Run.Tokens}} tokens
+ &middot; <span class="zone">times in {{.Zone}}</span></p>
 </section>
-{{end}}
+{{if not .Live}}{{template "outcome" .}}{{end}}
 
+<section id="run-questions" class="questions-part" data-questions="run" data-run="{{.Run.ID}}" hidden></section>
 <section id="timeline" data-run="{{.Run.ID}}"></section>
 <p id="run-links" class="run-links"><a href="/compare?a={{.Run.ID}}">Compare with another run</a></p>
 
@@ -78,6 +89,7 @@
 <h2>Pull requests</h2>
 {{if .Note}}<p class="meta land-note">Note from the owner: {{.Note}}</p>{{end}}
 <p class="meta count">{{count (len .PullRequests) "pull request" "pull requests"}} in this land.</p>
+<div class="wide-table">
 <table class="table data-table land">
 <thead><tr><th>Pull request</th><th>Answer</th><th>Action</th><th>Result</th><th>Reason</th><th class="num">Sessions</th><th class="num">Cost</th><th>Address</th></tr></thead>
 <tbody>
@@ -91,12 +103,13 @@
 </tbody>
 {{template "total" .PullRequestsTotal}}
 </table>
+</div>
 </section>
 {{else}}
-{{template "plansection" .PlanView}}
 <section id="batches">
 {{range .Batches}}
 <h2>Batch {{.N}} <span class="{{badge .Status}}">{{.Status}}</span>{{with .CacheShare}} <span class="why cache-share" title="cache read input tokens over all input tokens of the batch's package sessions">cache share {{.}}</span>{{end}}</h2>
+<div class="wide-table">
 <table class="table data-table packages">
 <thead><tr><th>Package</th><th>State</th><th>Model</th><th>Effort</th><th>Services</th><th>Class</th><th class="num"><a href="{{sortHref $sort "duration"}}" title="sort by duration">Duration{{sortMark $sort "duration"}}</a></th><th class="num">Tokens</th><th class="num"><a href="{{sortHref $sort "cost"}}" title="sort by cost">Cost{{sortMark $sort "cost"}}</a></th><th class="num">Peak memory</th><th>Failure stage</th><th>Reason</th><th>Commit</th></tr></thead>
 <tbody>
@@ -105,6 +118,7 @@
 </tbody>
 {{template "total" .Total}}
 </table>
+</div>
 {{template "pager" .Pager}}
 {{if .Carried}}<div class="carried">
 <h3>Notes carried from batch {{.N}}</h3>
@@ -115,27 +129,55 @@
 {{end}}{{else}}<p class="empty">This run has no batches yet.</p>
 {{end}}
 {{with .RunTotal}}<h2>All batches</h2>
+<div class="wide-table">
 <table class="table data-table run-total">
 <thead><tr><th>Packages</th><th>State</th><th colspan="4">Tokens in, out, cache read, cache write</th><th class="num">Session time</th><th class="num">Tokens</th><th class="num">Cost</th><th class="num">Highest peak</th><th colspan="3"></th></tr></thead>
 {{template "total" .}}
 </table>
+</div>
 {{end}}</section>
 {{end}}
 
-<section id="containers" data-run="{{.Run.ID}}" data-pkg=""></section>
-<section id="outcome">
-<h2>Outcome</h2>
-<dl class="outcome-cards">
-<div class="card"><dt>Resumes</dt><dd class="num">{{.Outcome.Resumes}}</dd></div>
-{{if not .Outcome.Land}}<div class="card"><dt>Failed integrations</dt><dd class="num">{{.Outcome.FailedIntegrations}}</dd></div>
-{{end}}<div class="card"><dt>Rate-limit pauses</dt><dd class="num">{{.Outcome.RateLimitPauses}}</dd></div>
-<div class="card"><dt>Pressure stops</dt><dd class="num">{{.Outcome.PressureStops}}</dd></div>
-<div class="card"><dt>Uncapped sessions</dt><dd class="num">{{.Outcome.Uncapped}}</dd></div>
-{{if not .Outcome.Land}}<div class="card outcome-pr"><dt>Pull request</dt><dd>{{with .Outcome.PRURL}}<a href="{{.}}">{{.}}</a>{{if $.Outcome.PRMerged}} (merged){{else}} (not merged){{end}}{{else}}none{{end}}</dd></div>
-{{end}}</dl>
+{{if .Live}}{{template "outcome" .}}{{end}}
+{{if ne .Run.Kind "land"}}{{template "plansection" .PlanView}}{{end}}
+<section id="events">
+<details id="events-list"{{if lt (add .EventsFrom 1) .EventsCount}} open{{end}}>
+<summary>Events ({{.EventsCount}})</summary>
+<p class="meta">{{if .Events}}{{len .Events}} of {{.EventsCount}} events, newest first, from event {{add .EventsFrom 1}}{{else}}no events{{end}}</p>
+<p class="pages">{{if ge .EventsNewer 0}}<a href="?events_from={{.EventsNewer}}">newer</a>{{end}}{{if ge .EventsOlder 0}} <a href="?events_from={{.EventsOlder}}">older</a>{{end}}</p>
+<div class="wide-table">
+<table class="table data-table events">
+<thead><tr><th class="num">Seq</th><th>Time</th><th>Type</th><th class="num">Batch</th><th>Package</th><th>Data</th></tr></thead>
+<tbody>
+{{range .Events}}<tr><td class="num">{{.Seq}}</td><td>{{.Time}}</td><td>{{.Type}}</td><td class="num">{{if .Batch}}{{.Batch}}{{end}}</td><td>{{.Pkg}}</td><td>{{with .Data}}<code class="cut cut-wide" title="{{.}}">{{.}}</code>{{end}}</td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+</details>
 </section>
 
-<section id="run-questions" class="questions-part" data-questions="run" data-run="{{.Run.ID}}" hidden></section>
+<section id="run-containers">
+<details id="containers-list">
+<summary>Containers</summary>
+<section id="containers" data-run="{{.Run.ID}}" data-pkg=""></section>
+</details>
+</section>
+{{with .Triage}}
+<section id="triage">
+<details id="triage-detail">
+<summary>Triage</summary>
+{{if .Note}}<p class="{{if .Cause}}meta{{else}}empty{{end}} triage-note">{{.Note}}</p>{{end}}
+{{if or .Kind .Next .Cause}}<dl class="triage">
+{{if .Cause}}<dt>Cause</dt><dd class="triage-cause">{{.Cause}}</dd>{{end}}
+{{if .Kind}}<dt>Kind</dt><dd class="triage-kind">{{.Kind}}</dd>{{end}}
+{{if .Next}}<dt>Next step</dt><dd class="triage-next">{{.Next}}</dd>{{end}}
+{{if .Confidence}}<dt>Confidence</dt><dd class="triage-confidence">{{.Confidence}}</dd>{{end}}
+</dl>{{end}}
+</details>
+</section>
+{{end}}
+
 <section id="report">
 {{if .Report}}
 <details class="full-report">
@@ -161,21 +203,6 @@
 {{range .Warnings}}<p class="why">warning: {{.}}</p>
 {{end}}
 {{end}}
-</section>
-
-<section id="events">
-<h2>Events ({{.EventsCount}})</h2>
-<details id="events-list">
-<summary>{{if .Events}}{{len .Events}} of {{.EventsCount}} events, newest first, from event {{add .EventsFrom 1}}{{else}}no events{{end}}</summary>
-<p class="pages">{{if ge .EventsNewer 0}}<a href="?events_from={{.EventsNewer}}">newer</a>{{end}}{{if ge .EventsOlder 0}} <a href="?events_from={{.EventsOlder}}">older</a>{{end}}</p>
-<table class="table data-table events">
-<thead><tr><th class="num">Seq</th><th>Time</th><th>Type</th><th class="num">Batch</th><th>Package</th><th>Data</th></tr></thead>
-<tbody>
-{{range .Events}}<tr><td class="num">{{.Seq}}</td><td>{{.Time}}</td><td>{{.Type}}</td><td class="num">{{if .Batch}}{{.Batch}}{{end}}</td><td>{{.Pkg}}</td><td>{{with .Data}}<code class="cut cut-wide" title="{{.}}">{{.}}</code>{{end}}</td></tr>
-{{end}}
-</tbody>
-</table>
-</details>
 </section>
 {{end}}
 

@@ -129,6 +129,7 @@ func TestTimelineTextKeepsItsSize(t *testing.T) {
 	short := sampleTimeline()
 	long := sampleTimeline()
 	long.End, long.Wall = tlStart.Add(10*time.Hour), 10*time.Hour
+	long.Rows[3].Spans[0].End = long.End // still queued, so nothing is idle
 	a, _ := tlFragment(t, &fakeTLQuery{tl: short, fc: sampleForecast()})
 	b, _ := tlFragment(t, &fakeTLQuery{tl: long, fc: sampleForecast()})
 	ha, hb := heightsOf(a), heightsOf(b)
@@ -147,13 +148,13 @@ func TestTimelineTextKeepsItsSize(t *testing.T) {
 	}
 	css := string(mustStatic(t, "timeline.css"))
 	if !regexp.MustCompile(`\.timeline-svg text \{[^}]*font-size: \d+px`).MatchString(css) ||
-		!regexp.MustCompile(`\.timeline-labels li \{[^}]*height: 28px`).MatchString(css) {
+		!regexp.MustCompile(`\.timeline-labels li \{[^}]*height: 34px`).MatchString(css) {
 		t.Error("timeline.css does not set the text and rows in pixels")
 	}
 	if strings.Contains(css, "mono") {
 		t.Error("timeline.css uses a monospace font")
 	}
-	if tlRow != 28 {
+	if tlRow != 34 {
 		t.Errorf("a row is %v px", tlRow)
 	}
 }
@@ -395,7 +396,7 @@ func TestRunPageLocalTime(t *testing.T) {
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	g := &fixture{srv: srv}
-	body := g.page(t, "/runs/"+f.ids[0], "started 2026-11-23 12:00:00", "times in EEST (UTC&#43;03:00)")
+	body := g.page(t, "/runs/"+f.ids[0], `title="2026-11-23 12:00:00"`, "times in EEST (UTC&#43;03:00)")
 	if n := strings.Count(body, "times in"); n != 1 {
 		t.Errorf("the zone is named %d times", n)
 	}
