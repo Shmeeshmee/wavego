@@ -85,6 +85,9 @@ type Run struct {
 	Cache string
 }
 
+// MaxSessions is the most memory.max_sessions and run.max take (v2.32 SPEC S6).
+const MaxSessions = 64
+
 // CacheTTLs are the values of run.cache.
 var CacheTTLs = []string{"", "5m", "1h"}
 

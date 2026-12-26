@@ -111,9 +111,9 @@ func listOf(f func(Config) []string) func(Config) string {
 
 // defs lists every key of the config file, the changeable ones in their groups first, then the read-only ones.
 var defs = []settingDef{
-	{key: "memory.max_sessions", group: GroupSessions, kind: "int", min: "1", max: "16",
+	{key: "memory.max_sessions", group: GroupSessions, kind: "int", min: "1", max: strconv.Itoa(MaxSessions),
 		meaning: "Sessions of every run on this machine at once.", get: intOf(func(c Config) int { return c.Memory.MaxSessions })},
-	{key: "run.max", group: GroupSessions, kind: "int", min: "1", max: "16",
+	{key: "run.max", group: GroupSessions, kind: "int", min: "1", max: strconv.Itoa(MaxSessions),
 		meaning: "Sessions of one run at once, when the run is started without --max.", get: intOf(func(c Config) int { return c.Run.Max })},
 	{key: "memory.reserve", group: GroupSessions, kind: "size",
 		meaning: "Memory kept free for the rest of the machine.", get: sizeOf(func(c Config) int64 { return c.Memory.Reserve })},
