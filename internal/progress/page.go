@@ -170,7 +170,7 @@ section { margin-top: 32px; }
 .muted, .sub { color: var(--muted); }
 .sub { font-size: 13px; margin-top: 4px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; min-width: 0; }
-.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 24px 0 0; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 45%), 1fr)); gap: 12px; margin: 24px 0 0; }
 .facts .card { padding: 14px 16px; }
 .facts dt { color: var(--muted); font-size: 13px; }
 .facts dd { margin: 0; }
@@ -180,7 +180,8 @@ section { margin-top: 32px; }
 .wide { grid-column: 1 / -1; }
 .plot { overflow-x: auto; }
 .plot svg { display: block; width: 100%; min-width: 440px; height: auto; }
-.wide .plot svg { max-width: 760px; }
+.wide .plot svg { min-width: 620px; max-width: 760px; }
+.wide td:first-child { white-space: normal; }
 svg text { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); }
 svg .name, svg .value { font-size: 13px; fill: var(--fg); }
 svg .grid { stroke: var(--line); }
@@ -197,9 +198,11 @@ summary { cursor: pointer; color: var(--muted); }
 .rows { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); }
+th, td { white-space: nowrap; }
 th { color: var(--muted); font-weight: 500; }
 .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.t { min-width: 200px; }
+.t { min-width: 200px; white-space: normal; }
+.three + .sub { margin-top: 16px; }
 @media print { body { padding: 0; max-width: none; } details { display: none; } .card, tr { break-inside: avoid; } .c-cost, .c-done, .c-not { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style>
 </head>

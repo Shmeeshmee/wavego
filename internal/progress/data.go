@@ -1,6 +1,7 @@
 package progress
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/flow"
+	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
 // DefaultDays is the length of a report's range when none is asked for (SPEC S8).
@@ -70,15 +72,15 @@ func Gather(st core.Store, flows []flow.State, qs []core.Question, a Ask, now ti
 	titles := map[string]string{}
 	var this, last planSums
 	for _, r := range runs {
-		title := runTitle(r)
-		titles[r.ID] = title
+		name := runTitle(r)
+		titles[r.ID] = name
 		wall := r.Ended.Sub(r.Started)
 		if r.Ended.IsZero() {
 			wall = now.Sub(r.Started)
 		}
 		wall = max(wall, 0)
 		if active(r.Status) {
-			d.Running = append(d.Running, fmt.Sprintf("%s is %s since %s: %d of %s done, %s so far.", title, r.Status,
+			d.Running = append(d.Running, fmt.Sprintf("\"%s\" is %s since %s: %d of %s done, %s so far.", name, r.Status,
 				moment(r.Started.In(loc)), r.Done, many(r.Packages, "package"), valueText(r.Usage.CostUSD, usd)))
 		}
 		if r.Kind != core.RunKindPlan {
@@ -94,12 +96,12 @@ func Gather(st core.Store, flows []flow.State, qs []core.Question, a Ask, now ti
 			continue
 		}
 		pr := prNumber(r.Outcome.PRURL)
-		d.Plans = append(d.Plans, PlanLine{Title: title, Run: r.ID, Status: r.Status, Cost: r.Usage.CostUSD, Wall: wall,
+		d.Plans = append(d.Plans, PlanLine{Title: name, Run: r.ID, Status: r.Status, Cost: r.Usage.CostUSD, Wall: wall,
 			Done: r.Done, Packages: r.Packages, PR: pr})
 		if r.Outcome.PRMerged {
-			s := title + " was merged."
+			s := fmt.Sprintf("\"%s\" was merged.", name)
 			if pr > 0 {
-				s = fmt.Sprintf("%s was merged as pull request #%d.", title, pr)
+				s = fmt.Sprintf("\"%s\" was merged as pull request #%d.", name, pr)
 			}
 			d.Merged = append(d.Merged, s)
 		}
@@ -122,7 +124,7 @@ func Gather(st core.Store, flows []flow.State, qs []core.Question, a Ask, now ti
 				merged++
 			}
 		}
-		s := fmt.Sprintf("The flow %s is %s: %d of %s merged.", flowTitle(f), f.Status, merged, many(len(f.Plans), "plan"))
+		s := fmt.Sprintf("The flow \"%s\" is %s: %d of %s merged.", flowTitle(f, titles), f.Status, merged, many(len(f.Plans), "plan"))
 		switch f.Status {
 		case flow.FlowRunning, flow.FlowStopping:
 			d.Running = append(d.Running, s)
@@ -230,9 +232,9 @@ func waiting(project string, qs []core.Question, titles map[string]string) []str
 	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Asked.Before(mine[j].Asked) })
 	var out []string
 	for _, q := range mine {
-		of := titles[q.Run]
-		if of == "" {
-			of = q.Run
+		of := cmp.Or(titles[q.Run], q.Run)
+		if of != "" {
+			of = `"` + of + `"`
 		}
 		var who string
 		switch {
@@ -260,20 +262,19 @@ func waiting(project string, qs []core.Question, titles map[string]string) []str
 	return out
 }
 
-// runTitle is what a run is about.
+// runTitle is what a run is about: the store's title, else its plan's name.
 func runTitle(r core.RunSummary) string {
-	if r.Plan != "" {
-		return r.Plan
-	}
-	return r.ID
+	return cmp.Or(r.Title, title.Plan(r.Project, r.Plan, ""), r.Feature, r.ID)
 }
 
-// flowTitle is what a flow is about.
-func flowTitle(f flow.State) string {
-	if f.Name != "" {
-		return f.Name
+// flowTitle is what a flow is about; a plan that has not run yet is named as it is stored.
+func flowTitle(f flow.State, titles map[string]string) string {
+	var plans []string
+	for _, p := range f.Plans {
+		plans = append(plans, cmp.Or(titles[p.Run], title.Plan(f.Project, p.Name, "")))
 	}
-	return f.ID
+	main, _ := title.Flow(f.ID, f.Name, plans)
+	return cmp.Or(main, f.ID)
 }
 
 func active(status string) bool {
