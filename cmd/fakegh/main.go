@@ -956,7 +956,7 @@ func (f *fake) api(args []string, u User) (int, error) {
 	return 1, fmt.Errorf("fakegh: unknown api call %s %s", c.method, c.endpoint)
 }
 
-// graphql answers the GraphQL documents of internal/forge: the review threads, a reply, a resolve, the viewed
+// graphql answers the GraphQL documents of internal/forge: the review threads, the review requests, a reply, a resolve, the viewed
 // state of a pull request's files and markFileAsViewed (viewed.go).
 func (f *fake) graphql(c apiCall) (int, error) {
 	q := c.fields["query"]
@@ -988,6 +988,8 @@ func (f *fake) graphql(c apiCall) (int, error) {
 			return 1, err
 		}
 		return 0, f.print(map[string]any{"data": map[string]any{"resolveReviewThread": map[string]any{"thread": map[string]any{"isResolved": true}}}})
+	case strings.Contains(q, "reviewRequests"):
+		return f.reviewRequests(c)
 	case strings.Contains(q, "reviewThreads"):
 		p, err := f.pr(c.fields["number"])
 		if err != nil {

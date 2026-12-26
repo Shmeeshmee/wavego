@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Shmeeshmee/wavego/internal/forge"
@@ -64,5 +65,20 @@ func TestRequestedReviewersNone(t *testing.T) {
 	got, err := f.RequestedReviewers(1)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("requested %v, %v", got, err)
+	}
+}
+
+// TestReviewRequestsIsNoRead: GraphQL's review requests name the same logins and do not count as a read of the
+// REST list, on which Copilot's review comes.
+func TestReviewRequestsIsNoRead(t *testing.T) {
+	dir := fixture(t)
+	writeJSON(t, dir, prFile(5), PR{Number: 5, Title: "Add c", Author: "octo-user", Head: "feat/demo-c", Base: "main",
+		HeadSHA: "c5", PushedAt: t0, Requested: []string{"Copilot"}, Copilot: &CopilotLater{After: 1}})
+	out, errOut, code := call(t, dir, "api", "graphql", "-F", "number=5", "-f", "query={ reviewRequests }")
+	if code != 0 || !strings.Contains(out, `"login":"Copilot"`) && !strings.Contains(out, `"login": "Copilot"`) {
+		t.Fatalf("exit %d, %q %q", code, out, errOut)
+	}
+	if p, err := (&fake{dir: dir}).pr("5"); err != nil || p.Copilot == nil || p.Copilot.Reads != 0 || len(p.Reviews) != 0 {
+		t.Fatalf("%+v, %v", p, err)
 	}
 }

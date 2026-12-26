@@ -1,14 +1,17 @@
 package land
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/landrule"
+	prpub "github.com/Shmeeshmee/wavego/internal/pr"
 )
 
 // Land waits for Copilot's review (v2.14 SPEC C1).
@@ -63,16 +66,22 @@ func copilotReviewedIn(reviews []core.Review) bool {
 	return false
 }
 
-// copilotState reads whether Copilot is requested and whether it has reviewed. The reviews are read only when
-// Copilot is requested or always is set (during the wait: Copilot that reviewed is no longer requested). ok is
-// false when either could not be read: the land does not wait on what it cannot read.
+// copilotState reads whether Copilot is requested and whether it has reviewed. Copilot counts as requested when
+// the forge names it, or when the run that opened the pull request requested it (v2.32 SPEC S1). The reviews
+// are read only when it is requested or always is set (during the wait: Copilot that reviewed is no longer
+// requested). ok is false when either could not be read: the land does not wait on what it cannot read.
 func (r *runner) copilotState(number int, always bool) (requested, reviewed, ok bool) {
 	logins, err := r.d.Forge.RequestedReviewers(number)
+	var partial *core.PartialReviewersError
+	if errors.As(err, &partial) {
+		r.partialOnce.Do(func() { r.warnPartial(number, partial) })
+		err = nil
+	}
 	if err != nil {
 		r.log.Warn("read the requested reviewers failed", "number", number, "err", err)
 		return false, false, false
 	}
-	requested = copilotRequested(logins)
+	requested = copilotRequested(logins) || r.copilotAsked(number)
 	if !requested && !always {
 		return false, false, true
 	}
@@ -82,6 +91,59 @@ func (r *runner) copilotState(number int, always bool) (requested, reviewed, ok 
 		return requested, false, false
 	}
 	return requested, copilotReviewedIn(reviews), true
+}
+
+// warnPartial says that GraphQL's pending review requests could not be read: an event and a line in a land, a
+// line in the dry run, which has no run to record it in.
+func (r *runner) warnPartial(number int, err error) {
+	text := fmt.Sprintf("#%d: %v; a Copilot review only GraphQL knows of is not waited for", number, err)
+	if r.run == nil {
+		fmt.Fprintf(r.d.Out, "  warning: %s\n", text)
+		return
+	}
+	r.warn(core.LandPkg(number), text)
+}
+
+// copilotAsked reports whether wavego requested Copilot's review when a run opened the pull request, as the
+// pr.opened events of this repository's runs say; they are read once per land. A land's own requests
+// (askAgain) end the pull request in that land, so none comes before a wait.
+func (r *runner) copilotAsked(number int) bool {
+	r.askedOnce.Do(func() {
+		r.askedPRs = map[int]bool{}
+		if r.d.Store == nil {
+			return
+		}
+		runs, err := r.d.Store.Runs(core.RunFilter{Repo: r.root})
+		if err != nil {
+			r.log.Warn("read the run history for Copilot's requests failed", "err", err)
+			return
+		}
+		for _, s := range runs {
+			if s.Outcome.PRURL == "" {
+				continue
+			}
+			run, err := r.d.Store.OpenRun(s.ID)
+			if err != nil {
+				continue // its folder was removed by gc
+			}
+			events, err := run.Events()
+			if err != nil {
+				r.log.Warn("read a run's events for Copilot's requests failed", "run", s.ID, "err", err)
+			}
+			for _, e := range events {
+				var d core.PROpenedData
+				if e.Type != core.EvPROpened || e.Decode(&d) != nil || d.Copilot != prpub.CopilotRequested {
+					continue
+				}
+				if m := pullNumber.FindStringSubmatch(d.URL); m != nil {
+					if n, err := strconv.Atoi(m[1]); err == nil {
+						r.askedPRs[n] = true
+					}
+				}
+			}
+		}
+	})
+	return r.askedPRs[number]
 }
 
 // waitCopilot waits, before the pull request's first fix session or CI wait, for Copilot's review when Copilot

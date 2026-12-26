@@ -75,3 +75,18 @@ func (f *fake) requested(arg string) (int, error) {
 	}
 	return 0, f.print(map[string]any{"users": users, "teams": []any{}})
 }
+
+// reviewRequests answers the GraphQL query of a pull request's pending review requests with Requested, as the
+// REST list does, without counting as a read of it: internal/forge asks for both each time.
+func (f *fake) reviewRequests(c apiCall) (int, error) {
+	p, err := f.pr(c.fields["number"])
+	if err != nil {
+		return 1, err
+	}
+	nodes := []any{}
+	for _, l := range p.Requested {
+		nodes = append(nodes, map[string]any{"requestedReviewer": map[string]any{"login": l}})
+	}
+	return 0, f.print(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
+		"reviewRequests": map[string]any{"nodes": nodes}}}}})
+}
