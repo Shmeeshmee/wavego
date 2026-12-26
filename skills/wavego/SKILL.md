@@ -8,7 +8,7 @@ description: Plan work as packages that run at the same time and run it with wav
 wavego runs a plan as parallel headless Claude Code sessions: one session per package, each in its own
 git worktree and branch, batch after batch. After each batch an integration session merges the packages into the
 feature branch. You reach it through the MCP tools of the `wavego` server (`wave_projects`, `wave_start`,
-`wave_plan`, `wave_status`, `wave_report`, `wave_stop`, `wave_resume`, `wave_queue`, `wave_land`, `wave_answer`, `wave_tickets`, `wave_flow`, `wave_sync`, `wave_test`, `wave_look`, `wave_tidy`).
+`wave_plan`, `wave_status`, `wave_report`, `wave_stop`, `wave_resume`, `wave_queue`, `wave_land`, `wave_answer`, `wave_tickets`, `wave_flow`, `wave_sync`, `wave_test`, `wave_look`, `wave_tidy`, `wave_progress`).
 
 ## When to use it
 
@@ -264,7 +264,7 @@ upgrade: `wavego tickets timer install` again.
 | `wave_answer` | the user asks what is waiting on them, or gives an answer: `list`, or `answer` with `id`, `text` and `verdict` (`confirm` or `overrule` for a default). See "Questions for the owner". |
 | `wave_land` | the user has reviewed pull requests and asks to land them. `repo`; `prs` (numbers) or `all`; `dry_run` first; `no_merge` to stop short of the merge; `reviewed` only as below. Returns the run id, or with `dry_run` what it read and would do. |
 | `wave_flow` | the user asked for stored plans to run one after another and land on their own: `create` (`repo`, `plans`; `name`, `branch`, `dry_run`), `status`, `list`, `stop`, `resume` (`flow`). See "Flows". |
-| `wave_sync` | the user's main folder must catch up with the remote after merges (`repo`, optional `branch`). Use it, never ask them to check out main. |
+| `wave_sync` | the user's main folder must catch up after merges (`repo`, optional `branch`). |
 | `wave_tickets` | the user wants a change done as a ticket: `create` (`repo`, `title`, `body`; `merge` only as below) opens the GitHub issue with the ticket label as the user; `list` (optional `repo`, `state`) and `show` (`repo`, `number`) follow tickets; `poll` polls now, not within the hour. See "Tickets". |
 | `wave_test` | the user asks to test the app: `repo`; optional `where` (`local`, `staging`), `areas`. See "Tests". |
 

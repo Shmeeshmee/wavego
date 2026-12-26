@@ -144,6 +144,7 @@ var toolDefs = []toolDef{
 	testDef,
 	lookDef,
 	tidyDef,
+	progressDef,
 }
 
 // call runs one tool with its raw arguments. ok is false when the tool does not exist.
@@ -154,8 +155,11 @@ func (s *server) call(ctx context.Context, name string, args json.RawMessage) (o
 	if err := s.reload(); err != nil {
 		return nil, true, err
 	}
-	if name == ToolLook { // the one tool that answers more than text
+	switch name { // the tools that answer more than text
+	case ToolLook:
 		return run(ctx, args, s.look)
+	case ToolProgress:
+		return run(ctx, args, s.progress)
 	}
 	text, ok, err := s.callText(ctx, name, args)
 	return []content{{Text: text}}, ok, err

@@ -250,19 +250,19 @@ func session1(ctx context.Context, d Deps, tc config.Triage, root, dir, sid, pro
 	sctx, stop := context.WithCancelCause(tctx)
 	defer stop(nil)
 
-	var p reader
+	var p Reader
 	exit, stderr, err := d.Exec(sctx, root, argv, env, func(line []byte) {
 		if stream != nil {
 			_, _ = stream.Write(append(bytes.TrimRight(line, "\r\n"), '\n'))
 		}
-		if p.line(line) > tc.MaxTurns {
+		if p.Line(line) > tc.MaxTurns {
 			stop(errTurns)
 		}
 	})
 	if stderr != "" {
 		_ = os.WriteFile(filepath.Join(dir, StderrFile), []byte(stderr), 0o644)
 	}
-	o := outcome{Result: Result{Cost: p.cost}, raw: p.result}
+	o := outcome{Result: Result{Cost: p.Cost}, raw: p.Result}
 	switch {
 	case errors.Is(context.Cause(sctx), errTurns):
 		return o, fmt.Sprintf("it reached its limit of %d turns", tc.MaxTurns)
@@ -272,19 +272,19 @@ func session1(ctx context.Context, d Deps, tc config.Triage, root, dir, sid, pro
 		return o, "it was stopped"
 	case err != nil:
 		return o, "it could not start: " + err.Error()
-	case p.isError:
-		return o, "it ended on an error: " + clip(p.result, 200)
-	case exit != 0 && strings.TrimSpace(p.result) == "":
+	case p.IsError:
+		return o, "it ended on an error: " + clip(p.Result, 200)
+	case exit != 0 && strings.TrimSpace(p.Result) == "":
 		why := fmt.Sprintf("it exited with status %d", exit)
 		if s := firstLine(stderr); s != "" {
 			why += ": " + clip(s, 200)
 		}
 		return o, why
-	case strings.TrimSpace(p.result) == "":
+	case strings.TrimSpace(p.Result) == "":
 		return o, "it wrote no diagnosis"
 	}
-	r, perr := Parse([]byte(p.result))
-	r.Cost = p.cost
+	r, perr := Parse([]byte(p.Result))
+	r.Cost = p.Cost
 	o.Result = r
 	if !r.Finished {
 		return o, "its diagnosis has no cause or no next step: " + errText(perr)
@@ -292,17 +292,19 @@ func session1(ctx context.Context, d Deps, tc config.Triage, root, dir, sid, pro
 	return o, ""
 }
 
-// reader reads a triage session's stream: its main-thread turns, its final text and its cost.
-type reader struct {
-	turns   map[string]bool
-	n       int
-	result  string
-	isError bool
-	cost    float64
+// Reader reads a session's stream: its main-thread turns, and from its result line the final text, whether it
+// ended on an error, and the cost.
+type Reader struct {
+	Result  string
+	IsError bool
+	Cost    float64
+
+	turns map[string]bool
+	n     int
 }
 
-// line reads one line and returns the turns seen so far: one per message of the main thread.
-func (r *reader) line(b []byte) int {
+// Line reads one line and returns the turns seen so far: one per message of the main thread.
+func (r *Reader) Line(b []byte) int {
 	var l struct {
 		Type            string  `json:"type"`
 		ParentToolUseID *string `json:"parent_tool_use_id"`
@@ -333,7 +335,7 @@ func (r *reader) line(b []byte) int {
 			r.n++
 		}
 	case "result":
-		r.result, r.isError, r.cost = l.Result, l.IsError, l.TotalCostUSD
+		r.Result, r.IsError, r.Cost = l.Result, l.IsError, l.TotalCostUSD
 	}
 	return r.n
 }

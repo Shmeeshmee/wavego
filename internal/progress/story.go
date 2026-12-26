@@ -21,9 +21,6 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/triage"
 )
 
-// Kind is the kind of a story's session in the machine's queue.
-const Kind = "progress"
-
 // The limits of a story's session (SPEC S8, D6).
 const (
 	StoryEffort   = "low"
@@ -116,7 +113,7 @@ func admitStory(ctx context.Context, d Deps, project string) (core.SessionLease,
 	wctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	l := &queue.Leaser{Q: d.Queue, Project: project, RunMax: 1, Clock: d.Clock}
-	lease, err := l.Acquire(wctx, "progress-"+project, Kind, Kind, core.ClassBare)
+	lease, err := l.Acquire(wctx, core.ProgressPkg+"-"+project, core.ProgressPkg, core.KindProgress, core.ClassBare)
 	switch {
 	case err == nil:
 		return lease, ""
@@ -170,98 +167,55 @@ func runStory(ctx context.Context, d Deps, lease core.SessionLease, dir, prompt 
 			}
 		}()
 	}
-	var r streamReader
+	var r triage.Reader
+	var limited bool
+	var resets time.Time
 	exit, stderr, err := d.Exec(sctx, dir, argv, env, func(line []byte) {
-		if at, limited := session.RateLimit(line); limited {
+		if at, hit := session.RateLimit(line); hit {
+			limited = true
 			if !at.IsZero() {
-				r.resets = at
+				resets = at
 			}
-			r.limited = true
 		}
-		if r.line(line) > StoryMaxTurns {
+		if r.Line(line) > StoryMaxTurns {
 			stop(errTurns)
-		} else if r.limited {
+		} else if limited {
 			stop(errLimited)
 		}
 	})
 	switch cause := context.Cause(sctx); {
-	case r.limited:
+	case limited:
 		why := "the account's rate limit was reached"
-		if !r.resets.IsZero() {
-			why += "; it resets at " + r.resets.Local().Format("15:04")
+		if !resets.IsZero() {
+			why += "; it resets at " + resets.Local().Format("15:04")
 		}
-		return "", r.cost, why
+		return "", r.Cost, why
 	case errors.Is(cause, errTurns):
-		return "", r.cost, fmt.Sprintf("its session reached the limit of %d turns", StoryMaxTurns)
+		return "", r.Cost, fmt.Sprintf("its session reached the limit of %d turns", StoryMaxTurns)
 	case errors.Is(cause, errGuard):
-		return "", r.cost, "its session was stopped because the machine was short of memory"
+		return "", r.Cost, "its session was stopped because the machine was short of memory"
 	case ctx.Err() != nil:
-		return "", r.cost, "its session was stopped"
+		return "", r.Cost, "its session was stopped"
 	case tctx.Err() != nil:
-		return "", r.cost, "its session ran past the limit of " + spell(storyTimeout)
+		return "", r.Cost, "its session ran past the limit of " + spell(storyTimeout)
 	case err != nil:
-		return "", r.cost, "its session could not start: " + err.Error()
-	case r.isError:
-		return "", r.cost, "its session ended on an error: " + clip(r.result, 200)
+		return "", r.Cost, "its session could not start: " + err.Error()
+	case r.IsError:
+		return "", r.Cost, "its session ended on an error: " + clip(r.Result, 200)
 	case exit != 0:
 		why := fmt.Sprintf("its session exited with status %d", exit)
 		if s, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n"); s != "" {
 			why += ": " + clip(s, 200)
 		}
-		return "", r.cost, why
-	case strings.TrimSpace(r.result) == "":
-		return "", r.cost, "its session wrote nothing"
+		return "", r.Cost, why
+	case strings.TrimSpace(r.Result) == "":
+		return "", r.Cost, "its session wrote nothing"
 	}
-	return r.result, r.cost, ""
+	return r.Result, r.Cost, ""
 }
 
 // storyTimeout is StoryTimeout; tests shorten it.
 var storyTimeout = StoryTimeout
-
-// streamReader reads the session's stream: its turns, its last text and its cost. It is a small copy of the
-// unexported reader of internal/triage.
-type streamReader struct {
-	turns   map[string]bool
-	n       int
-	result  string
-	isError bool
-	cost    float64
-	limited bool
-	resets  time.Time
-}
-
-// line reads one line and returns the turns seen so far, one per message.
-func (r *streamReader) line(b []byte) int {
-	var l struct {
-		Type    string `json:"type"`
-		Message *struct {
-			ID string `json:"id"`
-		} `json:"message"`
-		Result       string  `json:"result"`
-		IsError      bool    `json:"is_error"`
-		TotalCostUSD float64 `json:"total_cost_usd"`
-	}
-	if json.Unmarshal(bytes.TrimSpace(b), &l) != nil {
-		return r.n
-	}
-	switch l.Type {
-	case "assistant":
-		id := ""
-		if l.Message != nil {
-			id = l.Message.ID
-		}
-		if r.turns == nil {
-			r.turns = map[string]bool{}
-		}
-		if id == "" || !r.turns[id] {
-			r.turns[id] = true
-			r.n++
-		}
-	case "result":
-		r.result, r.isError, r.cost = l.Result, l.IsError, l.TotalCostUSD
-	}
-	return r.n
-}
 
 // input is data as the session reads it: every number as the text the report shows, so that it can be copied.
 func input(d Data) ([]byte, error) {
