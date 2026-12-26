@@ -5,7 +5,7 @@
 li.q-default { padding: var(--space-4) 0; margin: 0; border-top: 1px solid var(--line); }
 .card .q-title { margin: 0 0 var(--space-2); font-size: var(--text); color: var(--fg); }
 .q-where { margin: 0; }
-.q-where .ago { margin-left: 0; }
+.q-where > .badge { margin-right: 0; }
 .q-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-3) 0; }
 .q-items { padding-left: 1.6em; white-space: normal; }
 .q-items > li { white-space: pre-wrap; margin: var(--space-1) 0; }

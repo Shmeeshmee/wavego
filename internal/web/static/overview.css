@@ -42,8 +42,9 @@
 
 /* ---- cards and charts (v2.2), built from the tokens of style.css ---- */
 
-/* the cards: at least 220 px each, five to a row at most on a wide screen, wrapping */
-.ov-cards { grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 4 * var(--space-3)) / 5)), 1fr)); }
+/* the cards: at least 180 px each, five to a row at most, wrapping; the last row fills the width too */
+.ov-cards { display: flex; flex-wrap: wrap; }
+.ov-cards > .card { flex: 1 1 max(180px, calc((100% - 4 * var(--space-4)) / 5 - 1px)); min-width: 0; }
 .ov-cards .card { display: flex; flex-direction: column; gap: var(--space-1); }
 .ov-cards .card-label { color: var(--muted); font-size: var(--text-sm); }
 .ov-cards .card-value { font-size: var(--text-xl); line-height: 1.15; }
@@ -95,7 +96,7 @@
 
 /* on a phone the numbers stand two in a row */
 @media not all and (min-width: 700px) {
-  .ov-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-cards > .card { flex-basis: calc((100% - var(--space-4)) / 2 - 1px); }
   .ov-cards .card { padding: var(--space-3); }
   .ov-cards .card-value { font-size: var(--text-h1); }
 }
