@@ -96,6 +96,12 @@ func TestWriteGivesAPlanThatLoads(t *testing.T) {
 	if !strings.Contains(prompt, "feat/demo") || !strings.Contains(prompt, "1.1 1.2") || strings.Contains(prompt, "{") {
 		t.Errorf("integration prompt:\n%s", prompt)
 	}
+	for _, w := range []string{"plainly independent lines, or when the reports or notes of the packages involved say what the\n   result must be",
+		"how each conflict was resolved and why", "`STOPPED FOR: <one sentence, a question when a person must choose>`"} {
+		if !strings.Contains(prompt, w) {
+			t.Errorf("the integration prompt misses %q", w)
+		}
+	}
 	readme, _ := os.ReadFile(filepath.Join(root, "docs/demo/README.md"))
 	if !strings.Contains(string(readme), "wavego run docs/demo --all") {
 		t.Errorf("README:\n%s", readme)
