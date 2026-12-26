@@ -1,5 +1,5 @@
-// Package scaffold writes a small working plan to start from (v1.2 SPEC F12): two packages in one batch, with
-// comments that say what to change.
+// Package scaffold writes a small working plan to start from (v1.2 SPEC F12): a graph of three packages, two that
+// run at the same time after a first one (v2.33), with comments that say what to change.
 package scaffold
 
 import (
@@ -17,10 +17,10 @@ type Options struct {
 }
 
 // Files are the names Write writes, in order.
-var Files = []string{"RUN.tsv", "IMPLEMENTATION_PLAN.md", "INTEGRATE.md", "README.md"}
+var Files = []string{"RUN.tsv", "IMPLEMENTATION_PLAN.md", "README.md"}
 
-// Write writes RUN.tsv, IMPLEMENTATION_PLAN.md, INTEGRATE.md and README.md into dir and returns their paths.
-// It refuses a folder that already has a RUN.tsv, and never overwrites any of the four files.
+// Write writes RUN.tsv, IMPLEMENTATION_PLAN.md and README.md into dir and returns their paths.
+// It refuses a folder that already has a RUN.tsv, and never overwrites any of the three files.
 func Write(dir string, o Options) ([]string, error) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
@@ -59,7 +59,6 @@ func Write(dir string, o Options) ([]string, error) {
 	texts := map[string]string{
 		"RUN.tsv":                runTSV(v),
 		"IMPLEMENTATION_PLAN.md": implementationPlan(v),
-		"INTEGRATE.md":           integrate(v),
 		"README.md":              readme(v),
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -145,12 +144,16 @@ func runTSV(v vars) string {
 # session of the plan. The model and effort columns below set them for one package; "-" means unset. Name a
 # model by its short alias, which follows the newest version, not by a full version.
 #
-# Batches run one after another; the packages of a batch run at the same time, each in its own worktree.
-# Add batches as more lines like the one below, and give every package of a batch a row.
-# batch: 1.1 1.2
-# package	tickets	title	hold	model	effort
-1.1	-	First package	-	-	-
-1.2	-	Second package	-	-	-
+# The after column names the packages a package waits on, separated by spaces; "-" waits on none. A package
+# starts as soon as everything it is after is merged, and packages that do not wait on each other run at the same
+# time, each in its own worktree. Name only what a package really needs: every name can make it wait.
+#
+# wavego runs the merge check after merging. Name a quick command that shows a broken merge.
+# merge-check: make test
+# package	after	tickets	title	hold	model	effort
+0.1	-	-	Shared contract	-	-	-
+1.1	0.1	-	First package	-	-	-
+1.2	0.1	-	Second package	-	-	-
 `)
 }
 
@@ -159,9 +162,10 @@ func implementationPlan(v vars) string {
 
 <!-- Written by "wavego init". Replace the examples below with your own work.
 Every package of RUN.tsv needs a section here whose heading starts with its id, such as "### 1.1 First
-package". A package's session is given the shared sections ("Rules for every package", "Check sets",
-"Definition of done"), its own section, and the parts of INTERFACES.md its section names ("INTERFACES.md §2").
-An INTERFACES.md is optional; add one when packages share types or files. -->
+package". Two packages that can run at the same time must not change the same file. A package's session is given
+the shared sections ("Rules for every package", "Check sets", "Definition of done"), its own section, and the
+parts of INTERFACES.md its section names ("INTERFACES.md §2"). An INTERFACES.md is optional; add one when packages
+share types or files. -->
 
 ## Rules for every package
 
@@ -176,55 +180,39 @@ An INTERFACES.md is optional; add one when packages share types or files. -->
 <!-- Replace with the commands that check your project. -->
 
 - **Package set**: ` + "`wavego check -- make test`" + `.
+- **Full set**, for the merged whole: ` + "`wavego check -- make test`" + `.
 
 ## Definition of done
 
 The package's "Done when" holds and a test proves each point; its check set passes; one commit; a clean tree;
 the report written with ` + "`STATUS: done`" + `.
 
-## Batch 1
+## Packages
+
+### 0.1 Shared contract
+
+<!-- What the packages after it build on: types, interfaces, stubs. Keep it small, since everything waits on it. -->
+
+- **Files:** ` + "`example/contract.go`" + `.
+- **Do:** declare the type both packages use, with the name to greet.
+- **Check:** Package set.
+- **Done when:** the type compiles and the existing tests pass.
 
 ### 1.1 First package
 
 <!-- Say what the package builds, in which files, and what proves it is done. -->
 
 - **Files:** ` + "`example/first.go`" + ` and its test.
-- **Do:** add a function that returns a greeting.
+- **Do:** add a function that returns a greeting for the type of 0.1.
 - **Check:** Package set.
 - **Done when:** a test shows the greeting.
 
 ### 1.2 Second package
 
 - **Files:** ` + "`example/second.go`" + ` and its test.
-- **Do:** add a function that returns a farewell.
+- **Do:** add a function that returns a farewell for the type of 0.1.
 - **Check:** Package set.
 - **Done when:** a test shows the farewell.
-`)
-}
-
-func integrate(v vars) string {
-	return v.fill(`<!-- Written by "wavego init". This is the prompt of the session that merges a batch once all its
-packages are done. wavego fills the names in braces (the batch number, its packages, the prefix, the run and
-reports folders, the batch report's path) and puts each package report's path and digest above it. Change the steps to fit your project; keep the report step. -->
-
-You are the integration step of batch {batch} of the plan ` + "`<<dir>>`" + ` (prefix ` + "`{prefix}`" + `), run by wavego
-in the main checkout with nobody present. Nobody will answer a question: decide, record, continue; stop only
-where this file says so. The packages of this batch: {packages}. The header above gives each package report's
-digest and path.
-
-1. Confirm the checkout is on ` + "`feat/{prefix}`" + ` with a clean tree. If not, stop.
-2. Every package of {packages} must report ` + "`STATUS: done`" + ` and have its commit on ` + "`wt/{prefix}/<package>`" + `.
-   If one is missing or stopped, merge nothing and stop.
-3. Merge each ` + "`wt/{prefix}/<package>`" + ` with ` + "`--no-ff`" + `, in order. Resolve a conflict only when both
-   changes are plainly independent lines, or when the reports or notes of the packages involved say what the
-   result must be. Otherwise do not guess: ` + "`git merge --abort`" + ` and stop.
-4. Apply every ` + "`integration:`" + ` note of the reports.
-5. Run ` + "`wavego check -- make test`" + `. Fix what the merge broke.
-6. Commit ` + "`{prefix}(batch {batch}): integrate {packages}`" + `. Do not push and do not delete branches.
-7. Write the batch report to {report}: ` + "`STATUS: done`" + ` on its own line, the merged packages with their
-   commits, how each conflict was resolved and why, and the checks. Whenever you stop, write the report too,
-   with ` + "`STATUS: stopped`" + ` and, on one line of its own outside any code block,
-   ` + "`STOPPED FOR: <one sentence, a question when a person must choose>`" + `. Leave the checkout clean and on ` + "`feat/{prefix}`" + `.
 `)
 }
 
@@ -233,11 +221,12 @@ func readme(v vars) string {
 
 <!-- Written by "wavego init": a small working plan to start from. Change the files, then run it. -->
 
-A plan for wavego: two packages in one batch.
+A plan for wavego: a small first package, then two that run at the same time.
 
-- ` + "`RUN.tsv`" + ` lists the packages, their batches and the plan's settings.
+- ` + "`RUN.tsv`" + ` lists the packages, what each one waits on, the merge check and the plan's settings.
 - ` + "`IMPLEMENTATION_PLAN.md`" + ` holds the rules every package follows and one section per package.
-- ` + "`INTEGRATE.md`" + ` is the prompt of the session that merges a finished batch.
+
+wavego merges each package when it is done. The prompts of the sessions that help with a merge are built in.
 
 See what a run would do, then start it:
 
