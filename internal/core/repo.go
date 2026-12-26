@@ -29,7 +29,10 @@ type Repo interface {
 	HasRemote() bool
 	Contains(ref, commit string) bool
 	SetBranch(name, commit string) error
-	Push(branch string) error        // never forces
+	Push(branch string) error // never forces
+	// RemoteHead returns the commit of branch on the remote, asked now; ok false: the remote has none. The commit
+	// may not be in this repository.
+	RemoteHead(branch string) (commit string, ok bool, err error)
 	Switch(branch string) error      // checks out branch in Root; refuses a dirty tree
 	Merge(ref, message string) error // --no-ff; on conflict aborts the merge and returns an error
 	BranchExists(name string) bool   // a local branch

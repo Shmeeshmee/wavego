@@ -68,6 +68,23 @@ func prepareWaiting(d Deps, o Options) (*runner, string, error) {
 	if err := r.checkActive(); err != nil {
 		return nil, "", err
 	}
+	// What it would push: its branch (or the base it is cut from) with the earlier run's branch merged.
+	tips := []string{branch}
+	if !exists {
+		tips[0] = cutFrom(o, p.Base)
+	}
+	if run, err := d.Store.OpenRun(pred); err == nil {
+		if st, err := run.State(); err == nil {
+			tips = append(tips, st.Feature)
+		}
+	}
+	known := len(r.notes)
+	if err := r.checkRemote(tips...); err != nil {
+		return nil, "", err
+	}
+	for _, n := range r.notes[known:] {
+		fmt.Fprintf(d.Out, "warning: %s\n", n)
+	}
 	if stored && !exists {
 		// The wait needs a branch to merge into: it is cut from the plan's base branch, as a start would cut it
 		// (v2.11 SPEC R1), once every check has passed. Nothing is committed on it.
@@ -384,6 +401,11 @@ func startAfterWait(ctx context.Context, d Deps, run core.Run, o Options, co *co
 	if err == nil {
 		r, err = prepare(d, o, false)
 	}
+	if err == nil {
+		r.work, r.feature, r.co = work, branch, co
+		// The remote branch may have been taken while the run waited.
+		err = r.checkRemote(branch)
+	}
 	if err != nil {
 		st, _ := run.State()
 		reason := fmt.Sprintf("the plan cannot start: %v", err)
@@ -393,7 +415,6 @@ func startAfterWait(ctx context.Context, d Deps, run core.Run, o Options, co *co
 		return &cancelledError{id: run.ID(), reason: reason}
 	}
 	r.run, r.id, r.project = run, run.ID(), projectOf(run.Dir())
-	r.work, r.feature, r.co = work, branch, co
 	if co.Shared {
 		r.coLine = sharedLine(branch)
 	} else {
