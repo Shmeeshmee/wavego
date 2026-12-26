@@ -1,6 +1,6 @@
 /* wavego page: the questions to the owner (v2.12 SPEC Q9): the Questions view and the questions of the run page and the Tickets page. */
 .questions { list-style: none; margin: 0; padding: 0; }
-.question { margin: 0 0 var(--space-4); }
+.question { margin: 0 0 var(--space-4); min-width: 0; overflow-wrap: anywhere; }
 .question.card + .question.card { margin-top: 0; }
 .question:target { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-s); }
 li.q-default { padding: var(--space-4) 0; margin: 0; border-top: 1px solid var(--line); }
