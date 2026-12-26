@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -365,6 +366,28 @@ func JoinOf(pkg PackageID) (int, bool) {
 		return 0, false
 	}
 	return k, true
+}
+
+// Join returns the join session named id ("join-<k>") of a graph run, or nil. A package of that name in a plan with
+// batches is no join.
+func (s *RunState) Join(id PackageID) *JoinState {
+	k, ok := JoinOf(id)
+	if !ok {
+		return nil
+	}
+	for i := range s.Batches {
+		for j := range s.Batches[i].Joins {
+			if s.Batches[i].Joins[j].K == k {
+				return &s.Batches[i].Joins[j]
+			}
+		}
+	}
+	return nil
+}
+
+// JoinDir is the folder of join session k in the run folder: batches/1/joins/<k>.
+func JoinDir(runDir string, k int) string {
+	return filepath.Join(runDir, "batches", "1", "joins", strconv.Itoa(k))
 }
 
 // Fold derives a run's state from its events, in order. Data that does not decode is ignored.

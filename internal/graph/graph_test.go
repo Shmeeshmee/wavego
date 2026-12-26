@@ -194,18 +194,11 @@ func TestNewRefuses(t *testing.T) {
 }
 
 func TestFromPlan(t *testing.T) {
-	g, err := FromPlan(&core.Plan{Packages: []core.Package{{ID: "0.2"}, {ID: "0.1"}}})
+	g, err := FromPlan(&core.Plan{Packages: []core.Package{{ID: "0.2", After: ids("0.1")}, {ID: "0.1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantIDs(t, "Ready", g.Ready(nil, nil), "0.2 0.1")
-
-	type row struct {
-		ID    pid
-		After []pid
-	}
-	wantIDs(t, "afterOf", afterOf(row{ID: "b", After: ids("a c")}), "a c")
-	wantIDs(t, "afterOf without the field", afterOf(struct{ ID pid }{"b"}), "")
+	wantIDs(t, "Ready", g.Ready(nil, nil), "0.1")
 }
 
 // By time, never by the number of packages: ten short ones behind "many" weigh less than one long follower.

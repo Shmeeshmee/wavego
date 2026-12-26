@@ -1,11 +1,13 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/graph"
 )
 
 // afterIDs reads an after cell (v2.33 SPEC G1): package ids separated by spaces, each kept once.
@@ -50,46 +52,12 @@ func checkGraph(p *core.Plan, row map[core.PackageID]int, prLine int) error {
 				row[pk.ID], pk.ID, joinIDs(unknown, ", "), has, them)
 		}
 	}
-	if c := cycle(p); c != nil {
+	_, err := graph.FromPlan(p)
+	if c := (*graph.CycleError)(nil); errors.As(err, &c) {
 		return fmt.Errorf("line %d: these packages wait on each other in a circle: %s; remove one of them from an after column",
-			row[c[0]], joinIDs(c, " after "))
+			row[c.IDs[0]], joinIDs(c.IDs, " after "))
 	}
-	return nil
-}
-
-// cycle returns the first cycle of the plan's after columns, each package followed by one it is after and the
-// first named again at the end; nil when there is none.
-func cycle(p *core.Plan) []core.PackageID {
-	after := map[core.PackageID][]core.PackageID{}
-	for _, pk := range p.Packages {
-		after[pk.ID] = pk.After
-	}
-	done := map[core.PackageID]bool{} // no cycle is reached from it
-	var path []core.PackageID
-	var walk func(id core.PackageID) []core.PackageID
-	walk = func(id core.PackageID) []core.PackageID {
-		if done[id] {
-			return nil
-		}
-		if i := slices.Index(path, id); i >= 0 {
-			return append(slices.Clone(path[i:]), id)
-		}
-		path = append(path, id)
-		for _, a := range after[id] {
-			if c := walk(a); c != nil {
-				return c
-			}
-		}
-		path = path[:len(path)-1]
-		done[id] = true
-		return nil
-	}
-	for _, pk := range p.Packages {
-		if c := walk(pk.ID); c != nil {
-			return c
-		}
-	}
-	return nil
+	return err
 }
 
 // CheckSubset refuses a run of the packages ids of a graph plan when one of them is after a package that is not

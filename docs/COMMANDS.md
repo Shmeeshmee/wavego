@@ -15,7 +15,7 @@ wavego status [<plan>|<run-id>] [--watch] [--json] [--all]  runs going and waiti
 wavego watch [<plan>|<run-id>] [--once] [--every 2s]    live view in the terminal; q leaves
 wavego report [<run-id>] [--summary] [--mark-read]       the run report, also mid-run
 wavego trace [<run-id>] [--package P]                    timeline in the terminal
-wavego logs <run-id> <pkg|batch-N> [-f] [--raw] [--from N]
+wavego logs <run-id> <pkg|batch-N|join-K> [-f] [--raw] [--from N]
 wavego queue                                             what runs, what waits, and why
 wavego questions [--all] [--json]                        the open questions: what waits on you, defaults to review
 wavego answer <id> [--confirm | --overrule] [<text> | -]  answer a question (- reads standard input)

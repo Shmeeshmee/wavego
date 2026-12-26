@@ -5,7 +5,6 @@ package graph
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +26,18 @@ type Graph struct {
 	after  [][]int // what a node waits on
 	before [][]int // what waits on a node
 	topo   []int   // every node behind all it waits on
+}
+
+// CycleError is New's error for packages that wait on each other: each id is followed by one it waits on, and the
+// first is named again at the end.
+type CycleError struct{ IDs []core.PackageID }
+
+func (e *CycleError) Error() string {
+	names := make([]string, len(e.IDs))
+	for i, id := range e.IDs {
+		names[i] = string(id)
+	}
+	return "the packages wait on each other in a circle: " + strings.Join(names, " after ")
 }
 
 // New checks the nodes and keeps their order. An id used twice, an unknown id, a package after itself and a
@@ -74,23 +85,12 @@ func New(nodes []Node) (*Graph, error) {
 func FromPlan(p *core.Plan) (*Graph, error) {
 	nodes := make([]Node, 0, len(p.Packages))
 	for _, pk := range p.Packages {
-		nodes = append(nodes, Node{ID: pk.ID, After: afterOf(pk)})
+		nodes = append(nodes, Node{ID: pk.ID, After: pk.After})
 	}
 	return New(nodes)
 }
 
-// afterOf reads the After field of a package by name, so that this compiles with and without the field; a
-// package without it waits on nothing.
-func afterOf(pk any) []core.PackageID {
-	f := reflect.ValueOf(pk).FieldByName("After")
-	if !f.IsValid() {
-		return nil
-	}
-	ids, _ := f.Interface().([]core.PackageID)
-	return ids
-}
-
-// sort fills topo, or names a cycle.
+// sort fills topo, or returns a *CycleError.
 func (g *Graph) sort() error {
 	open := make([]int, len(g.ids)) // how many of its After are not placed yet
 	for i := range g.ids {
@@ -119,11 +119,11 @@ func (g *Graph) sort() error {
 	}
 	cycle := path[slices.Index(path, at):]
 	first := slices.Index(cycle, slices.Min(cycle))
-	var names []string
+	var ids []core.PackageID
 	for k := range len(cycle) + 1 {
-		names = append(names, string(g.ids[cycle[(first+k)%len(cycle)]]))
+		ids = append(ids, g.ids[cycle[(first+k)%len(cycle)]])
 	}
-	return fmt.Errorf("the packages wait on each other in a circle: %s", strings.Join(names, " after "))
+	return &CycleError{IDs: ids}
 }
 
 // Ready is what can start: not merged, not started, and everything it waits on is merged.

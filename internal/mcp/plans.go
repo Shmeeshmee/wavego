@@ -127,6 +127,7 @@ func checkPlan(src core.PlanSource, h *PlanHistory) (problems []planstore.Proble
 		}
 	}
 	warnings = append(warnings, pinnedModels(p)...)
+	warnings = append(warnings, plan.Warnings(p)...)
 	if h != nil {
 		warnings = append(warnings, budget.UnusedWarnings(src, p, h.Project, h.Runs)...)
 	}

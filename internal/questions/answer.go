@@ -199,9 +199,9 @@ func lockRun(dir string) func() {
 func (e Env) answerDefault(run core.Run, st core.RunState, ref ref, rec Record) (core.AnswerResult, error) {
 	known := core.IntegrationBatch(ref.pkg) > 0 && core.IntegrationBatch(ref.pkg) <= len(st.Batches)
 	if !known {
-		known = st.Pkg(ref.pkg) != nil
+		known = st.Pkg(ref.pkg) != nil || st.Join(ref.pkg) != nil
 	}
-	path := reportPath(run.Dir(), ref.pkg)
+	path := reportPath(run.Dir(), st, ref.pkg)
 	body, err := os.ReadFile(path)
 	if !known || err != nil {
 		return core.AnswerResult{}, fmt.Errorf("refused: %s: run %s has no report of %s", rec.ID, ref.run, ref.pkg)

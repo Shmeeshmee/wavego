@@ -296,6 +296,12 @@ func StreamPath(runDir string, pkg core.PackageID) string {
 	return filepath.Join(runDir, "packages", string(pkg), "stream.jsonl")
 }
 
+// JoinStreamPath returns the transcript file of a graph run's k-th join session. StreamPath cannot tell a join
+// from a package named "join-<k>" in a plan with batches: ask the run's state (core.RunState.Join) first.
+func JoinStreamPath(runDir string, k int) string {
+	return filepath.Join(core.JoinDir(runDir, k), "stream.jsonl")
+}
+
 func readText(path string) (string, bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {

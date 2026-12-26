@@ -1291,6 +1291,10 @@ func doctorPlans(e doctorEnv, repo core.Repo, branch string, add addFn) {
 		} else if len(none) > 0 {
 			notes = append(notes, fmt.Sprintf("no model is set anywhere for %s: the claude command's default model runs them", strings.Join(none, " ")))
 		}
+		if w := plan.Warnings(p); len(w) > 0 {
+			level = levelWarning
+			notes = append(notes, w...)
+		}
 		text := fmt.Sprintf("prefix %s, %d package(s) in %d batch(es)", p.Prefix, len(p.Packages), len(p.Batches))
 		if len(notes) > 0 {
 			text += "; " + strings.Join(notes, "; ")

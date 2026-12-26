@@ -2,11 +2,13 @@ package sched
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -318,6 +320,9 @@ func (r *runner) choose(o Options, sections bool) error {
 	if o.All {
 		r.batches = planBatches(p)
 	}
+	if p.Graph && len(r.batches) > 1 { // --then: a graph plan has one batch
+		r.batches = [][]core.PackageID{slices.Concat(r.batches...)}
+	}
 	if len(r.batches) == 0 {
 		return core.UsageErr(fmt.Errorf("the run has no packages; give --all or name packages of %s", p.Dir))
 	}
@@ -334,6 +339,9 @@ func (r *runner) choose(o Options, sections bool) error {
 			}
 		}
 	}
+	if err := plan.CheckSubset(p, slices.Concat(r.batches...)); err != nil {
+		return core.UsageErr(err)
+	}
 	r.max, r.maxGiven = o.Max, o.Max > 0
 	if r.max <= 0 {
 		r.max = r.d.Cfg.Run.Max
@@ -347,6 +355,10 @@ func (r *runner) choose(o Options, sections bool) error {
 	}
 	if r.pr == core.PRDefault {
 		r.pr = core.PRNone
+	}
+	if p.Graph && r.pr == core.PRBatch {
+		return core.UsageErr(errors.New("--pr batch does not work with a plan that has an after column: such a plan has " +
+			"no batches; use --pr plan or --pr none"))
 	}
 	return nil
 }
