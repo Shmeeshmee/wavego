@@ -342,8 +342,8 @@ wavego check --services db -- `+InDB("1.3", "true"))
 }
 
 // TestE2EV234PlanWithoutServices: a plan without the setting has one lease per session with everything in it: only
-// one session of the default estimate fits, Docker's memory is in its peak, its own `docker compose up` works, and
-// nothing about container leases is recorded (C4).
+// one session of the default estimate fits, Docker's memory is in its peak, its own `docker compose up` and
+// `wavego check --services` both work, and nothing about container leases is recorded (C4).
 func TestE2EV234PlanWithoutServices(t *testing.T) {
 	fullSet(t)
 	t.Parallel()
@@ -351,10 +351,9 @@ func TestE2EV234PlanWithoutServices(t *testing.T) {
 	h, d := stacksHarness(t, pkgs, "", "")
 	h.EditConfig("default_estimate = \"1G\"\n", "default_estimate = \"8G\"\n")
 	h.SetMemAvailable(10 << 30)
-	for _, p := range pkgs {
-		d.Session(p, `docker compose up -d --wait db
-wavego check -- `+InDB(p, "sleep 2"))
-	}
+	d.Session("1.1", `docker compose up -d --wait db
+wavego check -- `+InDB("1.1", "sleep 2"))
+	d.Session("1.2", "wavego check --services db -- "+InDB("1.2", "sleep 2"))
 
 	mustRun(t, h, 0, "run", Plan, "--all", "--max", "2")
 	assertStacksDone(t, h, d, pkgs)

@@ -84,7 +84,8 @@ func (r *runner) servicesOf(names []string, set bool) services {
 }
 
 // stackEnv is the environment by which `wavego check` inside a session asks for containers: the process that owns
-// their leases, the services the session may start ("none", "all" or names) and the main checkout.
+// their leases, the services the session may start ("none", "all" or names) and the main checkout. Without the
+// services setting the session's own lease counts its containers: it names no owner, and the check asks for no lease.
 func (r *runner) stackEnv(svc services) []string {
 	may := strings.TrimPrefix(svc.stack, core.ClassSvc)
 	switch svc.stack {
@@ -92,6 +93,9 @@ func (r *runner) stackEnv(svc services) []string {
 		may = core.ServicesAll
 	case core.ClassBare:
 		may = core.ServicesNone
+	}
+	if !svc.set {
+		return []string{"WAVEGO_SERVICES=" + may, "WAVEGO_MAIN=" + r.root}
 	}
 	pid := os.Getpid()
 	start, _ := procTicks(pid)

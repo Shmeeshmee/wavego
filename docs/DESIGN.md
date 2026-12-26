@@ -382,8 +382,8 @@ Sessions and containers are counted apart and draw on the same free memory.
   memory of the containers; before that 2 GB for a list and `memory.default_estimate` for the whole stack. Their
   number is limited by memory and `containers.max`, not by the session limits.
 - A plan without `services`, and land, deploy and test sessions, have one lease with everything in it. Its sessions
-  are not told to use `--services`; one that does is counted a second time. `containers.mode = "session"` counts
-  every plan this way.
+  are not told to use `--services`; a check of theirs that does starts the services and takes no lease of its own.
+  `containers.mode = "session"` counts every plan this way.
 
 The check asks for the lease, after its check slot, so that nobody waits for a slot while holding containers others
 want. The lease belongs to the run's supervisor, which measures each stack, stops an idle one after

@@ -421,7 +421,7 @@ func TestStackOldPlanIsCountedAsBefore(t *testing.T) {
 	if q := queued(t, w)["1.1"]; q.Class != "" || q.Estimate != 6<<30 {
 		t.Fatalf("pkg.queued %+v", q)
 	}
-	if env := w.launc.specs[0]; envOf(env, "WAVEGO_SERVICES") != core.ServicesAll {
+	if env := w.launc.specs[0]; envOf(env, "WAVEGO_SERVICES") != core.ServicesAll || envOf(env, "WAVEGO_OWNER") != "" {
 		t.Fatalf("environment %q", env.Env)
 	}
 	if len(w.dock.bytes) == 0 || w.dock.bytes[0] != "repo-tp-1.1" {
