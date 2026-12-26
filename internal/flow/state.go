@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 )
@@ -126,6 +127,7 @@ func Fold(m Meta, events []Event) State {
 			st.PID, st.Started = d.PID, e.Time
 			if st.Status == FlowStopped || st.Status == FlowStopping {
 				st.Status = FlowRunning // resumed (SPEC F3 step 6)
+				st.Ended = time.Time{}
 			}
 		case EventStopping:
 			if st.Status == FlowRunning {
@@ -133,10 +135,10 @@ func Fold(m Meta, events []Event) State {
 			}
 		case EventStopped:
 			if st.Status != FlowFinished {
-				st.Status = FlowStopped
+				st.Status, st.Ended = FlowStopped, e.Time
 			}
 		case EventFinished:
-			st.Status = FlowFinished
+			st.Status, st.Ended = FlowFinished, e.Time
 		case EventPR:
 			if d.PRURL != "" {
 				st.PRURL = d.PRURL

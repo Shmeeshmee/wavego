@@ -97,7 +97,7 @@ func TestE2EV217FlowAddTree(t *testing.T) {
 		t.Fatalf("GET /flows: %d\n%s", code, body)
 	}
 	checkTree(t, body, alpha, beta, gamma)
-	if !strings.Contains(body, `<details class="flow-add" data-flow="`+id+`">`) {
+	if !strings.Contains(body, `<details class="fold flow-add" data-flow="`+id+`"`) {
 		t.Errorf("the Flows page offers no Add plans on the running flow %s", id)
 	}
 	if !strings.Contains(body, "3 plans, 2 at once at most") {
@@ -143,12 +143,12 @@ func TestE2EV217FlowAddTree(t *testing.T) {
 	}
 
 	// The page once the flow finished: the same tree, every box merged, no Add plans.
-	_, _, body = Get(t, base+"/flows")
+	_, _, body = Get(t, base+"/flows?tab=finished")
 	svg := checkTree(t, body, alpha, beta, gamma)
 	if n := strings.Count(svg, `<g class="fg-node fg-done"`); n != 3 {
 		t.Errorf("the finished flow's graph has %d merged boxes, want 3:\n%s", n, svg)
 	}
-	if strings.Contains(body, `<details class="flow-add" data-flow="`+id+`">`) {
+	if strings.Contains(body, `<details class="fold flow-add" data-flow="`+id+`"`) {
 		t.Errorf("the Flows page offers Add plans on the finished flow %s", id)
 	}
 	mainUnchanged(t, h, head)

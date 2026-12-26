@@ -91,7 +91,7 @@ func TestFlowsNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := FlowsPage{Available: true, Flows: []FlowRow{{ID: "flow-1", Name: "f", Plans: []FlowPlanRow{
+	p := FlowsPage{Available: true, shown: []FlowRow{{ID: "flow-1", Name: "f", Plans: []FlowPlanRow{
 		{Name: "v1", State: "landing", Run: "r1", RunURL: "/runs/r1", Land: "l1", LandURL: "/runs/l1", Note: "keep <b>the</b> name"},
 		{Name: "v2", State: "landing", Land: "l2", LandURL: "/runs/l2"},
 	}}}}
