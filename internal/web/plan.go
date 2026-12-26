@@ -17,6 +17,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
+	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
 // The plan on the run page and the stored plans on the queue page (v1.9 SPEC §6, INTERFACES §7).
@@ -294,9 +295,24 @@ type StoredPlans struct {
 	Plans   []StoredPlanRow `json:"plans"`
 }
 
-// StoredPlanRow is one stored plan: its name, packages, last run and its status, and when it was put.
+// Open are the plans still to run or not finished, Finished those whose last run finished.
+func (g StoredPlans) Open() []StoredPlanRow     { return g.finished(false) }
+func (g StoredPlans) Finished() []StoredPlanRow { return g.finished(true) }
+
+func (g StoredPlans) finished(want bool) []StoredPlanRow {
+	var out []StoredPlanRow
+	for _, r := range g.Plans {
+		if (r.LastStatus == core.RunFinished) == want {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// StoredPlanRow is one stored plan: its name and title, packages, last run and its status, and when it was put.
 type StoredPlanRow struct {
 	Name       string `json:"name"`
+	Title      string `json:"title"`
 	Packages   int    `json:"packages"`
 	PutAt      string `json:"put_at"`
 	LastRun    string `json:"last_run,omitempty"` // empty: never run
@@ -347,7 +363,7 @@ func (s *Server) storedPlans(runs []core.RunSummary) ([]StoredPlans, string) {
 		g := StoredPlans{Project: p}
 		last := s.lastStoredRuns(p, runs)
 		for _, in := range infos {
-			row := StoredPlanRow{Name: in.Name, Packages: in.Packages}
+			row := StoredPlanRow{Name: in.Name, Title: title.Plan(p, in.Name, in.Title), Packages: in.Packages}
 			if !in.PutAt.IsZero() {
 				row.PutAt = fmtTimeIn(in.PutAt, s.loc)
 			}
@@ -356,25 +372,28 @@ func (s *Server) storedPlans(runs []core.RunSummary) ([]StoredPlans, string) {
 			}
 			g.Plans = append(g.Plans, row)
 		}
-		sort.Slice(g.Plans, func(i, j int) bool { return g.Plans[i].Name < g.Plans[j].Name })
+		sort.Slice(g.Plans, func(i, j int) bool { return title.Natural(g.Plans[i].Name, g.Plans[j].Name) })
 		out = append(out, g)
 	}
 	return out, problem
 }
 
-// lastStoredRuns maps each stored plan of project to its newest run, read from the runs' run.json.
+// lastStoredRuns maps each stored plan of project to its newest run, read from the runs' run.json. A run whose
+// folder is gone (wavego gc) is known by the plan's name its history line has.
 func (s *Server) lastStoredRuns(project string, runs []core.RunSummary) map[string]core.RunSummary {
 	out := map[string]core.RunSummary{}
 	for _, r := range runs {
-		if r.Project != project || r.Kind == core.RunKindLand {
+		if r.Project != project || core.RunKind(r.Prefix) != core.RunKindPlan {
 			continue
 		}
-		run, err := s.st.OpenRun(r.ID)
-		if err != nil {
-			continue
+		name := strings.TrimPrefix(r.Plan, "store:")
+		if run, err := s.st.OpenRun(r.ID); err == nil {
+			var kind string
+			if kind, name = readPlanMeta(run.Dir(), ""); kind != core.PlanStore {
+				continue
+			}
 		}
-		kind, name := readPlanMeta(run.Dir(), "")
-		if kind != core.PlanStore || name == "" {
+		if name == "" {
 			continue
 		}
 		if have, ok := out[name]; !ok || r.Started.After(have.Started) {

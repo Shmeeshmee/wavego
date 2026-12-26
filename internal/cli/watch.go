@@ -425,7 +425,7 @@ func packageTable(v *report.View, now time.Time, width int, color bool) []string
 		if b.Status == "integrating" || b.Integration != nil {
 			in, state, took := core.SessionState{}, core.PkgRunning, "-"
 			if b.Integration != nil {
-				in, state, took = *b.Integration, core.PkgDone, report.Dur(b.Integration.Duration)
+				in, state, took = *b.Integration, core.PkgDone, report.Dur(b.Integration.Total(now))
 			}
 			if b.Status == "failed" {
 				state = core.PkgFailed
@@ -580,10 +580,10 @@ func queueLines(q watchQueueState, now time.Time, width int, color bool) []strin
 	return lines
 }
 
-// pkgTime is how long a package took: its session's duration, else its span, else so far.
+// pkgTime is how long a package took: the time of all its sessions, else its span, else so far.
 func pkgTime(p core.PkgState, now time.Time) time.Duration {
-	if p.Session.Duration > 0 {
-		return p.Session.Duration
+	if p.Session.Duration > 0 || p.Session.Earlier > 0 {
+		return p.Session.Total(now)
 	}
 	if p.StartedAt.IsZero() {
 		return 0

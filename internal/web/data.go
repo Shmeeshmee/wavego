@@ -83,11 +83,16 @@ type PauseView struct {
 // QueuePage is the data of /. Active holds the runs that run or drain, WaitingRuns those that wait for an
 // earlier run (v2.3 SPEC §2: under their own heading, with what they wait for).
 type QueuePage struct {
-	QueueError  string     `json:"queue_error,omitempty"`
-	Paused      *PauseView `json:"paused,omitempty"`
-	Running     []LeaseRow `json:"running"`
-	Waiting     []LeaseRow `json:"waiting"`
-	Active      []RunRow   `json:"active"`
+	QueueError string     `json:"queue_error,omitempty"`
+	Paused     *PauseView `json:"paused,omitempty"`
+	Running    []LeaseRow `json:"running"`
+	Waiting    []LeaseRow `json:"waiting"`
+	Active     []RunRow   `json:"active"`
+	// Now is a card per active run of the page shown, Others the running sessions of no active run (a ticket's
+	// planning, a triage), Line the heading's small print (v2.28).
+	Now         []NowCard  `json:"now"`
+	Others      []LeaseRow `json:"other_sessions"`
+	Line        string     `json:"line"`
 	WaitingRuns []RunRow   `json:"waiting_runs"`
 	Recent      []RunRow   `json:"recent"`
 	// Q is the filter of the recent runs (?q=), Problems the terms of it that were not applied, and
@@ -797,11 +802,16 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	p.RunningPager = NewPager(r, "running", TablePage, len(p.Running))
 	p.WaitingPager = NewPager(r, "waiting", TablePage, len(p.Waiting))
 	p.EstimatesPager = NewPager(r, "estimates", 10, len(p.estimateGroups)) // ten projects a page
+	limit, total, reserve := s.queueMemory()
+	p.Line = queueLine(p.Running, limit)
 	if len(p.Running) > 0 {
-		limit, total, reserve := s.queueMemory()
 		p.RunningTotal = runningTotal(p.Running, p.RunningPager.To-p.RunningPager.From, limit, total, reserve)
 	}
 	p.ActivePager = NewPager(r, "active", TablePage, len(p.Active))
+	p.Now, p.Others = []NowCard{}, otherSessions(p.Running, p.Active)
+	for _, row := range p.Active[p.ActivePager.From:p.ActivePager.To] {
+		p.Now = append(p.Now, s.nowCard(row, p.Running))
+	}
 	if len(p.Active) > 0 {
 		t, err := q.ActiveTotals()
 		if err != nil { // the sums the summaries give
