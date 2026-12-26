@@ -198,12 +198,16 @@ The session that merges a batch in the run checkout, once every package of the b
 Every plan, stored or in a repository folder, gets the **built-in** one (`wavego plan show --integrate` prints
 it): confirm branch and tree,
 require every package done, merge with `--no-ff`, apply the `integration:` notes, run the plan's full check set,
-commit, write the batch report. Two files change that:
+commit, write the batch report. It resolves a conflict only when both changes are independent lines, or when the
+reports or notes of the packages involved say what the result must be, and the batch report says how and why.
+Otherwise it aborts the merge and stops, with a line `STOPPED FOR: <one sentence, a question when a person must
+choose>` in the report; that sentence is the run's reason. Two files change the prompt:
 
 - `INTEGRATE_EXTRA.md` is added under the built-in prompt. A part headed `## Batch <n> only` goes to that batch
   alone. Write only what an integration must do beyond the usual.
 - `INTEGRATE.md` replaces the built-in prompt whole (then `INTEGRATE_EXTRA.md` is not used). It is optional for
-  every plan, a repository folder included; without it the dry run says "prompt built-in".
+  every plan, a repository folder included; without it the dry run says "prompt built-in". It must ask for the
+  `STOPPED FOR:` line itself; without one a stop reads "the batch report has no STATUS: done line".
 
 The integration brief also holds the plan's "Rules for every package" and "Check sets" sections and the first
 section of `INTERFACES.md` (the owners).

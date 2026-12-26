@@ -89,6 +89,8 @@ type PR struct {
 	AfterUpdate []Check `json:"after_update,omitempty"`
 	// Requested are the logins still requested to review it (GET pulls/<n>/requested_reviewers).
 	Requested []string `json:"requested,omitempty"`
+	// RequestedGraphQL are logins only GraphQL's reviewRequests names as pending: the REST list leaves them out.
+	RequestedGraphQL []string `json:"requested_graphql,omitempty"`
 	// Copilot is a Copilot review still to come: it appears after a set number of reads (see requested.go).
 	Copilot *CopilotLater `json:"copilot,omitempty"`
 	// Files are the pull request's files (GET pulls/<n>/files); when empty they are the files changed from
