@@ -2,11 +2,13 @@ package sched
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -84,6 +86,8 @@ type runner struct {
 	askMu  sync.Mutex
 	pollMu sync.Mutex
 	ask    *asks
+
+	gr graphShared // what a graph run shares (v2.33, graph.go)
 }
 
 // live is a running session the runner may have to stop.
@@ -112,6 +116,8 @@ type mode struct {
 	// question is set for a package in question when the batch starts: no session starts; it waits for its
 	// answer, which continues it (v2.12 SPEC Q5).
 	question bool
+	// queued, when set, is told once the package's request is in the machine's queue (graph runs).
+	queued *graphQueued
 }
 
 // resumePlan is what Resume found for the first unfinished batch.
@@ -120,6 +126,12 @@ type resumePlan struct {
 	modes         map[core.PackageID]mode
 	baseHead      string
 	integrateOnly bool
+
+	// Of a graph run (v2.33): the packages in the feature branch, those done but not merged in the order they
+	// ended, and the integration notes no join session applied yet.
+	merged    map[core.PackageID]bool
+	toMerge   []core.PackageID
+	openNotes []string
 }
 
 func withDefaults(d Deps) Deps {
@@ -318,6 +330,9 @@ func (r *runner) choose(o Options, sections bool) error {
 	if o.All {
 		r.batches = planBatches(p)
 	}
+	if p.Graph && len(r.batches) > 1 { // --then: a graph plan has one batch
+		r.batches = [][]core.PackageID{slices.Concat(r.batches...)}
+	}
 	if len(r.batches) == 0 {
 		return core.UsageErr(fmt.Errorf("the run has no packages; give --all or name packages of %s", p.Dir))
 	}
@@ -334,6 +349,9 @@ func (r *runner) choose(o Options, sections bool) error {
 			}
 		}
 	}
+	if err := plan.CheckSubset(p, slices.Concat(r.batches...)); err != nil {
+		return core.UsageErr(err)
+	}
 	r.max, r.maxGiven = o.Max, o.Max > 0
 	if r.max <= 0 {
 		r.max = r.d.Cfg.Run.Max
@@ -347,6 +365,10 @@ func (r *runner) choose(o Options, sections bool) error {
 	}
 	if r.pr == core.PRDefault {
 		r.pr = core.PRNone
+	}
+	if p.Graph && r.pr == core.PRBatch {
+		return core.UsageErr(errors.New("--pr batch does not work with a plan that has an after column: such a plan has " +
+			"no batches; use --pr plan or --pr none"))
 	}
 	return nil
 }
@@ -623,7 +645,7 @@ func (r *runner) openLog() func() {
 	return func() { _ = f.Close() }
 }
 
-// loop runs the batches from first on; rp is set for a resume.
+// loop runs the batches from first on, or the one graph of a graph plan; rp is set for a resume.
 func (r *runner) loop(ctx context.Context, first int, rp *resumePlan) error {
 	r.ctx = ctx
 	r.watchSettings()
@@ -636,16 +658,22 @@ func (r *runner) loop(ctx context.Context, first int, rp *resumePlan) error {
 	r.started = r.d.Clock.Now()
 	r.emitData(core.EvRunStarted, 0, "", core.RunStartedData{ID: r.id, Project: r.project, Repo: r.root,
 		Plan: r.plan.Dir, Prefix: r.plan.Prefix, Feature: r.feature, PR: r.pr, Max: r.max, PID: os.Getpid(),
-		Argv: argv, Batches: r.batches, Budget: r.budget})
+		Argv: argv, Batches: r.batches, Budget: r.budget, Graph: r.graphAfter()})
 	if r.co != nil {
 		r.emitData(core.EvRunCheckout, 0, "", *r.co)
 		if r.coLine != "" {
 			r.say("%s", r.coLine)
 		}
 	}
-	if rp != nil {
+	switch {
+	case r.plan.Graph && rp != nil:
+		r.say("resuming run %s", r.id)
+	case r.plan.Graph:
+		r.say("run %s: %s, each started when what it waits on is merged, at most %d session(s) at once",
+			r.id, countPackages(len(slices.Concat(r.batches...))), r.max)
+	case rp != nil:
 		r.say("resuming run %s at batch %d", r.id, rp.first)
-	} else {
+	default:
 		r.say("run %s: %d batch(es), at most %d session(s) at once", r.id, len(r.batches), r.max)
 	}
 	if r.budget > 0 {
@@ -673,7 +701,11 @@ func (r *runner) loop(ctx context.Context, first int, rp *resumePlan) error {
 		if rp != nil && n == rp.first {
 			m = rp
 		}
-		status, reason := r.runBatch(n, m)
+		runOne := r.runBatch
+		if r.plan.Graph {
+			runOne = func(_ int, m *resumePlan) (string, string) { return r.runGraph(m) }
+		}
+		status, reason := runOne(n, m)
 		if status != "" {
 			return r.finish(status, reason)
 		}

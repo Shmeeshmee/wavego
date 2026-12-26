@@ -29,6 +29,7 @@ type askedPkg struct {
 	n          int
 	q          core.PkgQuestionData
 	continuing bool   // its answer was picked up and its session is being resumed
+	seated     bool   // a continuing one that holds its slot
 	answer     string // the answer being continued with, put back if the continuation never starts
 }
 
@@ -38,6 +39,7 @@ type asks struct {
 	bases   map[int]string // the base head of each batch run so far, for continuations
 	wake    chan struct{}  // closed when pkgs changes
 	polling bool           // the answer poller runs
+	closed  bool           // no answer is picked up and none continued any more (a graph run whose merging stopped)
 }
 
 // askState returns the record, made on first use; under askMu.
@@ -110,7 +112,7 @@ func (r *runner) pollLoop() {
 		}
 		r.askMu.Lock()
 		a := r.askState()
-		if r.isDraining() || a.waiting(0) == 0 {
+		if r.isDraining() || a.closed || a.waiting(0) == 0 {
 			a.polling = false
 			r.askMu.Unlock()
 			return
@@ -170,7 +172,7 @@ func (r *runner) pollAnswers() {
 		r.askMu.Lock()
 		a := r.askState()
 		p := a.pkgs[id]
-		if p == nil || p.continuing {
+		if p == nil || p.continuing || a.closed {
 			r.askMu.Unlock()
 			continue
 		}
@@ -216,7 +218,12 @@ func (r *runner) continueAsked(n int, id core.PackageID, message string) {
 		return
 	}
 	defer r.freeSlot()
-	if r.isDraining() {
+	r.askMu.Lock()
+	p.seated = true
+	closed := a.closed
+	a.changed()
+	r.askMu.Unlock()
+	if closed || r.isDraining() {
 		r.unanswer(n, id, p)
 		return
 	}
@@ -275,6 +282,45 @@ func (r *runner) waitAsked(n int) {
 		case <-r.drainCh:
 		}
 	}
+}
+
+// The packages askedNow counts.
+func unanswered(p *askedPkg) bool { return !p.continuing }
+func continuing(p *askedPkg) bool { return p.continuing }
+func unseated(p *askedPkg) bool   { return p.continuing && !p.seated }
+
+// askedNow counts the packages in question or continuing that is picks.
+func (r *runner) askedNow(is func(*askedPkg) bool) int {
+	r.askMu.Lock()
+	defer r.askMu.Unlock()
+	k := 0
+	for _, p := range r.askState().pkgs {
+		if is(p) {
+			k++
+		}
+	}
+	return k
+}
+
+// isAsked reports whether package id is in question or continues after its answer.
+func (r *runner) isAsked(id core.PackageID) bool {
+	r.askMu.Lock()
+	defer r.askMu.Unlock()
+	return r.askState().pkgs[id] != nil
+}
+
+// askWake is closed at the next change of the packages in question.
+func (r *runner) askWake() <-chan struct{} {
+	r.askMu.Lock()
+	defer r.askMu.Unlock()
+	return r.askState().wake
+}
+
+// closeAsks leaves every question open from now on, for a resume; sessions that continue already go on.
+func (r *runner) closeAsks() {
+	r.askMu.Lock()
+	defer r.askMu.Unlock()
+	r.askState().closed = true
 }
 
 // questionsIn counts the packages of batch n in question in the run's state.

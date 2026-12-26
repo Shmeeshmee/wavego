@@ -1,0 +1,97 @@
+# Run report: g1-20261123-090000
+
+- Status: **finished**
+- Project: alpha (/seed/alpha)
+- Plan: docs/g1, prefix g1, feature branch feat/g1
+- Started: 2026-11-23 09:00:00Z, ended 2026-11-23 10:26:00Z, took 1h26m
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 1
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 0
+- Pull request: none
+
+## Packages
+
+| Package | Type | Waits on | Result | Merged at | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1.1 | - | - | done | 2026-11-23 09:11:00Z | c0ffee11 | claude-opus-5-5 | medium | 10m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $1.00 | - | - |
+| 1.2 | - | - | done | 2026-11-23 09:20:00Z | c0ffee12 | claude-opus-5-5 | medium | 4m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $2.00 | - | - |
+| 1.3 | - | - | done | 2026-11-23 10:01:00Z | c0ffee13 | claude-opus-5-5 | medium | 4m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $1.00 | - | - |
+| 2.1 | - | 1.1, 1.2 | done | 2026-11-23 10:01:00Z | c0ffee21 | claude-opus-5-5 | medium | 10m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $3.00 | - | - |
+| 2.2 | - | 2.1 | done | 2026-11-23 10:11:00Z | c0ffee22 | claude-opus-5-5 | medium | 9m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $2.00 | - | - |
+| 3.1 | - | 1.3, 2.2 | done | 2026-11-23 10:21:00Z | c0ffee31 | claude-opus-5-5 | medium | 9m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $3.00 | - | - |
+
+## Joins
+
+| Session | Reason | To merge | Result | Head | Model | Effort | Duration | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| join 1 | a merge conflicts | 1.2 | done | bbbb2222 | claude-opus-5-5 | medium | 5m00s | 1.0k | 100 | 10.0k | 1.0k | $0.50 | - | - |
+| join 2 | the merge check failed | 2.1 | failed | - | claude-opus-5-5 | medium | 6m00s | 1.0k | 100 | 10.0k | 1.0k | $0.25 | - | the merge check still fails |
+| finish | - | - | done | ffff6666 | claude-opus-5-5 | medium | 4m00s | 1.0k | 100 | 10.0k | 1.0k | $0.50 | - | - |
+
+## Totals per model
+
+| Model | Tokens in | Tokens out | Cache read | Cache write | Cost |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | 9.0k | 900 | 90.0k | 9.0k | $13.25 |
+| **all** | 9.0k | 900 | 90.0k | 9.0k | $13.25 |
+
+## Reports
+
+### 1.1 (done)
+
+PACKAGE: 1.1
+STATUS: done
+
+### 1.2 (done)
+
+PACKAGE: 1.2
+STATUS: done
+
+### 1.3 (done)
+
+PACKAGE: 1.3
+STATUS: done
+
+### 2.1 (done)
+
+PACKAGE: 2.1
+STATUS: done
+
+### 2.2 (done)
+
+PACKAGE: 2.2
+STATUS: done
+
+### 3.1 (done)
+
+PACKAGE: 3.1
+STATUS: done
+
+### Join 1 (done)
+
+JOIN 1
+STATUS: done
+
+### Join 2 (failed)
+
+JOIN 2
+STATUS: stopped
+STOPPED FOR: which of the two names is right
+
+### Finish (done)
+
+BATCH 1
+STATUS: done
+
+## Warnings
+
+None.
+
+## Left to do
+
+- review the feature branch feat/g1 and merge it

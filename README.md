@@ -25,9 +25,9 @@ The whole workflow from a Claude chat (voice mode on the phone works well):
    the same time, each with the model it needs (Opus for hard parts, Sonnet for docs).
 2. **Say "go".** The chat stores the plan in wavego and starts it. Nothing is written into your repository and
    your checkout is never touched: the run works in a checkout of its own.
-3. **Walk away.** It runs the packages batch after batch, queued by memory. Each session starts clean with
-   only the brief for its package. Stalled sessions are stopped and retried, rate limits pause the queue, and an
-   integration session merges each batch.
+3. **Walk away.** Each package starts when what it waits on is merged, queued by memory. Each session starts clean
+   with only the brief for its package. Stalled sessions are stopped and retried, rate limits pause the queue, and
+   wavego merges what is done.
 4. **Answer when asked.** A session that meets a decision only you can take stops and asks. You get a
    notification and answer from the chat or the page, and that same session carries on.
 5. **"I reviewed it."** The run opens a pull request with a description of what was built, and requests a
@@ -60,8 +60,8 @@ opposite: many small, short sessions that each do one thing, measured so you can
 
 ### It runs without you
 
-- **Parallel by design.** Plans are split into batches of packages that touch different files and run at once,
-  with an integration session merging each batch. The run page shows the speed-up.
+- **Parallel by design.** A plan is a graph of packages that touch different files: each starts as soon as what it
+  needs is merged, the longest chain first. The run page draws the graph and shows the speed-up.
 - **Restarts on its own.** A stalled session (no output, no CPU, no file change) is stopped and its package
   queued again. A rate limit pauses the whole machine's queue until it resets, then the sessions it hit are
   resumed by themselves.
@@ -101,7 +101,7 @@ The page (`wavego serve`, then http://127.0.0.1:7878) shows every run on the mac
 
 ![More of the Overview: checks, memory estimates, queue wait, outcomes](docs/images/overview-charts.jpg)
 
-- **A run:** batches and packages with model, effort, cost, memory and reports, a timeline of every session and
+- **A run:** its packages with model, effort, cost, memory and reports, a timeline of every session and
   check, a forecast of the finish and cost while it runs, and Drain, Stop and Resume buttons.
 
 ![A run's packages: model, effort, duration, tokens, cost and peak memory](docs/images/run.jpg)
@@ -171,15 +171,15 @@ follows it with `wave_status` and `wave_report`, and lands it with `wave_land`. 
 ```
 cd ~/src/my-app
 wavego init docs/demo                 # a small working plan: RUN.tsv, IMPLEMENTATION_PLAN.md, README.md
-wavego run docs/demo --all --dry-run  # batches, models, memory, briefs: nothing is changed
-wavego run docs/demo --all --prepare  # makes feat/demo, commits the plan, runs every batch
+wavego run docs/demo --all --dry-run  # start order, models, memory, briefs: nothing is changed
+wavego run docs/demo --all --prepare  # makes feat/demo, commits the plan, runs every package
 wavego report                         # the run report
 ```
 
 ## How a run works
 
-Batches run one after another with an integration session between them, in a run checkout of their own, so your
-folder is never touched. How it works, and why: [docs/DESIGN.md](docs/DESIGN.md).
+Packages run in worktrees and are merged in a run checkout, so your folder is never touched. Plans with batches still
+run. How it works, and why: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## What it does not do
 

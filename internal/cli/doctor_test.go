@@ -1027,3 +1027,16 @@ func TestDoctorTimeouts(t *testing.T) {
 		t.Errorf("the line does not follow the config: %+v", l)
 	}
 }
+
+// TestDoctorMergeCheck: a graph plan without "# merge-check:" is a warning on its plan line (v2.33 SPEC G1).
+func TestDoctorMergeCheck(t *testing.T) {
+	env, _ := okEnv(t)
+	env.Dir = doctorRepoDir(t, "feat/x")
+	tsv := "# prefix: x\n# package\ttitle\tafter\n1.1\tOne\t-\n"
+	if err := os.WriteFile(filepath.Join(env.Dir, "docs", "x", "RUN.tsv"), []byte(tsv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if l := lineOf(t, doctor(env), "plan x"); l.Level != levelWarning || !strings.Contains(l.Text, "merge-check") {
+		t.Errorf("plan line %+v, want the missing merge check", l)
+	}
+}

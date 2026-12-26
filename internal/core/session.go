@@ -23,6 +23,9 @@ type LeaseRequest struct {
 	RunMax         int
 	Force          bool   // skip the memory test and the "never" test; session counts still apply
 	Class          string // memory class: "bare" | "stack" | "svc:a,b"; "" is read as "stack"
+	// Score is the seconds of the longest chain of packages that starts with this one (v2.33 SPEC G4); 0: none.
+	// Waiting requests of one run are admitted by it, the highest first.
+	Score int64 `json:"Score,omitempty"`
 }
 
 // Lease is a request in the queue, waiting or running.

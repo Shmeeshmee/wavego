@@ -13,6 +13,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/session"
+	"github.com/Shmeeshmee/wavego/internal/startorder"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
@@ -50,7 +51,11 @@ func (r *runner) dryRun() error {
 	histProject := r.historyProject(project)
 	for i, ids := range r.batches {
 		n := i + 1
-		fmt.Fprintf(w, "\nbatch %d: %s\n", n, joinIDs(ids))
+		if r.plan.Graph {
+			fmt.Fprintf(w, "\npackages: %s\n", joinIDs(ids))
+		} else {
+			fmt.Fprintf(w, "\nbatch %d: %s\n", n, joinIDs(ids))
+		}
 		for _, id := range ids {
 			pk, _ := r.plan.Package(id)
 			set := r.plan.ResolveFrom(id, below)
@@ -64,7 +69,11 @@ func (r *runner) dryRun() error {
 				line += " (the claude command does not know this effort and would ignore it)"
 			}
 			if pk.Hold && !r.o.Unhold {
-				line += "; on hold: the run stops before this batch"
+				if r.plan.Graph {
+					line += "; on hold: neither it nor what waits on it starts"
+				} else {
+					line += "; on hold: the run stops before this batch"
+				}
 			}
 			fmt.Fprintln(w, line)
 			svc := r.pkgServices(id)
@@ -112,7 +121,11 @@ func (r *runner) dryRun() error {
 		if _, builtin, err := brief.IntegratePrompt(r.src, 1); err == nil && builtin {
 			prompt = "built-in"
 		}
-		fmt.Fprintf(w, "  integration in %s: model %s (%s), effort %s, prompt %s\n", r.work, orDefault(set.Model), set.ModelFrom,
+		what := "integration"
+		if r.plan.Graph {
+			what = "finishing session"
+		}
+		fmt.Fprintf(w, "  %s in %s: model %s (%s), effort %s, prompt %s\n", what, r.work, orDefault(set.Model), set.ModelFrom,
 			orDefault(set.Effort), prompt)
 		if svc := r.integrationServices(); svc.set {
 			est := r.d.Queue.Estimate(project, core.KindIntegration, svc.class, r.plan.MemEstimate)
@@ -132,6 +145,11 @@ func (r *runner) dryRun() error {
 			fmt.Fprintf(w, "pull requests: split by pr.max_lines at the end (%d lines of real code each)\n", r.d.Cfg.PR.MaxLines)
 		}
 	}
+	runs, _ := budget.ReadRuns(r.d.Cfg.Home)
+	graphWarnings, err := r.dryRunGraph(histProject, runs)
+	if err != nil {
+		return err
+	}
 	if len(off) == 0 {
 		fmt.Fprintf(w, "\nevery package runs on the plan's default model (%s)\n", orDefault(defModel))
 	} else {
@@ -149,11 +167,31 @@ func (r *runner) dryRun() error {
 	for _, msg := range tooBig {
 		fmt.Fprintf(w, "warning: %s\n", msg)
 	}
-	runs, _ := budget.ReadRuns(r.d.Cfg.Home)
+	for _, msg := range graphWarnings {
+		fmt.Fprintf(w, "warning: %s\n", msg)
+	}
 	for _, msg := range budget.UnusedWarnings(r.src, r.plan, histProject, runs) {
 		fmt.Fprintf(w, "warning: %s\n", msg)
 	}
 	return nil
+}
+
+// dryRunGraph prints how the packages of a graph plan would start (v2.33 SPEC G5) and returns its warnings; for a
+// plan with batches it does nothing.
+func (r *runner) dryRunGraph(project string, runs []store.HistoryLine) ([]string, error) {
+	if !r.plan.Graph {
+		return nil, nil
+	}
+	o, err := startorder.Of(r.plan, slices.Concat(r.batches...), project, runs, r.d.Clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	lanes := r.max
+	if m := r.d.Cfg.Memory.MaxSessions; m > 0 {
+		lanes = min(lanes, m)
+	}
+	fmt.Fprintf(r.d.Out, "\n%s\n", strings.Join(o.Lines(lanes), "\n"))
+	return append(plan.Warnings(r.plan), o.Warnings()...), nil
 }
 
 // addPin adds the warning about a model name that pins a version (v2.30 SPEC S1), once per place that names it.

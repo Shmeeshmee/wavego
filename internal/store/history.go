@@ -31,6 +31,9 @@ type HistoryLine struct {
 	Max, MaxAtOnce int
 	StopBy         string
 	Forecast       core.Forecast
+	// Graph is what each package of a graph run waits on (v2.33); nil: a run with batches. Its join sessions are
+	// among the packages as core.JoinPkg(k), and like integrations they count as no package.
+	Graph map[string][]string
 }
 
 // historyJSON is the shape of a line on disk. HistoryLine.Packages hides RunSummary.Packages (the count) from
@@ -42,12 +45,14 @@ type historyJSON struct {
 	MaxAtOnce int             `json:"at_once,omitempty"`
 	StopBy    string          `json:"stop_by,omitempty"`
 	Forecast  core.Forecast   `json:"forecast,omitzero"`
+
+	Graph map[string][]string `json:"graph,omitempty"`
 }
 
 // MarshalJSON writes the line as {"run": <summary>, "packages": [...]}.
 func (l HistoryLine) MarshalJSON() ([]byte, error) {
 	return json.Marshal(historyJSON{Run: l.RunSummary, Packages: l.Packages, Max: l.Max, MaxAtOnce: l.MaxAtOnce,
-		StopBy: l.StopBy, Forecast: l.Forecast})
+		StopBy: l.StopBy, Forecast: l.Forecast, Graph: l.Graph})
 }
 
 // UnmarshalJSON reads a line written by MarshalJSON.
@@ -58,11 +63,24 @@ func (l *HistoryLine) UnmarshalJSON(b []byte) error {
 	}
 	l.RunSummary, l.Packages = h.Run, h.Packages
 	l.Max, l.MaxAtOnce, l.StopBy, l.Forecast = h.Max, h.MaxAtOnce, h.StopBy, h.Forecast
+	l.Graph = h.Graph
+	l.markJoins()
 	return nil
 }
 
+// markJoins notes which packages of a graph run are join sessions. A package named "join-<k>" in a plan with
+// batches is a package.
+func (l *HistoryLine) markJoins() {
+	if l.Graph == nil {
+		return
+	}
+	for i := range l.Packages {
+		_, l.Packages[i].join = core.JoinOf(l.Packages[i].ID)
+	}
+}
+
 // HistoryPkg is one package's part of a history line. An integration session is a package named
-// core.IntegrationPkg(n).
+// core.IntegrationPkg(n), and a join session of a graph run one named core.JoinPkg(k).
 type HistoryPkg struct {
 	ID                            core.PackageID
 	Batch                         int
@@ -112,7 +130,13 @@ type HistoryPkg struct {
 	WrappedUp     bool     `json:",omitempty"`
 	InlinedUsed   []string `json:",omitempty"`
 	InlinedUnused []string `json:",omitempty"`
+
+	join bool // a graph run's join session (markJoins); not on disk: the line's Graph tells
 }
+
+// session reports whether p is a session wavego started itself, an integration or a join, and no package of the
+// plan.
+func (p *HistoryPkg) session() bool { return p.join || isIntegration(p.ID) }
 
 const (
 	historyFile = "history.jsonl"
@@ -521,6 +545,15 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 					p.Peak = v
 				}
 			}
+		case core.EvJoinFinished:
+			var d core.JoinFinishedData
+			if e.Decode(&d) == nil {
+				p := get(e.Pkg, e.Batch)
+				p.Verdict, p.Ended = core.PkgFailed, e.Time
+				if d.OK {
+					p.Verdict = core.PkgDone
+				}
+			}
 		case core.EvIntegrationFinished:
 			var d core.IntegrationFinishedData
 			if e.Decode(&d) == nil {
@@ -532,6 +565,17 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 				}
 			}
 		}
+	}
+	if st.Graph != nil {
+		l.Graph = make(map[string][]string, len(st.Graph))
+		for id, after := range st.Graph {
+			on := make([]string, len(after)) // never null on disk
+			for i, a := range after {
+				on[i] = string(a)
+			}
+			l.Graph[string(id)] = on
+		}
+		l.markJoins()
 	}
 	for i := range l.Packages {
 		p := &l.Packages[i]

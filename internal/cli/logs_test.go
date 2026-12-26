@@ -78,3 +78,36 @@ func TestLogsFromAndPurged(t *testing.T) {
 		t.Fatalf("-f purged: exit %d\n%s%s", code, out, errOut)
 	}
 }
+
+// TestLogsOfAJoin: a join session of a graph run is named join-<k> and read from its own folder (v2.33).
+func TestLogsOfAJoin(t *testing.T) {
+	home, ids := textSetup(t)
+	st, err := store.OpenWith(home, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	r, err := st.OpenRun(ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := core.NewEvent(core.EvJoinStarted, core.JoinStartedData{K: 1, Why: core.JoinConflict})
+	e.Batch, e.Pkg = 1, core.JoinPkg(1)
+	if err := r.Emit(e); err != nil {
+		t.Fatal(err)
+	}
+	dir := core.JoinDir(r.Dir(), 1)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","message":{"content":[{"type":"text","text":"joined"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "stream.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := textRun("logs", ids[0], "join-1"); code != 0 || !strings.Contains(out, "joined") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+	if _, errOut, code := textRun("logs", ids[0], "join-2"); code != core.ExitUsage || !strings.Contains(errOut, "join-2") {
+		t.Errorf("an unknown join: exit %d %s", code, errOut)
+	}
+}

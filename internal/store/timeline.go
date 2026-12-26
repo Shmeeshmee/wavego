@@ -94,7 +94,7 @@ func ended(status string) bool {
 	return true
 }
 
-// shapeOf folds a run's events into timeline rows, in batch order with each batch's integration last. Spans
+// shapeOf folds a run's events into timeline rows, in batch order with each batch's joins and integration last. Spans
 // still open end at end. It also says what the events could not give.
 func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.TimelineRow, []string) {
 	builds := map[core.PackageID]*rowBuild{}
@@ -104,6 +104,11 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 			b = &rowBuild{row: core.TimelineRow{Pkg: id, Batch: batch, Kind: core.RowPackage}}
 			if n := core.IntegrationBatch(id); n > 0 {
 				b.row.Kind, b.row.Batch = core.RowIntegration, n
+				if st.Graph != nil {
+					b.row.Label = finishLabel
+				}
+			} else if j := st.Join(id); j != nil {
+				b.row.Kind, b.row.Label = core.RowIntegration, joinLabel(j.K)
 			}
 			builds[id] = b
 		}
@@ -186,8 +191,10 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 		case core.EvLandRead, core.EvLandPushed, core.EvLandCI, core.EvLandLocalChecks, core.EvLandMerged:
 			landSeen[e.Pkg] = true
 			get(e.Pkg, e.Batch).landEvent(e)
-		case core.EvIntegrationStarted:
+		case core.EvIntegrationStarted, core.EvJoinStarted:
 			get(e.Pkg, e.Batch)
+		case core.EvJoinFinished:
+			get(e.Pkg, e.Batch).closeAll(e.Time)
 		case core.EvIntegrationFinished:
 			var d core.IntegrationFinishedData
 			if e.Decode(&d) != nil {
@@ -198,6 +205,16 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 			b.row.Verdict = core.PkgFailed
 			if d.OK {
 				b.row.Verdict = core.PkgDone
+			}
+		}
+	}
+	for _, bt := range st.Batches {
+		for _, j := range bt.Joins {
+			if b := builds[core.JoinPkg(j.K)]; b != nil && j.Status != core.JoinRunning {
+				b.row.Verdict = core.PkgFailed
+				if j.Status == core.JoinDone {
+					b.row.Verdict = core.PkgDone
+				}
 			}
 		}
 	}
@@ -226,6 +243,12 @@ func shapeOf(evs []core.Event, st core.RunState, end time.Time) ([]core.Timeline
 			}
 			done[p.ID] = true
 			finish(b)
+		}
+		for _, j := range bt.Joins {
+			if b, ok := builds[core.JoinPkg(j.K)]; ok {
+				done[b.row.Pkg] = true
+				finish(b)
+			}
 		}
 		if b, ok := builds[core.IntegrationPkg(bt.N)]; ok {
 			done[b.row.Pkg] = true
@@ -285,6 +308,22 @@ func atOnce(rows []core.TimelineRow) (time.Duration, int) {
 	return sum, most
 }
 
+// The names of a graph run's own sessions on the timeline (v2.33 SPEC G5).
+const finishLabel = "finish"
+
+func joinLabel(k int) string { return fmt.Sprintf("join %d", k) }
+
+// rowOrder places a batch's rows: its packages, then the joins, then the integration.
+func rowOrder(p *HistoryPkg) int {
+	switch {
+	case p.join:
+		return 1
+	case isIntegration(p.ID):
+		return 2
+	}
+	return 0
+}
+
 // lineRows is the timeline of a run whose folder is gone, from its history line: a queued and a running bar
 // per package where the line keeps the times.
 func lineRows(l *HistoryLine) ([]core.TimelineRow, []string) {
@@ -295,12 +334,17 @@ func lineRows(l *HistoryLine) ([]core.TimelineRow, []string) {
 		if ps[i].Batch != ps[j].Batch {
 			return ps[i].Batch < ps[j].Batch
 		}
-		return !isIntegration(ps[i].ID) && isIntegration(ps[j].ID)
+		return rowOrder(&ps[i]) < rowOrder(&ps[j])
 	})
 	for _, p := range ps {
 		r := core.TimelineRow{Pkg: p.ID, Batch: p.Batch, Kind: core.RowPackage}
-		if isIntegration(p.ID) {
+		if p.session() {
 			r.Kind = core.RowIntegration
+		}
+		if k, ok := core.JoinOf(p.ID); ok && p.join {
+			r.Label = joinLabel(k)
+		} else if l.Graph != nil && isIntegration(p.ID) {
+			r.Label = finishLabel
 		}
 		if ended(p.Verdict) {
 			r.Verdict = p.Verdict

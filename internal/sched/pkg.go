@@ -65,7 +65,7 @@ func (r *runner) integrationServices() services {
 func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services, b *brief.Output, tb budget.Budget) (lease string, est int64, ok bool, reason string) {
 	est = r.d.Queue.Estimate(r.project, kind, svc.class, r.plan.MemEstimate)
 	req := core.LeaseRequest{RunID: r.id, Project: r.project, Pkg: pkg, Kind: kind, Estimate: est, RunMax: r.runMax(),
-		Force: r.o.Force, Class: svc.class}
+		Force: r.o.Force, Class: svc.class, Score: r.leaseScore(pkg, kind)}
 	lease, err := r.d.Queue.Enqueue(req)
 	if err != nil {
 		return "", est, false, fmt.Sprintf("the queue refused the session: %v", err)
@@ -403,10 +403,21 @@ func oneLine(s string) string {
 }
 
 // startPackage takes a package from the queue to its started session (SPEC §5.3) and returns the function
-// that waits for the session and decides the verdict; nil when the package ended before a session started.
+// that waits for the session and decides the verdict; nil when the package ended before a session started. A
+// package of a graph run starts from the feature branch as it is then, and that commit, not baseHead, is its base;
+// its brief carries the notes of everything it waits on (v2.33 SPEC G2).
 func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string) func() {
 	span := newSpan()
 	ev := r.scoped(n, id, span)
+	if m.queued != nil {
+		emit := ev
+		ev = func(typ string, data any) {
+			emit(typ, data)
+			if typ == core.EvPkgQueued {
+				m.queued.tell()
+			}
+		}
+	}
 	svc := r.pkgServices(id)
 
 	// The brief is built before the package is queued so that pkg.queued carries its sizes (v1.7). The
@@ -426,7 +437,9 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	}
 	// The last batch gets the wiring: notes of the batches before it (v1.9 SPEC §4).
 	var carried []string
-	if n == len(r.batches) {
+	if r.plan.Graph {
+		carried = r.graphWiring(id)
+	} else if n == len(r.batches) {
 		carried = r.state().Carried
 	}
 	out, briefErr := packageBrief(brief.PackageInput{Plan: r.plan, Pkg: pk, RepoRoot: r.root, Worktree: wt,
@@ -444,13 +457,30 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		return nil
 	}
 	release := func() { _ = r.d.Queue.Release(lease, 0) }
-	wt, created, err := r.d.Repo.EnsureWorktree(r.plan.Prefix, id, r.feature)
+	from, hadBranch, err := r.feature, false, error(nil)
+	if r.plan.Graph {
+		// The commit, not the branch: a merge may move the branch before the worktree is made.
+		hadBranch = r.d.Repo.BranchExists(branch)
+		from, err = r.d.Repo.Head(r.feature)
+	}
+	created := false
+	if err == nil {
+		wt, created, err = r.d.Repo.EnsureWorktree(r.plan.Prefix, id, from)
+	}
 	if err != nil {
 		release()
 		r.finalize(ev, n, id, "", core.VerdictFailed, core.StageWorktree, err.Error(), "")
 		return nil
 	}
-	ev(core.EvPkgWorktree, core.PkgWorktreeData{Path: wt, Branch: branch, Created: created})
+	made := core.PkgWorktreeData{Path: wt, Branch: branch, Created: created}
+	if r.plan.Graph {
+		baseHead = from
+		if !created || hadBranch { // the work of an earlier session goes on from its own base
+			baseHead = r.graphBase(id, from)
+		}
+		made.Base = baseHead
+	}
+	ev(core.EvPkgWorktree, made)
 
 	if _, err := os.Stat(report); err == nil {
 		_ = os.Rename(report, filepath.Join(dir, "report.previous.md"))
@@ -588,6 +618,8 @@ func (r *runner) keepModel(spec core.SessionSpec, n int, id core.PackageID) core
 		if b := st.Batch(n); b != nil {
 			ran = b.Integration
 		}
+	} else if j := st.Join(id); j != nil {
+		ran = &j.Session
 	} else if p := pkgIn(&st, n, id); p != nil {
 		ran = &p.Session
 	}

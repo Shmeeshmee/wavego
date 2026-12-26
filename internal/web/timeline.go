@@ -132,8 +132,9 @@ func (s *Server) timelineFragment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "web: template timeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	stops, isGraph := s.stopsOf(tl.Run)
 	var b strings.Builder
-	if err := t.Execute(&b, timelineView(tl, s.stopsOf(tl.Run), fc, fcErr, s.loc)); err != nil {
+	if err := t.Execute(&b, timelineView(tl, stops, isGraph, fc, fcErr, s.loc)); err != nil {
 		http.Error(w, "web: render timeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -175,17 +176,18 @@ func (s *Server) timelineOf(id string, always bool) (tl core.Timeline, fc core.F
 }
 
 // stopsOf are the stretches the run was stopped, from its events: from each end, or from the last event before a
-// start when the supervisor was killed and wrote no end, to the start that resumed it.
-func (s *Server) stopsOf(id string) []tlGap {
+// start when the supervisor was killed and wrote no end, to the start that resumed it. isGraph says that the run's
+// packages wait on each other, not on batches.
+func (s *Server) stopsOf(id string) (stops []tlGap, isGraph bool) {
 	run, err := s.st.OpenRun(id)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	evs, err := run.Events()
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	return stopsIn(evs)
+	return stopsIn(evs), core.Fold(evs).Graph != nil
 }
 
 func stopsIn(evs []core.Event) []tlGap {
@@ -221,8 +223,8 @@ func capSentence(s string) string {
 }
 
 // timelineView lays out the timeline: x follows the time from the run's start to its end, less the idle gaps. stops
-// are the stretches the run was stopped.
-func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
+// are the stretches the run was stopped; the rows of a graph run have the names of its sessions.
+func timelineView(tl core.Timeline, stops []tlGap, isGraph bool, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
 	v := TimelineView{Run: tl.Run, Missing: tl.Missing, Summary: timelineSummary(tl, tl.Wall)}
 	if tl.Active {
 		v.Forecast = forecastView(fc, fcErr, tl.End, loc)
@@ -254,9 +256,9 @@ func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error
 	present := map[string]bool{}
 	for i, row := range tl.Rows {
 		top := axisH + float64(i)*tlRow
-		rv := TimelineRowView{Label: rowLabel(row), Title: rowTitle(row), Y: num(top), TextY: num(top + tlRow/2 + 4),
+		rv := TimelineRowView{Label: rowLabel(row, isGraph), Title: rowTitle(row, isGraph), Y: num(top), TextY: num(top + tlRow/2 + 4),
 			LineY: num(top + tlRow), H: num(tlRow)}
-		if row.Kind != core.RowIntegration {
+		if _, join := core.JoinOf(row.Pkg); row.Kind != core.RowIntegration || isGraph && join {
 			rv.Link = "/runs/" + urlPath(tl.Run) + "/" + urlPath(string(row.Pkg))
 		}
 		for _, sp := range drawOrder(row.Spans) {
@@ -535,16 +537,30 @@ func spanTitle(sp core.Span, loc *time.Location) string {
 	return what + ", started " + fmtTimeIn(sp.Start, loc) + ", lasted " + fmtDur(sp.End.Sub(sp.Start))
 }
 
-func rowLabel(row core.TimelineRow) string {
+// rowLabel is a row's name: a package's id, "integration 2", or in a graph run "join 2" and "finish".
+func rowLabel(row core.TimelineRow, isGraph bool) string {
+	if isGraph {
+		if k, ok := core.JoinOf(row.Pkg); ok {
+			return joinName(k)
+		} else if row.Kind == core.RowIntegration {
+			return finishName
+		}
+	}
 	if row.Kind == core.RowIntegration {
 		return "integration " + strconv.Itoa(row.Batch)
 	}
 	return string(row.Pkg)
 }
 
-func rowTitle(row core.TimelineRow) string {
+func rowTitle(row core.TimelineRow, isGraph bool) string {
 	t := "package " + string(row.Pkg)
-	if row.Kind == core.RowIntegration {
+	if isGraph {
+		if k, ok := core.JoinOf(row.Pkg); ok {
+			t = fmt.Sprintf("join session %d", k)
+		} else if row.Kind == core.RowIntegration {
+			t = "the finishing session"
+		}
+	} else if row.Kind == core.RowIntegration {
 		t = "integration of batch " + strconv.Itoa(row.Batch)
 	} else if row.Batch > 0 {
 		t += " in batch " + strconv.Itoa(row.Batch)

@@ -17,7 +17,7 @@ func TestStoppedSaysWhatTheMergeStoppedFor(t *testing.T) {
 		r := w.newRun("/r/"+prefix, prefix, "1.1")
 		in := core.IntegrationPkg(1)
 		w.report(r, in)
-		path := reportPath(r.Dir(), in)
+		path := reportPath(r.Dir(), core.RunState{}, in)
 		if err := os.WriteFile(path, []byte("STATUS: stopped\n- STOPPED FOR: "+q+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}

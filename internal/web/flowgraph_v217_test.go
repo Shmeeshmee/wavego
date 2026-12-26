@@ -84,24 +84,27 @@ func sevenPlans() ([]string, map[string][]string, map[string][]string, map[strin
 func TestFlowGraphGolden(t *testing.T) {
 	t.Parallel()
 	p7, d7, w7, s7 := sevenPlans()
+	titled := map[string]PlanInfo{"core": {Title: "The core <types>"}, "docs": {Title: "A title longer than the thirty-four characters", Done: 2, Total: 5}}
 	cases := []struct {
 		name  string
 		plans []string
 		deps  map[string][]string
 		why   map[string][]string
 		state map[string]flow.PlanState
+		info  map[string]PlanInfo
 	}{
 		{"chain", []string{"a", "b", "c"}, map[string][]string{"b": {"a"}, "c": {"b"}},
-			map[string][]string{"b": {"shares x.go"}, "c": {"shares y.go"}}, nil},
+			map[string][]string{"b": {"shares x.go"}, "c": {"shares y.go"}}, nil, nil},
 		{"independent", []string{"left", "right"}, nil, nil, map[string]flow.PlanState{
-			"left": {Name: "left", State: flow.PlanRunning, Run: "r1"}, "right": {Name: "right", State: flow.PlanWaiting}}},
+			"left": {Name: "left", State: flow.PlanRunning, Run: "r1"}, "right": {Name: "right", State: flow.PlanWaiting}}, nil},
 		{"diamond", []string{"base", "one", "two", "top"},
 			map[string][]string{"one": {"base"}, "two": {"base"}, "top": {"one", "two"}},
-			map[string][]string{"one": {"shares a.go"}, "two": {"shares b.go"}, "top": {"shares c.go", "shares the service redis"}}, nil},
-		{"seven", p7, d7, w7, s7},
+			map[string][]string{"one": {"shares a.go"}, "two": {"shares b.go"}, "top": {"shares c.go", "shares the service redis"}}, nil, nil},
+		{"seven", p7, d7, w7, s7, nil},
+		{"titled", p7, d7, w7, s7, titled},
 	}
 	for _, c := range cases {
-		got := string(FlowGraph(c.plans, c.deps, c.why, c.state, nil))
+		got := string(FlowGraph(c.plans, c.deps, c.why, c.state, c.info))
 		path := filepath.Join("testdata", "flowgraph", c.name+".svg")
 		if *updateFlowGraph {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -232,9 +235,10 @@ func TestFlowGraphStatesAndTitles(t *testing.T) {
 	}
 }
 
+// flowsCSS is the stylesheet of the graphs, which the Flows page links beside its own.
 func flowsCSS(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("static", "flows.css"))
+	b, err := os.ReadFile(filepath.Join("static", "graph.css"))
 	if err != nil {
 		t.Fatal(err)
 	}

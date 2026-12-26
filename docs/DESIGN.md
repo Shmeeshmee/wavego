@@ -15,6 +15,8 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 | `wavego check` takes one of `check.max` machine-wide slots, runs at niceness `check.nice` and holds Go commands to `check.procs` cores. A wait for a slot is recorded and never fails a check. | Parallel packages each running the whole suite took the machine away from the sessions, and end-to-end tests failed under that load. |
 | `wavego check` runs its command in its own systemd user scope with a memory cap (`check.memory`, default 4G; `--mem`, `WAVEGO_CHECK_MEM`, a plan's `# check-mem:`), outside the session's scope. A check killed at the cap fails with a line that says so; without scopes it runs uncapped with a warning in its log. | A runaway test once used gigabytes and the kernel killed the whole session that ran it; now only the check dies, and the session reads why. |
 | One machine-wide queue. A session starts only when its estimated memory fits; each session has a hard cap. | Several runs on one machine must not run it out of memory. |
+| A plan can be a graph: a package starts when what it waits on is merged, the longest chain first by estimated time. | A batch waits for its slowest package and then for a merge session, and most of the machine is idle meanwhile. |
+| In a graph run wavego merges in code; a session starts only for a conflict, a red merge check or a note that something about to start needs. | Most merges need no judgement, and a session for each would cost money and hold up what waits. |
 | Ctrl-C once drains; twice stops everything and keeps the worktrees. | Stopping must never lose work. |
 | `wavego rollback` puts the feature branch back to before an integration, only on explicit command. | An integration that went wrong is undone without hand-written git. |
 | wavego has no built-in model or effort. Without a setting it passes neither and the CLI decides. | A default that names a model goes stale and costs money nobody chose to spend. |
@@ -71,6 +73,7 @@ $WAVEGO_HOME                      default ~/.local/share/wavego (tests always se
       config.toml                 the session's own copy of the settings
     batches/<n>/
       prompt.md  report.md  stream.jsonl  stderr.log  pre-head
+      joins/<k>/                  a graph run's join session k: the same files, and notes.txt, the notes it was given
     strays/                       files a session left in the run checkout
     plan/                         a stored plan's copy, from the start; a repository plan folder, after the purge
 ~/.config/wavego/config.toml      optional; every key has a default; the Settings page writes tuning keys
@@ -120,7 +123,7 @@ checkout from the git common dir, and that stays the repository's identity (stor
 project name). Every named package has a row and a section (`INTEGRATE.md` is optional: without it the built-in prompt runs). One active run per
 prefix per repository: a second one is refused and names `resume` and `stop`; `--replace` starts anyway and
 leaves the old run as it is. Several runs of different prefixes in one repository may run at the same time; they
-share the machine queue. A held package stops the run before its batch, unless `--unhold`.
+share the machine queue. A held package stops the run before its batch (in a graph run it holds up only what waits on it), unless `--unhold`.
 
 **The run checkout.** A run never switches, commits in or moves files out of the owner's folder. Every git
 operation of a run happens in its own checkout, `../<repo>-<prefix>-run` beside the main checkout: a linked
@@ -150,6 +153,66 @@ Batches run in order. A batch starts only when the one before it is integrated, 
 feature branch as the previous integration left it. After every integration wavego reads RUN.tsv again: batches
 that have not started may have changed; a change to a started batch stops the run.
 
+This holds for a plan with `# batch:` lines. A plan with an `after` column runs as a graph:
+
+### Graph runs
+
+Inside, a graph run is one batch, number 1, with every package in it, so events, folders and pages that know batches
+keep working (`internal/sched/graph.go`, `join.go`, `resume_graph.go`; the graph itself is `internal/graph`).
+
+**Starting.** A package is ready when everything in its `after` is merged. Its worktree is made from the feature
+branch at that moment; that commit is its base (`pkg.worktree` has `base`), and its verdict is judged against it. Among
+the ready packages the one with the highest score starts first:
+
+- Score = the package's own estimated time plus the longest sum of estimates along what waits on it: time, never the
+  number of packages. Equal scores go in the plan's order.
+- An estimate is the median of the project's past packages with the same model, effort and type in the last 90 days,
+  else of all projects' with the same model and type, else the median of the plan's other packages, else 10 minutes.
+  One past package is enough (`internal/startorder`).
+- Scores are computed again each time packages are started, and the run's own ended packages count as samples.
+- In the machine's queue the waiting requests of one run stand in the order of their scores, a join or finishing
+  session before its packages. A request never passes an older one of another run that way: between runs it stays
+  first come, first served.
+
+Sessions at once, memory, pauses and drains work as in a batch. A package's brief carries the `wiring:` notes of
+everything it waits on, directly or not.
+
+**What holds up what.** A package that ends left or failed, asks a question or is on hold holds up only what waits on
+it; the rest goes on. When nothing can start any more the run ends `stopped`, and its reason names each stuck
+package and how many it holds up ("nothing more can start: 1.2 left: ... (holds up 3 packages)"); with holds alone it
+ends on hold. A question that is all that is left keeps the run active, as with batches.
+
+**Merging.** One merge at a time, in the run checkout. Every package that is done and waiting is taken together and
+merged with `--no-ff` in the order they ended, then the plan's `# merge-check:` runs once for all of them, with a
+check slot and the memory cap of `wavego check`. Green: each gets `pkg.merged`, and what waited on it may start.
+
+**Join sessions.** A session ("join 1", id `join-1`) starts in the run checkout only when:
+
+- a merge conflicts (`conflict`; wavego aborts that merge and goes on with the others);
+- the merge check fails (`check`);
+- a package is about to start and something it waits on left an `integration:` note that is not applied (`notes`).
+
+It takes all of that at once: the merges that are left, the log of the failed check and every open note. It ends with
+the merge check green and at most one commit beside the merges, and does not run the full check set. Its prompt is
+built in and resolves conflicts by the rule of [Integration](#integration). Meanwhile running packages go on, others
+that are ready start from the feature branch as it is then, and those that finish wait for it. A join that stops or fails ends the run with its `STOPPED
+FOR:` sentence: nothing more starts, and the run waits for the sessions that are running.
+
+**The finish.** When every package is merged and no note is open, wavego runs the plan's full check set itself. Green:
+it writes the short batch report and no session starts. Otherwise, or when it cannot read the full set from the plan
+([PLAN_FORMAT.md](PLAN_FORMAT.md#implementation_planmd)), one finishing session ("finish", id `batch-1`) runs in the
+place of an integration: it applies the open notes, runs the full check set and writes the batch report. Only then is
+the branch pushed and the pull request opened.
+
+**Resume.** Merged packages are left alone; done ones that are not merged are merged first, in the order they ended;
+the others go on by the table under [Stop, resume, rollback](#stop-resume-rollback), each against its own base. Notes
+no join applied are found again. A merge that a killed wavego left half done is aborted and made again; one left by a
+join or finishing session is refused, as are uncommitted files. RUN.tsv may have changed for packages that have not
+started: a repository folder is read at each resume, a stored plan with `--reload-plan`. A changed or missing row of a
+started package is refused, and so is a change between the two forms of plan.
+
+**Rollback** goes back to the commit before the run; a single join cannot be rolled back.
+
 ### A package
 
 1. It is queued in the machine-wide queue with its memory estimate.
@@ -161,7 +224,7 @@ that have not started may have changed; a change to a started batch stops the ru
      its containers are stopped, its worktree, branch and session id are kept, `pkg.question` is emitted and the
      owner is notified. Without a `QUESTION:` line the package is stopped, "asked without a question".
    - **done**: the session ended without error, the worktree is on its branch and clean, the branch has a commit
-     beyond the batch's starting commit, and the report says `STATUS: done`. The worktree is removed, and so are
+     beyond the batch's starting commit (in a graph run, the package's own base), and the report says `STATUS: done`. The worktree is removed, and so are
      the containers, networks and volumes of its compose projects.
    - **left**: anything else when the session ended by itself. The worktree stays, its containers are stopped,
      and the reason and stage are recorded.
@@ -169,7 +232,7 @@ that have not started may have changed; a change to a started batch stops the ru
    - **interrupted**: stopped by the second Ctrl-C or `stop --now`.
 5. The report is `packages/<pkg>/report.md`; the session is given that absolute path. Without the file the
    session's final message is the report. A report without `STATUS: done` stops the run before integration;
-   the other packages of the batch still finish.
+   the other packages of the batch still finish. In a graph run it holds up only what waits on the package.
 6. A package in `question` waits for `answers/<pkg>.md`. The supervisor looks every 5 seconds while it has such
    packages, and at each admission. On an answer it emits `pkg.answered`, moves the file to `answers/done/`, queues
    the package again and resumes its session with the answer; that session may ask again. A run whose only
@@ -178,6 +241,8 @@ that have not started may have changed; a change to a started batch stops the ru
    `wavego resume --detach` itself when the run has no live supervisor.
 
 ### Integration
+
+This is how a batch is merged; for a graph run see [Graph runs](#graph-runs).
 
 When every package of a batch is done, one session runs in the run checkout with the built-in integration prompt
 (plus `INTEGRATE_EXTRA.md`), or with the plan's `INTEGRATE.md` in its place; both are optional in every plan.
@@ -201,7 +266,7 @@ not looked at, since the owner may be working there.
 
 ### Push and pull requests
 
-Only with a remote `origin`, and never with `--no-push`: the feature branch is pushed after each integration.
+Only with a remote `origin`, and never with `--no-push`: the feature branch is pushed after each integration, in a graph run once at the end.
 `plan` opens one pull request from the feature branch into the base after the last batch, or, when
 `pr.max_lines` is set and the real code is over it, stacked parts `pr/<prefix>/part-<k>` made of whole batches
 ([LANDING.md](LANDING.md#viewed-marks-and-the-size-limit)); `batch` sets
@@ -527,7 +592,8 @@ W3C trace-context sizes. The types: `run.started`, `run.plan_reloaded`, `run.dra
 text and who answered), `pkg.finalized`, `session.started` (with the command line without the prompt
 and whether MCP servers were left out), `session.rate_limited`, `session.exited`, `tool.started`,
 `tool.finished`, `check.finished`, `mem.peak`, `main.strays`, `integration.started`, `integration.finished`,
-`push.done`, `pr.opened`, `triage.started`, `triage.finished`, `queue.paused`, `purge.done`, `land.read`, `land.pushed`, `land.replied`, `land.ci`,
+`pkg.merged` (the commit, the feature branch's head after it and who merged: wavego or a join), `join.started`
+(its number, why, what is left to merge, how many notes), `join.finished`, `push.done`, `pr.opened`, `triage.started`, `triage.finished`, `queue.paused`, `purge.done`, `land.read`, `land.pushed`, `land.replied`, `land.ci`,
 `land.merged`, `land.retargeted`, `settings.changed`, `warning`, `mem.pressure` (available memory, the floor,
 the session stopped and its usage) and `notify.sent`. `session.started` also says whether the session is
 capped and how its memory is measured; `session.exited` says whether the pressure guard stopped it.
@@ -603,7 +669,8 @@ The **timeline** (`/runs/<id>/timeline`, an HTML fragment with an SVG the server
 integration with `queued`, `running`, `checking` (from `check.finished`, its slot wait included) and `paused`
 spans, and the run's wall time, session time and most sessions at once. The **forecast** (`Query.Forecast`) takes
 the medians and quartiles of ended packages of the same project from the history, before the run's start, and
-lays the packages left over the run's lanes batch by batch; the forecast as at a run's start is kept in the
+lays the packages left over the run's lanes batch by batch (a graph run: by what waits on what, with a join's time per
+merge); the forecast as at a run's start is kept in the
 history for the Overview's accuracy insight. The **insights** of the Overview (`Query.Insights`): forecast
 against actual, causes of stops, cost of rework, parallelism and cache share. **Compare**
 (`/compare?a=&b=`) sets two runs side by side, totals first, then packages matched by id.
