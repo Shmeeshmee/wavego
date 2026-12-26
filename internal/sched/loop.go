@@ -50,6 +50,8 @@ type runner struct {
 	purgeWarn               []string
 
 	emitMu sync.Mutex
+	copyMu sync.Mutex // one copy of a session's check events at a time
+	stk    *stacks    // the containers of this run's sessions (v2.34, stacks.go)
 
 	mu       sync.Mutex
 	draining bool
@@ -156,7 +158,7 @@ func withDefaults(d Deps) Deps {
 func newRunner(d Deps, o Options) *runner {
 	root := d.Repo.Root()
 	return &runner{d: d, o: o, root: root, work: root, drainCh: make(chan struct{}), stopCh: make(chan struct{}),
-		sessions: map[*live]struct{}{}, slotWake: make(chan struct{}), log: slog.New(slog.NewJSONHandler(io.Discard, nil))}
+		stk: newStacks(), sessions: map[*live]struct{}{}, slotWake: make(chan struct{}), log: slog.New(slog.NewJSONHandler(io.Discard, nil))}
 }
 
 // workRepo is the repository at the run checkout: the git work of the run happens there.
@@ -690,6 +692,10 @@ func (r *runner) loop(ctx context.Context, first int, rp *resumePlan) error {
 		r.log.Warn("gc failed", "err", err)
 	}
 	r.stopIdleContainers()
+	if rp != nil {
+		r.resumeStacks()
+	}
+	r.startStacks()
 
 	if rp != nil {
 		if stop := r.publishLeft(first); stop != "" {
@@ -760,6 +766,7 @@ func (r *runner) restorePlan() {
 
 // finish writes run.finished, clears the active run of a finished run, and returns the run's error.
 func (r *runner) finish(status, reason string) error {
+	r.endRunStacks()
 	// A run the budget drained ends stopped with the budget's reason (v1.3 SPEC §7).
 	if why := r.budgetReason(); why != "" && status == core.RunInterrupted {
 		status, reason = core.RunStopped, why
