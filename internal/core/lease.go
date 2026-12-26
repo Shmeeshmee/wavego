@@ -44,6 +44,10 @@ const (
 	ProgressLabel = "progress report"
 )
 
+// KindContainers is the kind of a lease for the compose services of a package's worktree, held from the check that
+// needs them until they are stopped (v2.34 SPEC C4). Its class is "svc:<sorted names>" or "stack".
+const KindContainers = "containers"
+
 // TicketPlanPkg is the run and package of the planning session of issue n in the queue: "issue-<n>".
 func TicketPlanPkg(n int) PackageID { return PackageID("issue-" + strconv.Itoa(n)) }
 

@@ -230,6 +230,16 @@ type PkgState struct {
 	Merged   bool
 	MergedAt time.Time
 	After    []PackageID
+	// Containers is the last state of the package's containers (v2.34); its State is empty when it had none.
+	Containers PkgContainers
+}
+
+// PkgContainers is what is known of a package's containers, from the containers events.
+type PkgContainers struct {
+	State    string // one of the Containers* states
+	Services []string
+	Since    time.Time     // when State began
+	Waited   time.Duration // all the waits for containers of the package so far
 }
 
 // LandState is what a land run knows of one pull request, from the land.* events.
@@ -823,6 +833,25 @@ func (s *RunState) apply(e Event) {
 		if p := s.pkgOf(e); p != nil {
 			p.Status, p.Stage, p.Reason, p.Commit, p.EndedAt = d.Verdict, d.Stage, d.Reason, d.Commit, e.Time
 			p.Session.end(e.Time)
+			if p.Containers.State == ContainersWaiting {
+				// Its check gave up its turn and did not come back: nothing waits any more.
+				p.Containers.State, p.Containers.Since = "", time.Time{}
+			}
+		}
+	case EvContainers:
+		var d ContainersData
+		if e.Decode(&d) != nil || d.State == "" {
+			return
+		}
+		if p := s.pkgOf(e); p != nil {
+			c := &p.Containers
+			if c.State != d.State {
+				c.State, c.Since = d.State, e.Time
+			}
+			if len(d.Services) > 0 {
+				c.Services = append([]string(nil), d.Services...)
+			}
+			c.Waited += time.Duration(d.WaitedMS) * time.Millisecond
 		}
 	case EvIntegrationStarted:
 		var d IntegrationStartedData

@@ -121,6 +121,7 @@ const (
 	EvPkgMerged           = "pkg.merged"      // v2.33: a graph run's package is merged and checked (PkgMergedData)
 	EvJoinStarted         = "join.started"    // v2.33: a graph run needs a join session (JoinStartedData)
 	EvJoinFinished        = "join.finished"   // v2.33: a join session ended (JoinFinishedData)
+	EvContainers          = "containers"      // v2.34: a package's containers changed state (ContainersData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -139,6 +140,7 @@ var EventTypes = []string{
 	EvTestStarted, EvTestArea, EvTestFiled, EvTestFinished,
 	EvLandStale, EvLandFlaky, EvLandBaseRed, EvLandBaseGreen,
 	EvPkgMerged, EvJoinStarted, EvJoinFinished,
+	EvContainers,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -338,6 +340,34 @@ type JoinFinishedData struct {
 	OK     bool   `json:"ok"`
 	Head   string `json:"head"`
 	Reason string `json:"reason"`
+}
+
+// The states of a package's containers (ContainersData.State).
+const (
+	ContainersWaiting = "waiting" // a check waits for room
+	ContainersUp      = "up"      // a check uses them
+	ContainersIdle    = "idle"    // up, and no check uses them
+	ContainersStopped = "stopped"
+	ContainersFailed  = "failed" // the services did not start
+)
+
+// Why containers were stopped (ContainersData.Why with ContainersStopped).
+const (
+	ContainersWhyIdle   = "idle"   // no check used them for containers.idle
+	ContainersWhyWanted = "wanted" // another request needed the room
+	ContainersWhyMemory = "memory" // available memory fell below memory.floor
+	ContainersWhyEnded  = "ended"  // the package or the check that owned them ended
+)
+
+// ContainersData is the data of containers (v2.34).
+type ContainersData struct {
+	State    string   `json:"state"` // one of the Containers* states
+	Services []string `json:"services,omitempty"`
+	Lease    string   `json:"lease,omitempty"`
+	WaitedMS int64    `json:"waited_ms,omitempty"` // with up: the wait for the lease before it
+	Place    int      `json:"place,omitempty"`     // with waiting: the place in the queue
+	Why      string   `json:"why,omitempty"`       // with stopped one of the ContainersWhy*, with failed the error
+	Bytes    int64    `json:"bytes,omitempty"`     // with stopped: the peak
 }
 
 // SessionStartedData is the data of session.started.
