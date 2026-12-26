@@ -315,6 +315,9 @@ done`)
 		t.Errorf("the repository's commands ran as %q, want %q in some order", got, want)
 	}
 	_, evs := state(t, h)
+	if n := count(evs, core.EvServicesExtra, ""); n != 0 {
+		t.Errorf("%d services.extra events, want none", n)
+	}
 	stopped, done := -1, -1
 	for i, e := range evs {
 		var sh core.SharedData

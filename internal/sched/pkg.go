@@ -655,6 +655,7 @@ func (r *runner) checkServices(ev evFn, id core.PackageID, wt string, svc servic
 	}
 	allowed := map[string]bool{}
 	for _, s := range svc.names {
+		s, _ = core.OwnService(s)
 		if s == core.ServicesAll {
 			return
 		}
