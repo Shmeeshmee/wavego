@@ -88,6 +88,11 @@ when its config changed, then ask the chat for a plan, or `wavego init docs/demo
 - It never creates Claude Desktop's config folder when Claude Desktop is not installed.
 - It needs no network, and runs nothing but `claude mcp` subcommands, `git` and `gh auth status`.
 
+### A browser for pictures (optional)
+
+The chat tool `wave_look`, and the pictures in a progress report, need Google Chrome, Chromium or Microsoft Edge on
+PATH. Everything else works without one; `wavego doctor` says which it found on its `pictures` line.
+
 ## Doing each step by hand, and undoing it
 
 **Allow a repository** (`allow`). From inside the repository, `wavego allow`; for a folder of repositories,
@@ -135,4 +140,4 @@ Undo: `rm -r ~/.claude/skills/wavego`, or copy back `SKILL.md.bak-<time>` when s
 that folder. Then, in your Claude app, upload the zip as a custom skill. Undo:
 remove the skill in the same settings page and delete the zip file.
 
-After any of this, the eleven tools appear under the `wavego` server; see [MCP.md](MCP.md) for them and their limits.
+After any of this, the seventeen tools appear under the `wavego` server; see [MCP.md](MCP.md) for them and their limits.

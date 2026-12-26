@@ -1,21 +1,27 @@
 # The web page
 
 `wavego serve` answers a page on `127.0.0.1:7878` (loopback, no sign-in); with `--remote` it also answers paired
-phones over TLS ([REMOTE](REMOTE.md)). Navigation: Queue, Overview,
-Settings, Tickets, Flows, Tests, Questions (with a badge of how many wait on you), and a "live" mark while something runs. The header shows the build after the name (the full line
+phones over TLS ([REMOTE](REMOTE.md)). Navigation: Queue, Flows, Questions (with a badge of how many wait on you),
+Tickets, Tests, Overview, Settings, and a "live" mark while something runs. The header shows the build after the name (the full line
 `wavego <version> (<revision>, <commit time>)` is its tooltip, and the Settings page shows it). When the
 installed binary is newer than the running server, a notice says "A newer wavego is installed; restart
 `wavego serve`." Every page refreshes itself, every `serve.refresh_live` (3
 seconds) while something runs and every `serve.refresh_idle` (15 seconds) otherwise; `wavego doctor` prints the
 address and both periods on its `page` line. Nothing is loaded from another host.
 
-- **Queue** (`/`): what runs, what waits and why, and the recent runs, 25 a page, with a filter box in the
-  language below. The memory estimates are grouped by project, 10 a page, with their own filter box. "Stored plans" lists each project's: name, packages, last run and status, and when it was put.
-- **Tickets** (`/tickets`, the data at `/api/tickets`): one row per ticket with its issue (linked), title,
-  repository, state, whether the merge label counts, its run and pull request (linked), cost and when it changed,
-  filters by repository and state, a totals row, 50 a page. With no ticket it says how to turn tickets on
+- **Queue** (`/`): first **Now**, a card for each active run with its progress bar, batch, packages done, time so
+  far, cost, expected finish, open questions and running sessions, then other sessions (a ticket's planning, a
+  triage). Then **Waiting**: runs that wait for another run, and sessions that wait for a place, with why. Then the
+  **recent runs**, paged, with a filter box in the language below. "Stored plans" has a folded group per project
+  (name, packages, last run, when it was put), those whose last run finished behind a button of their own. The
+  memory estimates are folded at the end, grouped by project, with their own filter box.
+- **Tickets** (`/tickets`, the data at `/api/tickets`): a line saying how many tickets wait for your answer, then
+  the tabs **Open** and **Closed** (merged, dropped, ignored). A row per ticket with its issue and title, state and
+  reason, whether the merge label counts, its run and pull request (linked), cost and when it changed, newest change
+  first, filters by repository and state, a totals row. With no ticket it says how to turn tickets on
   ([Tickets](tickets.md)).
-- **Tests** (`/tests`, `/tests/<run>`, the data at `/api/tests`): recent test runs with their findings and evidence. See [Tests](TESTS.md).
+- **Tests** (`/tests`, `/tests/<run>`, the data at `/api/tests`): recent test runs, each result in words; a test
+  run's findings, the worst first, with their evidence. See [Tests](TESTS.md).
 - **Flows** (`/flows`, the data at `/api/flows`): "Start a flow" takes a repository, its stored plans without an
   unfinished run in the order chosen, a name and the flow-branch box; **Preview lanes** shows what each plan waits
   for and why, with each plan's estimate and the flow's in bold under the lanes and the basis in small print, above them each plan's
@@ -34,7 +40,8 @@ address and both periods on its `page` line. Nothing is loaded from another host
   `add_plans`; the preview answer has `graph` (the SVG) and `at_once`; `POST /api/flows` takes the action `add`
   (`flow`, `plans`, `confirm`). See [Flows](FLOWS.md). Without flows wired in, the page says they are not available.
 - **Questions** (`/questions`, the data at `/api/questions`): the open questions in two groups, "Waiting on you"
-  (package, ticket, stopped-run and flow questions) and "To review" (defaults from reports), each with its project, its
+  (package, ticket, stopped-run and flow questions, a card each) and "To review" (defaults from reports, a folded group
+  per run, newest run first, with **Confirm all** and **Remove all**), each with its project, its
   run or issue (linked), package, when it was asked, the text (shown as text, never as HTML), the default where
   there is one and, for a stopped run, triage's cause and next step. Each has an answer box: **Send** for a package
   or a ticket, **Resume with this note** for a stopped run,
@@ -44,7 +51,8 @@ address and both periods on its `page` line. Nothing is loaded from another host
   ones, `?part=list` answers only the two groups as a fragment. The run page shows its run's questions with the same
   boxes, and so does the Tickets page for ticket questions. An answer posts `{text, verdict}` to
   `/api/questions/<id>/answer` with the page's token, accepted only from the page itself; the line under the box is
-  what answering did, or the refusal. The kinds and what answering each does: [Commands](COMMANDS.md#questions).
+  what answering did, or the refusal. **Remove old ones** takes the ticket and stopped-run questions asked more than
+  3 days ago off the board. Confirm all posts `{ids}` to `/api/questions/confirm`. The kinds and what answering each does: [Commands](COMMANDS.md#questions).
 - **Run** and **package** pages: batches and packages with model, effort, services and memory class (sortable by
   cost and duration), each package's report, tool calls, checks with their logs, memory estimate and peak, and
   transcript. The run page has a "Plan" section (where the plan came from, its files as text, a link from each
@@ -58,7 +66,8 @@ address and both periods on its `page` line. Nothing is loaded from another host
   and run the same `wavego stop` and `wavego resume --detach` as the chat tools. Besides these and answering
   questions, the page starts nothing: it never offers a
   rollback, a land, a start of a plan or a change of the allow list.
-- **Timeline**, on the run page above the packages: one row per package and integration in batch order, with
+- **Timeline**, on the run page above the packages (an idle stretch longer than 10 minutes and than a tenth of the
+  wall time is cut out of the axis, drawn as a hatched break with its length): one row per package and integration in batch order, with
   bars for queued, running, checking (each `wavego check` with its slot wait, over the running bar; a failed
   check in the failed colour) and paused time; each bar's title gives its state, start and duration. Above it:
   wall time, session time, the speed-up (session time over wall time) and the most sessions at once. Drawn by
@@ -95,7 +104,14 @@ address and both periods on its `page` line. Nothing is loaded from another host
   "1–25 of 37" and the page links. The size is in the address (`per`, or `per_<table>` where a page has
   several, such as `/?per_recent=10`) and the browser remembers it per table; the address wins. They are plain
   links, so they work with the script off. A table smaller than 10 rows shows no pager.
-- **Settings** (`/settings`): every setting with its value, its default and what it means. The tuning values
+- **Progress reports** (`/reports`, the data at `/api/reports`, linked from the top of the Overview): the kept
+  reports of every project, newest first, each with whether its story is written, packages done and cost. A report
+  (`/reports/<project>/<id>`) is a page of its own: the numbers against the period before, charts, the story, and
+  what runs, waits on you and was merged. Make one with `wavego progress <project>`
+  ([Commands](COMMANDS.md#progress-reports)) or in the chat (`wave_progress`).
+- **Removed** (`/removed`, the data at `/api/removed`): see [Removing](#removing).
+- **Settings** (`/settings`): a jump list to its groups, and every setting with its value, its default and what it
+  means. The tuning values
   can be changed there; the rest is shown with the command or file that changes it (see below).
 - **Containers**, on run and package pages: the containers of a package's worktree with state, health,
   restarts, exit code and memory, and a container's last 300 lines of log (up to 2,000) with the error lines
@@ -103,6 +119,19 @@ address and both periods on its `page` line. Nothing is loaded from another host
   package ends left, failed or interrupted, the last 500 lines of each of its containers' logs are saved in
   the package folder before the containers are stopped, so the panel still shows them, marked "saved when the
   package stopped". Without Docker the panel says so.
+
+### Removing
+
+**Remove** takes a run, a flow, a stored plan, a ticket or a question off the board. It deletes nothing: no file,
+branch, pull request or issue, and the Overview and every total still count it. The mark is kept in
+`$WAVEGO_HOME/hidden.json`. The button is on a list's rows and on the run's page; rows with a checkbox can be picked
+and removed together; a removed row offers **Undo** for a few seconds. Only what is not active can be removed: not a
+running, draining or waiting run, a running or stopping flow, a plan with such a run, a ticket that is running or
+merging, or a question a package or a flow waits on. A removed thing that becomes active again shows by itself, and
+so does a plan put again. A removed run's questions leave the Questions page too. Under a list, "N removed" leads to
+the **Removed** page: a tab per kind, when each was removed and from where (this page or chat), **Restore** and
+**Restore all**. Both post `{action, items}` to `/api/hidden` (`hide` or `restore`, at most 500 items), accepted only
+from the page itself. In the chat it is `wave_tidy`. Removing needs the script.
 
 ### The Overview's layout
 
@@ -260,5 +289,9 @@ header. The writes (`POST`) are accepted only from the page itself; a `POST` bod
 | GET, POST | `/api/views` | saved views (checked as the Overview's parameters) |
 | POST | `/api/views/remove` | remove a saved view |
 | GET | `/api/questions` | Questions |
+| POST | `/api/questions/confirm` | confirm several defaults |
+| GET | `/api/removed` | what was removed from the board |
+| POST | `/api/hidden` | remove from the board, or restore |
+| GET | `/api/reports` | the progress reports |
 | POST | `/api/questions/<id>/answer` | answer a question |
 | GET, POST | `/api/flows` | flows, and preview, start, stop, resume or add |
