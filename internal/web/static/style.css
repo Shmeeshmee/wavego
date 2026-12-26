@@ -186,6 +186,9 @@ a:hover { text-decoration: underline; text-underline-offset: .18em; }
 
 /* what runs now: the one thing of a page that stands out */
 .now { background: var(--surface-2); border-color: color-mix(in srgb, var(--running) 45%, var(--line)); }
+.now .btn:not(.btn-primary, .btn-quiet) { background: var(--surface-3); }
+.now .btn:not(.btn-primary, .btn-quiet):hover { border-color: var(--muted); }
+.now .data-table > thead th { background: var(--surface-2); }
 .project-card.now { border-left-color: var(--c, var(--running)); }
 
 /* tables are flat: a line between the rows, no stripes */
@@ -444,6 +447,7 @@ form.filter input[type="search"] { flex: 0 1 30em; min-width: 0; }
   table.data-table, table.table { --stick: 0px; display: block; overflow-x: auto; overscroll-behavior-x: contain; }
   .data-table > thead > tr > :first-child, .data-table > tbody > tr > :first-child, .data-table > tfoot > tr > :first-child { position: sticky; left: 0; z-index: 2; background: var(--bg); }
   :is(.card, .panel) .data-table > :is(thead, tbody, tfoot) > tr > :first-child { background: var(--surface); }
+  .now .data-table > :is(thead, tbody, tfoot) > tr > :first-child { background: var(--surface-2); }
   td > .heading { min-width: 13em; }
   .grid-charts, .grid.charts { grid-template-columns: minmax(0, 1fr); }
   .chart-card, .chart-panel, .ov-chart { width: 100%; }

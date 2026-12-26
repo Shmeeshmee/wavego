@@ -208,7 +208,7 @@ func TestFlowsListStates(t *testing.T) {
 	body += a.do("GET", "/flows?tab=finished", "", "").Body.String()
 	for _, want := range []string{
 		`data-plan="p-wait"`, `<span class="badge badge-waiting">waiting</span>`,
-		`<span class="badge badge-running">running</span>`, `<a href="/runs/pr-1">pr-1</a>`,
+		`<span class="badge badge-running">running</span>`, `<a href="/runs/pr-1" title="pr-1">pr-1</a>`,
 		`<span class="badge badge-running">landing</span>`, `land <a href="/runs/land-7">land-7</a>`, `<a href="https://github.com/acme/app/pull/7">#7</a>`,
 		`<span class="badge badge-done">merged</span>`, `<a href="https://github.com/acme/app/pull/8">#8</a>`,
 		`<span class="badge badge-failed">stuck</span>`, `CI failed`, `fix the test`, `href="/questions?kind=flow#f:flow-20261220-130000:p-stuck"`,

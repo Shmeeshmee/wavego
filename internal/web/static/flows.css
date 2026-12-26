@@ -9,7 +9,10 @@
 .flow-moves { flex: none; }
 .flow-card { margin: var(--space-3) 0; }
 .flow-card h2 { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-2); }
+.flow-card h2 > .heading { flex: 1 1 14em; }
 .flow-card p { overflow-wrap: anywhere; }
+.flow-card > p.meta { margin: var(--space-1) 0; }
+.flow-finish::first-letter { text-transform: uppercase; }
 .flow-details, .flow-add { margin-top: var(--space-3); }
 .flow-stuck { margin: var(--space-2) 0; padding-left: 1.2em; overflow-wrap: anywhere; }
 /* a finished flow: one line that opens to its card */
@@ -22,6 +25,9 @@
 .fg-fill { fill: var(--running); }
 .flow-plans { list-style: none; padding: 0; margin: .4em 0; }
 .flow-buttons { display: flex; gap: .5em; align-items: center; flex-wrap: wrap; margin-top: .6em; }
+/* Resume and Remove of a stopped flow stand side by side */
+.flow-act:has(+ .flow-buttons), .flow-act + .flow-buttons { display: inline-flex; vertical-align: middle; }
+.flow-act:has(+ .flow-buttons) { margin-right: var(--space-2); }
 .flow-lanes { display: flex; gap: 1em; flex-wrap: wrap; margin: .5em 0; }
 .flow-lane { border: 1px solid var(--line); border-radius: var(--radius); padding: .4em .8em; }
 .flow-finish { margin: 0 0 .3em; font-size: 1.1em; font-weight: 600; }
@@ -30,6 +36,7 @@
 .flow-graph svg { display: block; }
 @media (max-width: 900px) { .flow-graph { -webkit-overflow-scrolling: touch; } }
 .fg-box { fill: var(--surface-2, var(--surface)); stroke: var(--line); }
+.now .fg-box { fill: var(--surface-3); }
 .fg-name { fill: var(--fg); font-size: 13px; font-weight: 600; }
 .fg-pill { fill: var(--muted-bg); }
 .fg-pill-text { fill: var(--muted); font-size: 11px; font-weight: 600; }
@@ -43,3 +50,6 @@
 .fg-hit { fill: none; stroke: transparent; stroke-width: 10; }
 .fg-arrow { fill: var(--muted); }
 .fg-edge:hover .fg-line { stroke: var(--accent); } .fg-edge:hover .fg-arrow { fill: var(--accent); }
+/* the places of the preview and of the answer take no room while they are empty */
+.flow-form > :is(.flow-preview, .flow-result):empty { margin: calc(-1 * var(--space-3)) 0 0; }
+#flow-branch { margin-right: var(--space-1); }

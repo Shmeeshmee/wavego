@@ -36,3 +36,25 @@ func TestLookWords(t *testing.T) {
 		t.Errorf("no peaks show %q", got)
 	}
 }
+
+// TestFlowPlanNamesItsRun: the table of a flow's plans shows a run by its title, and by its id once it is gone.
+func TestFlowPlanNamesItsRun(t *testing.T) {
+	t.Parallel()
+	tm, err := flowsTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := func(title string) string {
+		var b strings.Builder
+		row := FlowRow{ID: "f1", Plans: []FlowPlanRow{{Name: "v1", Run: "v1-x", RunURL: "/runs/v1-x", RunTitle: title}}}
+		if err := tm.ExecuteTemplate(&b, "flow-body", row); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	for title, want := range map[string]string{"A title": "A title", "": "v1-x"} {
+		if w := `<a href="/runs/v1-x" title="v1-x">` + want + `</a>`; !strings.Contains(h(title), w) {
+			t.Errorf("no %s", w)
+		}
+	}
+}
