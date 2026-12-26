@@ -11,6 +11,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/detach"
+	"github.com/Shmeeshmee/wavego/internal/gitx"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
@@ -127,6 +128,31 @@ func Create(ctx context.Context, d Deps, in CreateIn) (CreateOut, error) {
 		add("the repository %s has no remote: a flow pushes its runs and lands their pull requests", root)
 	} else {
 		remote = remoteName(ctx, d.Runner, root)
+	}
+	// Each plan's feature branch on the remote (v2.32 SPEC S7).
+	if d.Repo != nil && d.Repo.HasRemote() {
+		target := remote + "/" + defaultBranch(ctx, d.Runner, root, remote)
+		checked := map[string]bool{}
+		for _, n := range names {
+			pl := loaded[n]
+			if pl == nil || checked[pl.Prefix] {
+				continue
+			}
+			checked[pl.Prefix] = true
+			feature := "feat/" + pl.Prefix
+			from := target // the run cuts a missing branch from the flow's target, made from the default branch
+			if d.Repo.BranchExists(feature) {
+				from = feature
+			}
+			warning, err := gitx.CheckRemoteBranch(d.Repo, feature, from)
+			if err != nil {
+				add("plan %s: %v", n, err)
+			}
+			if warning != "" {
+				fmt.Fprintf(d.Out, "warning: plan %s: %s\n", n, warning)
+				break // the remote is one for all plans
+			}
+		}
 	}
 	if d.Forge == nil {
 		add("no forge: a flow lands pull requests through gh")

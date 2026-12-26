@@ -184,10 +184,33 @@ func prepare(d Deps, o Options, checks bool) (*runner, error) {
 	if err := r.checkActive(); err != nil {
 		return nil, err
 	}
+	from := cutFrom(o, p.Base)
+	if r.d.Repo.BranchExists(r.feature) {
+		from = r.feature
+	}
+	if err := r.checkRemote(from); err != nil {
+		return nil, err
+	}
 	if err := r.placeCheckout(); err != nil {
 		return nil, err
 	}
 	return r, nil
+}
+
+// checkRemote refuses a run that pushes when the remote has the feature branch with commits none of tips has
+// (v2.32 SPEC S7); a remote that cannot be read is a note.
+func (r *runner) checkRemote(tips ...string) error {
+	if !r.pushing() {
+		return nil
+	}
+	warning, err := gitx.CheckRemoteBranch(r.d.Repo, r.feature, tips...)
+	if err != nil {
+		return core.UsageErr(err)
+	}
+	if warning != "" {
+		r.notes = append(r.notes, warning)
+	}
+	return nil
 }
 
 // findCheckout sets the run checkout of a run whose start placed it already (the detached supervisor): the
@@ -640,6 +663,11 @@ func (r *runner) loop(ctx context.Context, first int, rp *resumePlan) error {
 	}
 	r.stopIdleContainers()
 
+	if rp != nil {
+		if stop := r.publishLeft(first); stop != "" {
+			return r.finish(core.RunStopped, stop)
+		}
+	}
 	for n := first; n <= len(r.batches); n++ {
 		var m *resumePlan
 		if rp != nil && n == rp.first {
@@ -653,22 +681,49 @@ func (r *runner) loop(ctx context.Context, first int, rp *resumePlan) error {
 			return r.finish(core.RunInterrupted, fmt.Sprintf("drained after batch %d", n))
 		}
 	}
-	r.complete()
+	if stop := r.complete(); stop != "" {
+		return r.finish(core.RunStopped, stop)
+	}
 	return r.finish(core.RunFinished, "")
 }
 
 // complete ends a run whose batches are all integrated (SPEC §7): the plan folder is archived and removed,
-// then the final push and pull request, then the purge after the run and purge.done; run.finished follows.
-func (r *runner) complete() {
+// then the final push and pull request, then the purge after the run and purge.done; run.finished follows. A
+// push that failed ends it there: the plan folder is put back for the resume, and stop is why the run stops
+// (v2.32 SPEC S7).
+func (r *runner) complete() (stop string) {
 	r.purgePlan()
 	// A resume that found every batch integrated publishes the last batch here too: it never was.
 	if last := len(r.batches); last > 0 {
-		r.publishBatch(last)
+		if stop := r.publishBatch(last); stop != "" {
+			r.restorePlan()
+			return stop
+		}
 	}
 	if r.pr == core.PRPlan {
 		r.openPlanPR()
 	}
 	r.purgeAfter()
+	return ""
+}
+
+// restorePlan reverts the commit that removed the plan folder: a resume reads a repository plan from the
+// feature branch. A revert, not a reset, since the branch may be on the remote already.
+func (r *runner) restorePlan() {
+	if r.planCommit == "" {
+		return
+	}
+	_, stderr, code, err := r.d.Runner.Run(context.Background(), r.work, "git", "revert", "--no-edit", r.planCommit)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("git revert exited %d: %s", code, strings.TrimSpace(stderr))
+	}
+	if err != nil {
+		r.warn(0, "", fmt.Sprintf("putting the plan folder %s back failed: %v; run `git revert %s` on %s before the resume",
+			r.plan.Dir, err, r.planCommit, r.feature))
+		return
+	}
+	r.say("the plan folder %s is back on %s for the resume", r.plan.Dir, r.feature)
+	r.planCommit, r.planArchive = "", ""
 }
 
 // finish writes run.finished, clears the active run of a finished run, and returns the run's error.
@@ -918,12 +973,17 @@ func (r *runner) runBatch(n int, rp *resumePlan) (status, reason string) {
 	// The wiring: notes of the batch are carried to the briefs of the last batch (v1.9 SPEC §4).
 	r.emitData(core.EvBatchFinished, n, "", core.BatchFinishedData{OK: true, Wiring: r.wiring(n)})
 	if err := r.reload(n); err != nil {
-		r.publishBatch(n)
-		return core.RunStopped, err.Error()
+		why := err.Error()
+		if stop := r.publishBatch(n); stop != "" {
+			why += "; " + stop
+		}
+		return core.RunStopped, why
 	}
 	// The last batch is published by complete, after the plan folder is removed.
 	if n < len(r.batches) {
-		r.publishBatch(n)
+		if stop := r.publishBatch(n); stop != "" {
+			return core.RunStopped, stop
+		}
 	}
 	return "", ""
 }
