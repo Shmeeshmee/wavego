@@ -36,7 +36,7 @@ const KindIntegration = TypeIntegration
 // hasIntegration reports whether one of the packages is an integration session.
 func hasIntegration(ps []HistoryPkg) bool {
 	for i := range ps {
-		if isIntegration(ps[i].ID) {
+		if ps[i].session() {
 			return true
 		}
 	}
@@ -46,7 +46,7 @@ func hasIntegration(ps []HistoryPkg) bool {
 // pkgType is the type of a package as the filter and the insights name it: its own, TypeIntegration for an
 // integration session, else "" (none).
 func pkgType(p *HistoryPkg) string {
-	if isIntegration(p.ID) {
+	if p.session() {
 		return TypeIntegration
 	}
 	return p.Type

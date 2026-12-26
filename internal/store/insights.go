@@ -46,7 +46,7 @@ func runCause(l *HistoryLine) string {
 
 // pkgCause is why a package failed, by the stage it stopped at, or "".
 func pkgCause(p *HistoryPkg) string {
-	if isIntegration(p.ID) {
+	if p.session() {
 		if p.Verdict == core.PkgFailed {
 			return CauseIntegration
 		}

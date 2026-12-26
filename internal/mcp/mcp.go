@@ -893,6 +893,19 @@ type pkgOut struct {
 	// Progress is, for a running package, "last progress 2 min ago (CPU)" (v2.5 SPEC §2); empty when none
 	// is known.
 	Progress string `json:"progress,omitempty"`
+	// A graph run's package (v2.33 SPEC G5): the packages it still waits on, how many wait on it, directly or
+	// not, and whether it is merged; a done one that is not waits for its merge.
+	WaitsOn []core.PackageID `json:"waits_on,omitempty"`
+	HoldsUp int              `json:"holds_up,omitempty"`
+	Merged  bool             `json:"merged,omitempty"`
+}
+
+// joinOut is a join session of a graph run.
+type joinOut struct {
+	Name   string `json:"name"`   // "join 1"; its report is wave_report's pkg "join-1"
+	Status string `json:"status"` // running | done | failed | interrupted
+	Why    string `json:"why"`    // conflict | check | notes
+	Reason string `json:"reason,omitempty"`
 }
 
 type batchOut struct {
@@ -902,6 +915,7 @@ type batchOut struct {
 	Packages    []pkgOut       `json:"packages,omitempty"`
 	Counts      map[string]int `json:"counts,omitempty"` // when the packages are left out for size
 	More        int            `json:"more,omitempty"`   // packages left out
+	Joins       []joinOut      `json:"joins,omitempty"`  // a graph run's join sessions
 }
 
 type runOut struct {
@@ -1139,11 +1153,13 @@ func statusOut(st core.RunState, pos map[string]int, now time.Time) runOut {
 	if st.Questions > 0 && (st.Status == core.RunRunning || st.Status == core.RunDraining) {
 		o.StatusText = report.StatusLine(st) + "; " + report.QuestionsText(st.Questions)
 	}
+	holds := report.HoldsUp(st)
 	for _, b := range st.Batches {
 		active := st.Status == core.RunRunning || st.Status == core.RunDraining
 		bo := batchOut{N: b.N, Status: b.Status, Integration: integrationState(b, active)}
 		for _, p := range b.Packages {
-			po := pkgOut{ID: string(p.ID), Status: p.Status, Stage: p.Stage, Reason: oneLine(p.Reason, 120)}
+			po := pkgOut{ID: string(p.ID), Status: p.Status, Stage: p.Stage, Reason: oneLine(p.Reason, 120),
+				WaitsOn: report.WaitsOn(st, p), HoldsUp: holds[p.ID], Merged: p.Merged}
 			if len(p.Commit) > 12 {
 				po.Commit = p.Commit[:12]
 			} else {
@@ -1159,6 +1175,10 @@ func statusOut(st core.RunState, pos map[string]int, now time.Time) runOut {
 				po.Todo = report.WaitingText(p.Stage, p.Reason)
 			}
 			bo.Packages = append(bo.Packages, po)
+		}
+		for _, j := range b.Joins {
+			bo.Joins = append(bo.Joins, joinOut{Name: report.SessionName(st, core.JoinPkg(j.K)), Status: report.JoinResult(j, active),
+				Why: j.Why, Reason: oneLine(j.Reason, 120)})
 		}
 		o.Batches = append(o.Batches, bo)
 	}
@@ -1241,6 +1261,8 @@ func (s *server) report(_ context.Context, in ReportIn) (string, error) {
 		var path string
 		if n := core.IntegrationBatch(core.PackageID(in.Pkg)); n > 0 {
 			path = filepath.Join(r.Dir(), "batches", strconv.Itoa(n), "report.md")
+		} else if j := st.Join(core.PackageID(in.Pkg)); j != nil {
+			path = filepath.Join(core.JoinDir(r.Dir(), j.K), "report.md")
 		} else {
 			if st.Pkg(core.PackageID(in.Pkg)) == nil {
 				return "", fmt.Errorf("run %s has no package %s; wave_status lists them", st.ID, in.Pkg)
@@ -1284,6 +1306,9 @@ func (s *server) report(_ context.Context, in ReportIn) (string, error) {
 func statusLine(st core.RunState, id core.PackageID) string {
 	if p := st.Pkg(id); p != nil {
 		return "status " + p.Status
+	}
+	if j := st.Join(id); j != nil {
+		return "status " + j.Status
 	}
 	return "status unknown"
 }

@@ -30,7 +30,7 @@ func firstTime(p *HistoryPkg) bool {
 	if p.Sessions != 1 || p.Verdict != core.PkgDone {
 		return false
 	}
-	if isIntegration(p.ID) {
+	if p.session() {
 		return true
 	}
 	for _, c := range p.Checks {

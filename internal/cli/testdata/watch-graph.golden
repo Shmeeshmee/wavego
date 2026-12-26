@@ -1,0 +1,11 @@
+run 20260105-100000-demo  example-app  feat/demo
+status running  1 of 4 packages merged  cost $0.50  running for 1h15m
+
+BATCH  PACKAGE  STATE    TIME   TOOL                             TOKENS  MEMORY
+1      1.1      done     -      merged                           0       -
+1      1.2      done     -      waits for its merge, holds up 1  0       -
+1      2.1      running  1h15m  holds up 1                       0       -
+1      2.2      pending  -      waits on 1.2, 2.1                0       -
+1      join 1   running  1h15m  a merge conflicts                1.0k    -
+
+queue: no session waits for memory.
