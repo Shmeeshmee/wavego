@@ -1,7 +1,6 @@
 /* wavego page: the questions to the owner (v2.12 SPEC Q9): the Questions view and the questions of the run page and the Tickets page. */
 .questions { list-style: none; margin: 0; padding: 0; }
 .question { margin: 0 0 var(--space-4); min-width: 0; overflow-wrap: anywhere; }
-.question.card + .question.card { margin-top: 0; }
 .question:target { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-s); }
 li.q-default { padding: var(--space-4) 0; margin: 0; border-top: 1px solid var(--line); }
 .card .q-title { margin: 0 0 var(--space-2); font-size: var(--text); color: var(--fg); }
@@ -14,10 +13,12 @@ li.q-default { padding: var(--space-4) 0; margin: 0; border-top: 1px solid var(-
 .question .triage dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .q-flow-waits { margin: var(--space-3) 0; }
 .q-resume { margin: var(--space-3) 0 0; }
-.q-box { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-start; margin-top: var(--space-3); }
+.q-box { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-3); }
 .q-box .q-input { flex: 1 1 28em; min-width: 0; min-height: 3em; max-height: 60vh; font: inherit; field-sizing: content; }
 .q-box .q-result { flex-basis: 100%; margin: 0; }
 .q-answered .q-input, .q-answered .q-send { opacity: .5; }
+/* on the run page the groups stand under the heading "Questions" */
+#run-questions .q-head > h2 { font-size: var(--text); }
 /* a heading with the buttons for all of its questions */
 .q-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .q-head > h2 { margin: 0; }

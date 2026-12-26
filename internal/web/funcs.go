@@ -47,6 +47,7 @@ var funcs = template.FuncMap{
 	"plural":      plural,
 	"statusTitle": statusTitle,
 	"count":       countWords,
+	"took":        tookText,
 	"short":       shortInt,
 	"exact":       func(n int64) string { return fmtInt(n) },
 }

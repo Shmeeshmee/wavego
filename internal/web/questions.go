@@ -59,6 +59,8 @@ type QuestionRow struct {
 	PkgURL   string `json:"pkg_url,omitempty"`
 	Issue    int    `json:"issue,omitempty"`
 	IssueURL string `json:"issue_url,omitempty"`
+	// IssueText names the issue for a person: "issue #12", or a Jira ticket's key.
+	IssueText string `json:"-"`
 	// Flow, Plan, PR and PRURL are a flow question's (v2.14 SPEC F4): the flow, its stuck plan and its pull
 	// request; FlowURL the flows page.
 	Flow     string `json:"flow,omitempty"`
@@ -164,6 +166,12 @@ func (s *Server) questionRow(q core.Question, c *questionContext) QuestionRow {
 	}
 	if !webURL(r.IssueURL) {
 		r.IssueURL = ""
+	}
+	if r.Issue != 0 {
+		r.IssueText = "issue #" + strconv.Itoa(r.Issue)
+		if t, ok := c.ticket(q.Project, q.Issue); ok && t.Key != "" {
+			r.IssueText = t.Key
+		}
 	}
 	r.When, r.Heading = s.ago(q.Asked), c.heading(q, r)
 	if q.Kind == core.QuestionPackage || q.Kind == core.QuestionTicket {

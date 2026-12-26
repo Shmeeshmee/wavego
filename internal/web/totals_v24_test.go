@@ -119,7 +119,7 @@ func TestQueueTotals(t *testing.T) {
 		}
 	}
 	rc := strings.Join(cellTexts(p.RecentTotal), " | ")
-	for _, w := range []string{fmt.Sprintf("$%.2f (33 partial)", cost), shortInt(tokens), "33m0s in sessions", "merged"} {
+	for _, w := range []string{fmt.Sprintf("$%.2f (33 partial)", cost), shortInt(tokens), "33 min in sessions", "merged"} {
 		if !strings.Contains(rc, w) {
 			t.Errorf("recent total %q lacks %q", rc, w)
 		}
@@ -179,7 +179,7 @@ func TestRunPageTotals(t *testing.T) {
 	a.merge(b)
 	r := a.row(3)
 	want := []string{"Total of 4 packages", "2 done, 1 not done, 1 held",
-		"in 1.2M, out 30,100, cache read 25.0M, cache write 2.1M", "1m30s", "28.3M", "$41.20 (2 partial)", "5G", ""}
+		"in 1.2M, out 30,100, cache read 25.0M, cache write 2.1M", "1 min", "28.3M", "$41.20 (2 partial)", "5G", ""}
 	if got := cellTexts(r); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("package total\n got %q\nwant %q", got, want)
 	}

@@ -146,6 +146,8 @@ func (p QueuePage) head() (string, string, bool) { return "Queue", "queue", p.Li
 
 // PkgRow is one package (or integration) of a run.
 type PkgRow struct {
+	// Title is the package's title in the plan the run keeps; empty when it keeps none (v2.28).
+	Title      string  `json:"title,omitempty"`
 	ID         string  `json:"id"`
 	Status     string  `json:"status"`
 	Stage      string  `json:"stage,omitempty"`
@@ -1018,7 +1020,12 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	queued := queuedOf(evs)
+	queued, titles := queuedOf(evs), map[core.PackageID]string{}
+	if plan := planOfRun(run.Dir()); plan != nil {
+		for _, pk := range plan.Packages {
+			titles[pk.ID] = pk.Title
+		}
+	}
 	sum := s.summary(st)
 	p := RunPage{Run: s.runRow(sum), Repo: st.Repo, Plan: st.Plan, Batches: []BatchRow{},
 		PullRequests: []LandPRRow{}, Events: []EventRow{}, Live: !report.EndedEvents(evs), Sort: order}
@@ -1073,6 +1080,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 		var use core.Usage
 		for _, ps := range b.Packages {
 			row := s.pkgRow(ps)
+			row.Title = titles[ps.ID]
 			row.noteQueued(queued)
 			row.noteBudget(budgets[ps.ID], ps, margin)
 			use = use.Add(ps.Session.Usage)
@@ -1699,11 +1707,11 @@ func activeTotal(n, shown int, t core.Totals, running []LeaseRow) *TotalRow {
 // recentTotal is the total row of recent runs, under the columns Run, Status and When, Took, Packages, Cost,
 // Tokens and Remove: runs; merged pull requests and session time; wall time (summed); packages done; cost; tokens.
 func recentTotal(n, shown int, t core.Totals) *TotalRow {
-	wall, tok := textCell(fmtDur(t.Wall)), tokensCell(t.Tokens.Total())
+	wall, tok := textCell(tookWords(t.Wall)), tokensCell(t.Tokens.Total())
 	wall.Num, wall.Opt, tok.Opt = true, true, true
 	wall.Title = "wall time summed over the runs"
 	return newTotal(n, shown, "run", "runs", 1).add(
-		spanCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged, "+fmtDur(t.Session)+" in sessions", 2),
+		spanCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged, "+tookWords(t.Session)+" in sessions", 2),
 		wall, TotalCell{Text: fmt.Sprintf("%s of %s", fmtInt(int64(t.Done)), fmtInt(int64(t.Done+t.NotDone))), Num: true,
 			Title: "packages done"},
 		costCell(t.Cost, t.Partial), tok, blankCell(1))
@@ -1818,7 +1826,7 @@ func (a pkgSum) row(shown int) *TotalRow {
 		peak.Text, peak.Title = fmtBytes(a.peak), "the highest peak of a session, not a sum"
 	}
 	return t.add(textCell(fmt.Sprintf("%d done, %d not done, %d held", a.done, a.notDone, a.held)),
-		tokensSplit(a.usage, 4), numCell(fmtDur(a.session)), tokensCell(a.usage.Total()), costCell(a.usage.CostUSD, a.partial),
+		tokensSplit(a.usage, 4), numCell(tookWords(a.session)), tokensCell(a.usage.Total()), costCell(a.usage.CostUSD, a.partial),
 		peak, blankCell(3))
 }
 
@@ -1951,11 +1959,11 @@ func sizeOne(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// PeaksText is the last peaks, newest last; "-" when there is none.
+// PeaksText is the last peaks, newest last; "" when there is none.
 func (e EstimateView) PeaksText() string {
 	peaks := e.Peaks[max(len(e.Peaks)-lastPeaks, 0):]
 	if len(peaks) == 0 {
-		return "-"
+		return ""
 	}
 	s := peaksList(peaks)
 	if len(e.Peaks) > len(peaks) {

@@ -7,7 +7,7 @@
 
 {{/* q-sessions: running sessions (LeaseRows), one line each */}}
 {{define "q-sessions"}}<ul class="q-sessions">
-{{range .}}<li title="{{.ID}}, process {{.PID}}"><strong>{{template "q-pkg" .}}</strong> <span class="meta">{{.Kind}}, running for {{.For}}, {{bytes .Estimate}} of memory</span>{{if .Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}</li>
+{{range .}}<li title="{{.ID}}, process {{.PID}}"><strong>{{template "q-pkg" .}}</strong> <span class="meta">{{.Kind}}, running for {{took .For}}, {{bytes .Estimate}} of memory</span>{{if .Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}</li>
 {{end}}</ul>{{end}}
 
 {{/* q-plans: rows of stored plans */}}
@@ -22,7 +22,7 @@
 <section id="queue-head">
 <h1>Queue <span class="heading-sub">{{.Line}}</span></h1>
 {{if .QueueError}}<p class="error">Queue: {{.QueueError}}</p>{{end}}
-{{with .Paused}}<p class="error">Queue paused until {{.Until}} ({{.For}} to go){{if .Reason}}: {{.Reason}}{{end}}. No session starts until then; running sessions go on.</p>{{end}}
+{{with .Paused}}<p class="error">Queue paused until {{.Until}} ({{took .For}} to go){{if .Reason}}: {{.Reason}}{{end}}. No session starts until then; running sessions go on.</p>{{end}}
 </section>
 
 <section id="now">
@@ -30,7 +30,7 @@
 {{range .Now}}<article class="card project-card now q-now {{projectClass .Run.Project}}" id="now-{{.Run.ID}}">
 <h3>{{template "heading" .Run.Heading}}</h3>
 {{template "progress" .Progress}}
-<p class="q-facts">{{template "status" .Run.Status}}{{with .Batch}} <span>{{.}}</span>{{end}} <span>{{.Done}} of {{count .Total "package" "packages"}} done</span>{{with .Run.Duration}} <span>{{.}} so far</span>{{end}} <span>{{cost .Run.CostUSD}}{{if .Run.Budget}} of {{cost .Run.Budget}}{{end}}</span>{{with .Finish}} <span>{{.}}</span>{{end}}{{if .Questions}} <a class="link" href="/questions?run={{.Run.ID}}">{{.QuestionsText}}</a>{{end}}</p>
+<p class="q-facts">{{template "status" .Run.Status}}{{with .Batch}} <span>{{.}}</span>{{end}} <span>{{.Done}} of {{.TotalText}} done</span>{{with .Run.Duration}} <span>{{took .}} so far</span>{{end}} <span>{{cost .Run.CostUSD}}{{if .Run.Budget}} of {{cost .Run.Budget}}{{end}}</span>{{with .Finish}} <span>{{.}}</span>{{end}}{{if .Questions}} <a class="link" href="/questions?run={{.Run.ID}}">{{.QuestionsText}}</a>{{end}}</p>
 {{with .Run.Reason}}<p class="why">{{.}}</p>{{end}}
 {{if .Sessions}}{{template "q-sessions" .Sessions}}{{else}}<p class="empty">No session of it runs at the moment.</p>{{end}}
 </article>
@@ -54,7 +54,7 @@
 <table class="table data-table leases">
 <thead><tr><th>Package</th><th>Project</th><th class="num">Memory</th><th class="num">Waited</th><th>Why</th></tr></thead>
 <tbody>
-{{range slice .Waiting .WaitingPager.From .WaitingPager.To}}<tr title="{{.ID}}, process {{.PID}}"><td>{{template "q-pkg" .}} <span class="meta">{{.Kind}}</span></td><td><span class="{{projectClass .Project}}"><span class="dot"></span>{{.Project}}</span></td><td class="num">{{bytes .Estimate}}</td><td class="num">{{.For}}</td><td>{{.Why}}</td></tr>
+{{range slice .Waiting .WaitingPager.From .WaitingPager.To}}<tr title="{{.ID}}, process {{.PID}}"><td>{{template "q-pkg" .}} <span class="meta">{{.Kind}}</span></td><td><span class="{{projectClass .Project}}"><span class="dot"></span>{{.Project}}</span></td><td class="num">{{bytes .Estimate}}</td><td class="num">{{took .For}}</td><td>{{.Why}}</td></tr>
 {{end}}</tbody>
 </table>
 {{template "pager" .WaitingPager}}
@@ -74,7 +74,7 @@
 <tbody>
 {{range .Recent}}<tr data-removable><td><div class="q-first">{{template "pick" .Remove}}{{template "heading" .Heading}}</div></td>
 <td>{{template "status" .Status}}{{if not .Read}} <span class="mark" title="its report has not been opened yet">new</span>{{end}}{{with .After}} <span class="why q-why">after <a href="/runs/{{.}}">{{.}}</a></span>{{end}}{{with .Reason}} <span class="why q-why" title="{{.}}">{{.}}</span>{{end}}</td>
-<td>{{template "ago" .When}}</td><td class="num q-opt">{{.Duration}}</td><td class="num"{{if .Failed}} title="{{.Failed}} failed"{{end}}>{{.Done}} of {{.Packages}}</td><td class="num">{{cost .CostUSD}}</td><td class="num q-opt" title="{{int .Tokens}} tokens">{{short .Tokens}}</td><td class="q-act">{{template "remove" .Remove}}</td></tr>
+<td>{{template "ago" .When}}</td><td class="num q-opt">{{took .Duration}}</td><td class="num"{{if .Failed}} title="{{.Failed}} failed"{{end}}>{{.Done}} of {{.Packages}}</td><td class="num">{{cost .CostUSD}}</td><td class="num q-opt" title="{{int .Tokens}} tokens">{{short .Tokens}}</td><td class="q-act">{{template "remove" .Remove}}</td></tr>
 {{end}}</tbody>
 {{with .RecentTotal}}<tfoot><tr><td><strong>{{.Label}}</strong>{{with .Page}} <span class="why">({{.}})</span>{{end}}</td>{{range .Cells}}<td class="{{if .Num}}num{{end}}{{if .Opt}} q-opt{{end}}"{{if gt .Span 1}} colspan="{{.Span}}"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{.Text}}</td>{{end}}</tr></tfoot>
 {{end}}</table>

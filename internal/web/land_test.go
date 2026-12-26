@@ -81,7 +81,7 @@ func TestRunPageEventsArePaged(t *testing.T) {
 	if p.Events[0].Seq != 364 || p.Events[49].Seq != 315 {
 		t.Fatalf("first page runs from seq %d to %d", p.Events[0].Seq, p.Events[49].Seq)
 	}
-	body := f.page(t, "/runs/"+r.ID(), "Events (364)", `href="?events_from=313"`, `<details id="events-list">`)
+	body := f.page(t, "/runs/"+r.ID(), `Events <span class="tally">364</span>`, `href="?events_from=313"`, `<details id="events-list">`)
 	if n := strings.Count(body, "<tr><td class=\"num\">"); n != EventsPage {
 		t.Fatalf("the page renders %d event rows", n)
 	}

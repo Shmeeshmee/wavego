@@ -39,6 +39,17 @@ func (c NowCard) QuestionsText() string {
 	return strconv.Itoa(c.Questions) + " questions wait for your answer"
 }
 
+// TotalText counts what the run works on: packages, a test run's areas, a land's pull requests.
+func (c NowCard) TotalText() string {
+	switch c.Run.Kind {
+	case core.RunKindTest:
+		return countWords(c.Total, "area", "areas")
+	case core.RunKindLand:
+		return countWords(c.Total, "pull request", "pull requests")
+	}
+	return countWords(c.Total, "package", "packages")
+}
+
 // Progress is the card's bar.
 func (c NowCard) Progress() Progress {
 	return Progress{Done: c.Done, Running: c.Working, Failed: c.Failed, Total: c.Total}

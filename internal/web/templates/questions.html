@@ -17,14 +17,14 @@
 {{end}}
 
 {{define "qgroups"}}<section id="q-waiting" class="q-group">
-<div class="q-head"><h2>Waiting on you <span class="meta q-count">({{len .Waiting}})</span></h2>{{template "qbulk" .RemoveOld}}</div>
+<div class="q-head"><h2>Waiting on you <span class="tally">{{len .Waiting}}</span></h2>{{template "qbulk" .RemoveOld}}</div>
 {{if .RemoveOld}}<p class="meta q-bulk-note js-only">Old ones: tickets and stopped runs that asked more than 3 days ago.</p>
 {{end}}{{if .Waiting}}<ul class="questions">
 {{range .Waiting}}{{template "qitem" .}}{{end}}</ul>
 {{else}}<p class="empty">{{.NoneWaiting}}</p>
 {{end}}</section>
 <section id="q-review" class="q-group">
-<div class="q-head"><h2>To review <span class="meta q-count">({{len .Review}})</span></h2>{{template "qbulk" .RemoveAll}}</div>
+<div class="q-head"><h2>To review <span class="tally">{{len .Review}}</span></h2>{{template "qbulk" .RemoveAll}}</div>
 {{range .Groups}}<div class="q-run card project-card {{projectClass .Heading.Project}}">
 <details id="q-run-{{.Run}}"{{if .Open}} open{{end}}><summary>{{template "heading" .Heading}} <span class="tally" title="defaults to review">{{.Count}}</span></summary>
 <ul class="questions">
@@ -42,7 +42,7 @@
 
 {{define "qitem"}}<li class="question q-{{.Kind}}{{if ne .Kind "default"}} card project-card {{projectClass .Project}}{{end}}" id="{{.ID}}" data-id="{{.ID}}" data-kind="{{.Kind}}" data-removable>
 {{if ne .Kind "default"}}<h3 class="q-title">{{template "heading" .Heading}}</h3>
-{{end}}<p class="meta q-where">{{if ne .Kind "default"}}<span class="badge {{if .Blocking}}badge-waiting{{else}}badge-muted{{end}}">{{.Kind}}</span>{{end}}{{if .Issue}} issue {{if .IssueURL}}<a href="{{.IssueURL}}">#{{.Issue}}</a>{{else}}#{{.Issue}}{{end}} &middot;{{end}}{{if .Pkg}}{{if ne .Kind "package"}} package{{end}} <a href="{{.PkgURL}}">{{.Pkg}}</a> &middot;{{end}}{{if and .Run (ne .Kind "default")}} run <a href="{{.RunURL}}">{{.Run}}</a> &middot;{{end}}{{if .Flow}} <a href="{{.FlowURL}}">{{.Flow}}</a> &middot; plan {{.Plan}}{{if .PRURL}} &middot; pull request <a href="{{.PRURL}}">{{if .PR}}#{{.PR}}{{else}}{{.PRURL}}{{end}}</a>{{else if .PR}} &middot; pull request #{{.PR}}{{end}} &middot;{{end}}{{if .When.Exact}} asked {{template "ago" .When}}{{end}}</p>
+{{end}}<p class="meta q-where">{{if ne .Kind "default"}}<span class="badge {{if .Blocking}}badge-waiting{{else}}badge-muted{{end}}">{{.Kind}}</span>{{end}}{{if .Issue}} {{if .IssueURL}}<a href="{{.IssueURL}}">{{.IssueText}}</a>{{else}}{{.IssueText}}{{end}} &middot;{{end}}{{if .Pkg}}{{if ne .Kind "package"}} package{{end}} <a href="{{.PkgURL}}">{{.Pkg}}</a> &middot;{{end}}{{if and .Run (ne .Kind "default")}} run <a href="{{.RunURL}}">{{.Run}}</a> &middot;{{end}}{{if .Flow}} <a href="{{.FlowURL}}">{{.Flow}}</a> &middot; plan {{.Plan}}{{if .PRURL}} &middot; pull request <a href="{{.PRURL}}">{{if .PR}}#{{.PR}}{{else}}{{.PRURL}}{{end}}</a>{{else if .PR}} &middot; pull request #{{.PR}}{{end}} &middot;{{end}}{{if .When.Exact}} asked {{template "ago" .When}}{{end}}</p>
 {{if .Items}}<ol class="q-text q-items">{{range .Items}}<li>{{.}}</li>{{end}}</ol>
 {{else}}<div class="q-text">{{.Text}}</div>
 {{end}}{{if .Default}}<p class="q-default"><span class="meta">Default:</span> {{.Default}}</p>{{end}}

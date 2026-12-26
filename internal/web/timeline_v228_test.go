@@ -77,7 +77,7 @@ func TestTimelineCutsAPause(t *testing.T) {
 	if !resumed {
 		t.Errorf("no tick where the work goes on: %+v", v.Ticks)
 	}
-	if got := strings.Join(v.Summary, ", "); got != "Wall time 28h40m0s, working time 1h40m0s, session time 2h10m0s, speed-up 1.3×, at most 2 sessions at once" {
+	if got := strings.Join(v.Summary, ", "); got != "Wall time 28 h 40 min, working time 1 h 40 min, session time 2 h 10 min, speed-up 1.3×, at most 2 sessions at once" {
 		t.Errorf("summary %q", got)
 	}
 }
@@ -231,7 +231,7 @@ func TestTimelineCutsQueuedAndPaused(t *testing.T) {
 			t.Errorf("a clipped bar lost its real times: %s", q.Title)
 		}
 	}
-	if got := strings.Join(v.Summary, ", "); !strings.Contains(got, "working time 2h0m0s") {
+	if got := strings.Join(v.Summary, ", "); !strings.Contains(got, "working time 2 h") {
 		t.Errorf("summary %q", got)
 	}
 }
@@ -254,7 +254,7 @@ func TestTimelineCutsAStop(t *testing.T) {
 	if len(v.Gaps) != 1 || v.Gaps[0].Label != "idle 27 h" || len(v.Rows[0].Bars) != 2 || len(v.Rows[1].Bars) != 3 {
 		t.Fatalf("gaps %+v, rows %+v", v.Gaps, v.Rows)
 	}
-	if got := strings.Join(v.Summary, ", "); !strings.HasPrefix(got, "Wall time 28h40m0s, working time 2h0m0s, session time 2h30m0s, speed-up 1.2×") {
+	if got := strings.Join(v.Summary, ", "); !strings.HasPrefix(got, "Wall time 28 h 40 min, working time 2 h, session time 2 h 30 min, speed-up 1.2×") {
 		t.Errorf("summary %q", got)
 	}
 }
@@ -307,7 +307,7 @@ func TestTimelineOfAResumedRun(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
-	for _, w := range []string{">idle 27 h</text>", "working time 2h0m0s", "session time 3h30m0s"} {
+	for _, w := range []string{">idle 27 h</text>", "working time 2 h", "session time 3 h 30 min"} {
 		if !strings.Contains(body, w) {
 			t.Errorf("no %q in\n%s", w, body)
 		}

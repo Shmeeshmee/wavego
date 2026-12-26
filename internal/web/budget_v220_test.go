@@ -230,7 +230,7 @@ func TestPackagePageBudgetAndUnused(t *testing.T) {
 		`<dd class="turns">63 turns</dd>`,
 		`<dt>Turn budget</dt><dd class="turn-budget error">40 turns <span class="why">(estimate)</span>`,
 		`<dt>Wrapped up</dt><dd class="wrap-up">` + n.WrapUp + `</dd>`,
-		`<h3>Inlined and never used (2)</h3>`,
+		`<h3>Inlined and never used <span class="tally">2</span></h3>`,
 		`<code>internal/x.go</code> <span class="why">1.0 KB</span>`,
 		`<code>docs/SPEC.md</code> <span class="why">2.0 KB</span>`,
 	} {
@@ -242,7 +242,7 @@ func TestPackagePageBudgetAndUnused(t *testing.T) {
 	// 1.2: within its budget, not wrapped up, every inlined file used
 	body = html.UnescapeString(getOK(t, s, "/runs/"+id+"/1.2"))
 	for _, want := range []string{`<dd class="turn-budget">30 turns <span class="why">(column)</span>`,
-		`<h3>Inlined and never used (0)</h3>`, "The sessions used every inlined file."} {
+		`<h3>Inlined and never used <span class="tally">0</span></h3>`, "The sessions used every inlined file."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("1.2 page lacks %q", want)
 		}

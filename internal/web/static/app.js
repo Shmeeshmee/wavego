@@ -352,6 +352,10 @@
 
   var body = document.body;
   var served = {};
+  // on a phone the navigation scrolls sideways: the tab of this page is brought into view
+  var here = document.querySelector('nav.top [aria-current]'), top = here && here.closest('nav.top');
+  if (top && here.offsetLeft + here.offsetWidth > top.clientWidth) { top.scrollLeft = here.offsetLeft - top.clientWidth / 2; }
+
   if (document.getElementById('main')) { remember(document.getElementById('main'), served); }
   var api = body.getAttribute('data-api');
   var FAST = 3000, SLOW = 15000;

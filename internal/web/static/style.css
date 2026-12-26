@@ -194,7 +194,7 @@ th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom
 th { color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
 .table tbody tr { transition: background-color .12s ease; }
 .table tbody tr:hover { background: var(--surface-2); }
-.table tbody tr:last-child td { border-bottom-color: transparent; }
+.table tbody tr:last-child :is(td, th) { border-bottom-color: transparent; }
 .num, .n, th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* a status: a dot and a word. What is over stays quiet, what runs, waits or failed has its colour */
@@ -208,7 +208,8 @@ th { color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
 .badge-failed { color: var(--failed); }
 .badge-failed::before { background: var(--failed); }
 .badge-muted { color: var(--muted); }
-:where(.badge + .badge, .badge + .ago, .badge + .why) { margin-left: var(--space-3); }
+.badge:has(+ :is(.badge, .ago, .why)) { margin-right: var(--space-3); }
+:is(.badge, .mark):has(+ .mark) { margin-right: var(--space-2); }
 
 /* a number in a pill; the navigation's badge is one */
 .tally, nav.top .badge { display: inline-block; min-width: 1.7em; padding: 0 .5em; border-radius: 999px; text-align: center; font-size: 12px; font-weight: 600; line-height: 1.6; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--muted-bg); }
@@ -241,7 +242,7 @@ a.btn-quiet:not(.btn) { padding: 6px 10px; border-radius: var(--radius-s); font-
 :where(input, select, textarea):hover { border-color: var(--muted); }
 :where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-select { appearance: none; padding-right: 30px; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; }
+select { appearance: none; padding-right: 30px; cursor: pointer; background-image: conic-gradient(from -45deg at 50% 100%, var(--muted) 90deg, transparent 0); background-position: right 11px center; background-size: 10px 5px; background-repeat: no-repeat; }
 select[multiple] { padding-right: 10px; background-image: none; }
 select option { color: var(--fg); background: var(--surface-2); }
 textarea { width: 100%; min-height: 5em; resize: vertical; field-sizing: content; }
@@ -314,8 +315,9 @@ td > .heading .heading-title { font-weight: 500; }
 .st.queued, .st.pending, .st.held, .st.waiting { color: var(--waiting); }
 .st.skipped { color: var(--muted); }
 pre { white-space: pre-wrap; word-break: break-word; margin: .2em 0; font: var(--text-sm)/1.4 var(--mono); }
-.outcome-cards { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-2) 0; }
-.outcome-cards .card { padding: var(--space-3) var(--space-4); min-width: 8em; }
+.outcome-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr)); gap: var(--space-3); margin: var(--space-2) 0; }
+.outcome-cards .card { padding: var(--space-3) var(--space-4); min-width: 0; }
+.outcome-pr dd { overflow-wrap: anywhere; }
 .outcome-cards dt { color: var(--muted); font-size: var(--text-sm); }
 .outcome-cards dd { margin: .1em 0 0; font-size: var(--fs-l); font-weight: 600; }
 details > summary { cursor: pointer; }
@@ -334,7 +336,7 @@ table.events td { font-size: var(--text-sm); }
 .transcript .kind { color: var(--muted); font-size: var(--text-sm); }
 details.thinking { color: var(--muted); margin: .4em 0; }
 details.thinking summary { font-size: var(--text-sm); }
-.mark { font-size: 12px; padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; }
+.mark { display: inline-block; font-size: 12px; padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; }
 .mark.uncapped { color: var(--waiting); }
 .mark.pressure { color: var(--failed); }
 .mark.land { color: var(--running); }
@@ -422,7 +424,7 @@ form.filter input[type="search"] { flex: 0 1 30em; min-width: 0; }
 .ov-table-wrap, .ov-runs-wrap, .cmp-scroll, .scroll, .drawer, .popover { --stick: 0px; }
 .scroll { overflow-x: auto; }
 .data-table tbody tr:hover { background: var(--surface-2); }
-.data-table .num { text-align: right; }
+.data-table .num { text-align: right; white-space: nowrap; }
 .data-table tfoot td { border-top: 1px solid var(--muted); border-bottom: 0; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 30; width: min(32em, 92vw); overflow: auto; padding: var(--space-5); background: var(--surface); border-left: 1px solid var(--line); box-shadow: calc(-1 * var(--space-2)) 0 var(--space-5) color-mix(in srgb, var(--log-bg) 70%, transparent); transition: transform .16s ease; }
 .drawer[hidden] { display: block !important; transform: translateX(100%); visibility: hidden; }
@@ -449,5 +451,6 @@ form.filter input[type="search"] { flex: 0 1 30em; min-width: 0; }
   .btn, .seg > a, .tabs a { display: inline-flex; align-items: center; }
   .card, .panel { padding: var(--space-4); }
   h1 { font-size: 22px; }
+  select { padding-top: 10px; padding-bottom: 10px; }
   .pick-bar { width: 100%; }
 }

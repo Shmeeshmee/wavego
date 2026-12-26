@@ -47,6 +47,8 @@
 .ov-cards .card { display: flex; flex-direction: column; gap: var(--space-1); }
 .ov-cards .card-label { color: var(--muted); font-size: var(--text-sm); }
 .ov-cards .card-value { font-size: var(--text-xl); line-height: 1.15; }
+/* a value in words ("none merged") is no number to read from afar */
+.ov-cards .card-value.in-words { font-size: var(--text-lg); color: var(--muted); }
 .ov-cards .card-pill { align-self: flex-start; }
 /* the pill is grey; on a card whose change is judged it is red when worse and green when better */
 .ov-cards .card-pill.bad { color: var(--failed); background: var(--failed-bg); }
@@ -90,3 +92,10 @@
 /* the runs table: the shared table style, the full width */
 .ov-runs-wrap { overflow-x: auto; }
 #ov-runs .data-table { width: 100%; }
+
+/* on a phone the numbers stand two in a row */
+@media not all and (min-width: 700px) {
+  .ov-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-cards .card { padding: var(--space-3); }
+  .ov-cards .card-value { font-size: var(--text-h1); }
+}

@@ -24,6 +24,7 @@ const comparePickerRuns = 50
 type CompareSide struct {
 	ID         string  `json:"id"`
 	Link       string  `json:"link"`
+	Title      string  `json:"title,omitempty"` // the run's title; empty when only the id names it (v2.28)
 	Project    string  `json:"project"`
 	Prefix     string  `json:"prefix"`
 	Feature    string  `json:"feature"`
@@ -311,7 +312,7 @@ func (s *Server) compareOptions(p *ComparePage) error {
 	for _, side := range []*CompareSide{p.A, p.B} {
 		if side != nil && !seen[side.ID] {
 			seen[side.ID] = true
-			p.Options = append(p.Options, CompareOption{ID: side.ID, Label: sideLabel(side.ID, side.Project, side.Status, side.Started)})
+			p.Options = append(p.Options, CompareOption{ID: side.ID, Label: sideLabel(side.Title, side.ID, side.Project, side.Status, side.Started)})
 		}
 	}
 	kept := 0
@@ -322,7 +323,7 @@ func (s *Server) compareOptions(p *ComparePage) error {
 		}
 		seen[r.ID] = true
 		kept++
-		p.Options = append(p.Options, CompareOption{ID: r.ID, Label: sideLabel(r.ID, r.Project, r.Status, fmtTime(r.Started))})
+		p.Options = append(p.Options, CompareOption{ID: r.ID, Label: sideLabel(runTitle(r), r.ID, r.Project, r.Status, fmtTime(r.Started))})
 	}
 	if kept == 0 {
 		if p.Q != "" {
@@ -334,8 +335,12 @@ func (s *Server) compareOptions(p *ComparePage) error {
 	return nil
 }
 
-func sideLabel(id, project, status, started string) string {
+// sideLabel is a run in a picker: its title first, as that is what the owner knows it by, and its id.
+func sideLabel(title, id, project, status, started string) string {
 	parts := []string{id}
+	if title != "" && title != id {
+		parts = []string{title, id}
+	}
 	if project != "" {
 		parts = append(parts, project)
 	}
@@ -368,6 +373,9 @@ func (s *Server) compareSide(id string) (*CompareSide, error) {
 	}
 	c := &CompareSide{ID: st.ID, Link: "/runs/" + url.PathEscape(st.ID), Project: st.Project, Prefix: st.Prefix,
 		Feature: st.Feature, Kind: kind, Status: st.Status, Resumes: st.Outcome.Resumes, Repo: st.Repo, Plan: st.Plan}
+	if t := runTitle(sum); t != st.ID {
+		c.Title = t
+	}
 	c.PlanTitle = st.Plan
 	if plan != nil && plan.Title != "" {
 		c.PlanTitle = plan.Title

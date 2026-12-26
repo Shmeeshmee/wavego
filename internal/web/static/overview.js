@@ -112,7 +112,8 @@
     var labels = c.labels || [];
     // the label axis writes each label clipped; Chart.js gives a category tick its index
     scales[index] = { stacked: stacked, ticks: { callback: function (v) {
-      return clip(typeof v === 'number' && labels[v] !== undefined ? labels[v] : v);
+      var room = horizontal && this && this.chart && this.chart.width; // half of a narrow card is too little for 40
+      return clip(typeof v === 'number' && labels[v] !== undefined ? labels[v] : v, room ? Math.max(12, Math.min(LABEL, Math.floor(room / 15))) : LABEL);
     } } };
     return {
       type: type,

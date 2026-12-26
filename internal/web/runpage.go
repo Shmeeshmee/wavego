@@ -27,7 +27,7 @@ func (s *Server) runView(row RunRow, sum core.RunSummary) runView {
 	if active(row.Status) {
 		v.forecast = func() *ForecastView {
 			fc, err := s.st.Query().Forecast(row.ID)
-			return forecastView(fc, err, s.loc)
+			return forecastView(fc, err, s.clk.Now(), s.loc)
 		}
 	}
 	return v
