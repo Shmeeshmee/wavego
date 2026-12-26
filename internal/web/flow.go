@@ -18,7 +18,9 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/flow"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
+	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
 // The flows page (v2.14 SPEC F1-F3): GET /flows, its data at GET /api/flows, and POST /api/flows, a page write
@@ -105,7 +107,32 @@ type FlowsPage struct {
 	Repos     []FlowChoice `json:"repos"`
 	Flows     []FlowRow    `json:"flows"`
 	Live      bool         `json:"live"` // a flow is running or stopping
+	// The page shows one tab of Flows, without the removed ones (v2.28 SPEC S2): Tab is "active" or "finished"
+	// (?tab=), Pager the finished ones' pages and Removed how many of the tab were removed. One is the flow of
+	// ?flow=, which is then shown alone, opened, whatever its tab and even when it was removed.
+	Tab     string  `json:"tab"`
+	Tabs    []Tab   `json:"tabs"`
+	Pager   Pager   `json:"pager"`
+	Removed Removed `json:"removed"`
+	One     string  `json:"flow,omitempty"`
+	shown   []FlowRow
 }
+
+// The tabs of the flows page, and how many finished flows are on one page.
+const (
+	flowTabActive   = "active"
+	flowTabFinished = "finished"
+	flowsPerPage    = 25
+)
+
+// Shown are the flows of the tab and page asked for.
+func (p FlowsPage) Shown() []FlowRow { return p.shown }
+
+// Finished reports whether the finished tab is open.
+func (p FlowsPage) Finished() bool { return p.Tab == flowTabFinished }
+
+// FinishedCount is how many flows the finished tab has.
+func (p FlowsPage) FinishedCount() int { return p.Pager.Total }
 
 func (p FlowsPage) head() (string, string, bool) { return "Flows", "flows", p.Live }
 
@@ -113,14 +140,50 @@ func (p FlowsPage) head() (string, string, bool) { return "Flows", "flows", p.Li
 func (FlowsPage) None() string        { return FlowsNone }
 func (FlowsPage) NoRepo() string      { return FlowsNoRepo }
 func (FlowsPage) NoFreePlans() string { return FlowsNoFreePlans }
+func (FlowRow) NoFreePlans() string   { return FlowsNoFreePlans }
 
-// FlowChoice is one repository of the form with its stored plans that have no unfinished run, by name.
+// FlowChoice is one repository of the form with its stored plans that have no unfinished run and were not
+// removed, by name.
 type FlowChoice struct {
 	Repo     string   `json:"repo"`
 	Project  string   `json:"project"`
 	Plans    []string `json:"plans"`
 	Selected bool     `json:"selected,omitempty"`
 	Error    string   `json:"error,omitempty"` // why its plans could not be listed
+	// Choices are Plans with their titles; Removed counts the plans the owner removed.
+	Choices []PlanChoice `json:"choices"`
+	Removed Removed      `json:"removed"`
+}
+
+// PlanChoice is a plan the form offers. Ran: a run of it finished already.
+type PlanChoice struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	Ran   bool   `json:"ran,omitempty"`
+}
+
+// Heading is the plan's name with its title as small print.
+func (c PlanChoice) Heading() Heading { return planHeading(c.Name, c.Title) }
+
+func planHeading(name, title string) Heading {
+	if title == name {
+		title = ""
+	}
+	return Heading{Title: name, Sub: title}
+}
+
+// Fresh are the plans that never finished a run, Ran those that did.
+func (c FlowChoice) Fresh() []PlanChoice { return c.choices(false) }
+func (c FlowChoice) Ran() []PlanChoice   { return c.choices(true) }
+
+func (c FlowChoice) choices(ran bool) []PlanChoice {
+	var out []PlanChoice
+	for _, p := range c.Choices {
+		if p.Ran == ran {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // FlowRow is one flow of the list.
@@ -148,11 +211,82 @@ type FlowRow struct {
 	AddPlans []string `json:"add_plans,omitempty"`
 	// Finish is when the flow will be done; nil for one that has ended or a page without FlowLive.
 	Finish *FlowFinishRow `json:"finish,omitempty"`
+	// Title and Sub are title.Flow's: the name the owner gave, with the plans' titles under it, or those titles.
+	// Finished: under the finished tab; Hidden: removed from the board, and not active; Ended when it finished or
+	// stopped, RFC 3339 (v2.28).
+	Title    string     `json:"title"`
+	Sub      string     `json:"sub,omitempty"`
+	Finished bool       `json:"finished"`
+	Hidden   bool       `json:"hidden"`
+	Ended    string     `json:"ended,omitempty"`
+	When     Ago        `json:"-"` // Ended for the page
+	Remove   *Removable `json:"-"` // nil while it is active
+}
+
+// Heading is the flow's title. The plans' titles are its small print when it has a name.
+func (r FlowRow) Heading() Heading { return Heading{Project: r.Project, Title: r.Title, Sub: r.Sub} }
+
+// Line is the heading of a finished flow's one line: the title alone.
+func (r FlowRow) Line() Heading { return Heading{Project: r.Project, Title: r.Title} }
+
+// Folded reports whether the flow is one line that opens to its card: a finished one in the list.
+func (p FlowsPage) Folded(r FlowRow) bool { return r.Finished && p.One == "" }
+
+// Going reports whether the flow runs or stops, which its card stands out with.
+func (r FlowRow) Going() bool { return r.Status == flow.FlowRunning || r.Status == flow.FlowStopping }
+
+// Merged is "7 plans merged", or "6 of 7 plans merged".
+func (r FlowRow) Merged() string {
+	n := 0
+	for _, p := range r.Plans {
+		if p.State == flow.PlanMerged {
+			n++
+		}
+	}
+	if n == len(r.Plans) {
+		return countWords(n, "plan", "plans") + " merged"
+	}
+	return fmtInt(int64(n)) + " of " + countWords(len(r.Plans), "plan", "plans") + " merged"
+}
+
+// flowLinePRs is how many pull requests a finished flow's line links.
+const flowLinePRs = 6
+
+// PRs are the plans' pull requests, for a finished flow's line; MorePRs is how many it leaves out.
+func (r FlowRow) PRs() []FlowPart {
+	all := r.allPRs()
+	return all[:min(len(all), flowLinePRs)]
+}
+
+func (r FlowRow) MorePRs() int { return max(0, len(r.allPRs())-flowLinePRs) }
+
+func (r FlowRow) allPRs() []FlowPart {
+	var out []FlowPart
+	for _, p := range r.Plans {
+		if len(p.Parts) > 0 {
+			out = append(out, p.Parts...)
+		} else if p.PR > 0 {
+			out = append(out, FlowPart{Part: 1, Of: 1, PR: p.PR, URL: p.PRURL})
+		}
+	}
+	return out
+}
+
+// Stuck are the plans that wait for something, which the card says without its details being opened.
+func (r FlowRow) Stuck() []FlowPlanRow {
+	var out []FlowPlanRow
+	for _, p := range r.Plans {
+		if p.State == flow.PlanStuck {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // FlowPlanRow is one plan of a flow: its state, its run, its land's pull request and why it is stuck.
 type FlowPlanRow struct {
 	Name        string `json:"name"`
+	Title       string `json:"title"`
 	State       string `json:"state"`
 	Badge       string `json:"-"`
 	Run         string `json:"run,omitempty"`
@@ -173,6 +307,9 @@ type FlowPlanRow struct {
 	// Finish is when the plan is expected to start and be merged; nil for a merged or skipped one.
 	Finish *FlowPlanFinish `json:"finish,omitempty"`
 }
+
+// Heading is the plan's name with its title as small print.
+func (p FlowPlanRow) Heading() Heading { return planHeading(p.Name, p.Title) }
 
 // FlowFinishRow is when a flow is expected to be done and what it will have cost (flow.LiveFinish), each with
 // its low and high value. Times are RFC 3339; None is why there is no finish.
@@ -255,6 +392,7 @@ func (s *Server) flowRow(st flow.State) FlowRow {
 	case flow.FlowStopped:
 		r.CanResume = true
 	}
+	r.Finished, r.Ended = st.Status == flow.FlowFinished, apiTime(st.Ended)
 	for _, p := range st.Plans {
 		pr := FlowPlanRow{Name: p.Name, State: p.State, Badge: flowBadge(p.State), Run: p.Run, Land: p.Land, PR: p.PR,
 			PRURL: webLink(p.PRURL), Reason: p.Reason, Todo: p.Todo, Question: p.Question, Note: p.Note}
@@ -343,30 +481,120 @@ func unfinishedRun(status string) bool {
 	return status != core.RunFinished && status != core.RunCancelled
 }
 
-// freePlans are the stored plans of project whose newest run is not unfinished, by name.
-func (s *Server) freePlans(project string, runs []core.RunSummary) ([]string, error) {
+// freePlans fills the choice with the stored plans of its project whose newest run is not unfinished, by name.
+func (s *Server) freePlans(c *FlowChoice, names *flowTitles, set hidden.Set) error {
+	c.Plans, c.Choices = []string{}, []PlanChoice{}
 	if s.plans == nil {
-		return []string{}, errors.New("the plan store is not open in this page")
+		return errors.New("the plan store is not open in this page")
 	}
-	infos, err := s.plans.List(project)
-	if err != nil && !errors.Is(err, planstore.ErrNotFound) {
-		return []string{}, err
+	infos, err := names.infos(c.Project)
+	if err != nil {
+		return err
 	}
-	last, _ := s.lastStoredRuns(project, runs)
-	out := []string{}
+	last, activeRun := s.lastStoredRuns(c.Project, names.runs)
+	removed := 0
 	for _, in := range infos {
 		if r, ok := last[in.Name]; ok && unfinishedRun(r.Status) {
 			continue
 		}
-		out = append(out, in.Name)
+		if set.HidesPlan(c.Project, in.Name, activeRun[in.Name], in.PutAt) {
+			removed++
+			continue
+		}
+		c.Choices = append(c.Choices, PlanChoice{Name: in.Name, Title: title.Plan(c.Project, in.Name, in.Title),
+			Ran: last[in.Name].Status == core.RunFinished})
 	}
-	sort.Strings(out)
-	return out, nil
+	c.Removed = removedOf(hidden.Plan, removed)
+	sort.Slice(c.Choices, func(i, j int) bool { return title.Natural(c.Choices[i].Name, c.Choices[j].Name) })
+	for _, p := range c.Choices {
+		c.Plans = append(c.Plans, p.Name)
+	}
+	return nil
+}
+
+// flowTitles finds the titles of the plans of flows: the stored plan's, else its run's, else its name. It reads
+// the plans of each project once.
+type flowTitles struct {
+	s     *Server
+	runs  []core.RunSummary
+	byID  map[string]core.RunSummary
+	lists map[string]flowPlanList
+}
+
+type flowPlanList struct {
+	infos []planstore.Info
+	title map[string]string
+	err   error
+}
+
+func (s *Server) flowTitles(runs []core.RunSummary) *flowTitles {
+	t := &flowTitles{s: s, runs: runs, byID: map[string]core.RunSummary{}, lists: map[string]flowPlanList{}}
+	for _, r := range runs {
+		t.byID[r.ID] = r
+	}
+	return t
+}
+
+func (t *flowTitles) list(project string) flowPlanList {
+	if l, ok := t.lists[project]; ok {
+		return l
+	}
+	l := flowPlanList{title: map[string]string{}}
+	if t.s.plans != nil && project != "" {
+		l.infos, l.err = t.s.plans.List(project)
+		if errors.Is(l.err, planstore.ErrNotFound) {
+			l.err = nil
+		}
+		for _, in := range l.infos {
+			l.title[in.Name] = title.Plan(project, in.Name, in.Title)
+		}
+	}
+	t.lists[project] = l
+	return l
+}
+
+func (t *flowTitles) infos(project string) ([]planstore.Info, error) {
+	l := t.list(project)
+	return l.infos, l.err
+}
+
+// plan is the title of a plan of a flow, whose run is run ("" when it has none).
+func (t *flowTitles) plan(project, name, run string) string {
+	if s := t.list(project).title[name]; s != "" {
+		return s
+	}
+	if r, ok := t.byID[run]; ok && r.Title != "" {
+		return r.Title
+	}
+	return title.Plan(project, name, "")
+}
+
+// entitle puts the titles on the flow's row and its plans, and gives what the graph says of each plan.
+func (t *flowTitles) entitle(r *FlowRow) map[string]PlanInfo {
+	info := map[string]PlanInfo{}
+	var plans []string
+	for i := range r.Plans {
+		p := &r.Plans[i]
+		p.Title = t.plan(r.Project, p.Name, p.Run)
+		plans = append(plans, p.Title)
+		in := PlanInfo{Title: p.Title}
+		if run, ok := t.byID[p.Run]; ok && p.State == flow.PlanRunning {
+			in.Done, in.Total = run.Done, run.Packages
+		}
+		info[p.Name] = in
+	}
+	r.Title, r.Sub = title.Flow(r.ID, r.Name, plans)
+	return info
 }
 
 // flowsView reads the repositories with their free plans and the flows.
 func (s *Server) flowsView(r *http.Request) FlowsPage {
-	p := FlowsPage{Repo: strings.TrimSpace(r.URL.Query().Get("repo")), Repos: []FlowChoice{}, Flows: []FlowRow{}}
+	q := r.URL.Query()
+	p := FlowsPage{Repo: strings.TrimSpace(q.Get("repo")), Repos: []FlowChoice{}, Flows: []FlowRow{}, Tabs: []Tab{},
+		Tab: flowTabActive, One: strings.TrimSpace(q.Get("flow"))}
+	if q.Get("tab") == flowTabFinished {
+		p.Tab = flowTabFinished
+	}
 	fl := s.flowsOf()
 	if fl == nil {
 		p.Error = FlowsUnavailable
@@ -378,36 +606,40 @@ func (s *Server) flowsView(r *http.Request) FlowsPage {
 	if err != nil {
 		problems = append(problems, "the repositories cannot be read: "+err.Error())
 	}
+	list, lerr := fl.ListFlows("")
 	var runs []core.RunSummary
-	if len(repos) > 0 {
+	if len(repos) > 0 || len(list) > 0 {
 		if runs, err = s.st.Runs(core.RunFilter{}); err != nil {
 			problems = append(problems, "the runs cannot be read: "+err.Error())
 		}
 	}
+	names, set := s.flowTitles(runs), s.hiddenSet()
 	for i, rp := range repos {
 		c := FlowChoice{Repo: rp.Repo, Project: rp.Project}
-		var perr error
-		c.Plans, perr = s.freePlans(rp.Project, runs)
-		if perr != nil {
+		if perr := s.freePlans(&c, names, set); perr != nil {
 			c.Error = "the stored plans cannot be read: " + perr.Error()
 		}
 		c.Selected = rp.Repo == p.Repo || (p.Repo == "" && i == 0)
 		p.Repos = append(p.Repos, c)
 	}
-	list, err := fl.ListFlows("")
-	if err != nil {
-		problems = append(problems, "the flows cannot be read: "+err.Error())
+	if lerr != nil {
+		problems = append(problems, "the flows cannot be read: "+lerr.Error())
 	}
 	lanes, _ := fl.(FlowLanes)
 	live, _ := fl.(FlowLive)
 	_, canAdd := fl.(FlowAdder)
 	for _, st := range list {
 		row := s.flowRow(st)
+		row.When = s.ago(st.Ended)
+		info := names.entitle(&row)
+		if row.Hidden = set.HidesFlow(st.ID, st.Status); !row.Hidden && !hidden.FlowActive(st.Status) {
+			row.Remove = s.removable(hidden.Flow, st.Project, st.ID, row.Title)
+		}
 		if lanes != nil {
 			if ln, lerr := lanes.FlowLanes(st.ID); lerr != nil {
 				problems = append(problems, "the lanes of "+st.ID+" cannot be read: "+lerr.Error())
 			} else {
-				row.Graph, row.AtOnce = flowGraphOf(st, ln)
+				row.Graph, row.AtOnce = flowGraphOf(st, ln, info)
 			}
 		}
 		if canAdd && st.Status == flow.FlowRunning {
@@ -426,11 +658,43 @@ func (s *Server) flowsView(r *http.Request) FlowsPage {
 		p.Flows = append(p.Flows, row)
 	}
 	p.Error = strings.Join(problems, "; ")
+	p.choose(r)
 	return p
 }
 
+// choose picks the flows the page shows from all of them: the one asked for, or those of the tab.
+func (p *FlowsPage) choose(r *http.Request) {
+	var active, finished []FlowRow
+	removed := map[bool]int{} // by whether they are finished
+	for _, f := range p.Flows {
+		if f.ID == p.One {
+			p.shown = []FlowRow{f}
+		}
+		switch {
+		case f.Hidden:
+			removed[f.Finished]++
+		case f.Finished:
+			finished = append(finished, f)
+		default:
+			active = append(active, f)
+		}
+	}
+	p.Pager = NewPager(r, "", flowsPerPage, len(finished))
+	p.Tabs = []Tab{{Label: "Active", Count: len(active), URL: "/flows", Here: p.One == "" && !p.Finished()},
+		{Label: "Finished", Count: len(finished), URL: "/flows?tab=finished", Here: p.One == "" && p.Finished()}}
+	if p.One != "" {
+		return
+	}
+	p.Removed = removedOf(hidden.Flow, removed[p.Finished()])
+	if p.Finished() {
+		p.shown = finished[p.Pager.From:p.Pager.To]
+	} else {
+		p.shown = active
+	}
+}
+
 // flowGraphOf draws a flow with its lanes and states.
-func flowGraphOf(st flow.State, ln flow.Lanes) (template.HTML, string) {
+func flowGraphOf(st flow.State, ln flow.Lanes, info map[string]PlanInfo) (template.HTML, string) {
 	plans := st.Meta.Plans
 	state := map[string]flow.PlanState{}
 	for _, p := range st.Plans {
@@ -441,7 +705,7 @@ func flowGraphOf(st flow.State, ln flow.Lanes) (template.HTML, string) {
 			plans = append(plans, p.Name)
 		}
 	}
-	return FlowGraph(plans, ln.Deps, ln.Why, state), flowAtOnce(plans, ln.Deps)
+	return FlowGraph(plans, ln.Deps, ln.Why, state, info), flowAtOnce(plans, ln.Deps)
 }
 
 // addable are the free plans of the flow's repository that are not in the flow.
@@ -612,7 +876,7 @@ func flowEstimatesHTML(es *flow.Estimates) template.HTML {
 	return template.HTML(b.String()) // the template escaped every name and line
 }
 
-func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
+func flowPreview(plans []string, out flow.CreateOut, info map[string]PlanInfo) FlowPreview {
 	pv := FlowPreview{Target: out.Target, Lanes: out.Lanes.Lanes, Waits: []FlowWait{}, Shared: []FlowShared{}, Problems: out.Problems}
 	if pv.Lanes == nil {
 		pv.Lanes = [][]string{}
@@ -626,7 +890,7 @@ func flowPreview(plans []string, out flow.CreateOut) FlowPreview {
 		}
 	}
 	if len(pv.Problems) == 0 {
-		pv.Graph, pv.AtOnce = FlowGraph(plans, out.Lanes.Deps, out.Lanes.Why, nil), flowAtOnce(plans, out.Lanes.Deps)
+		pv.Graph, pv.AtOnce = FlowGraph(plans, out.Lanes.Deps, out.Lanes.Why, nil, info), flowAtOnce(plans, out.Lanes.Deps)
 		for _, p := range plans {
 			if notes := out.Lanes.Shared[p]; len(notes) > 0 {
 				pv.Shared = append(pv.Shared, FlowShared{Plan: p, Notes: notes})
@@ -673,9 +937,11 @@ func (s *Server) flowCreate(w http.ResponseWriter, r *http.Request, fl Flows, b 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": sentence(upFirst("the repositories cannot be read: " + err.Error()))})
 		return
 	}
-	allowed := false
+	allowed, project := false, ""
 	for _, rp := range repos {
-		allowed = allowed || rp.Repo == b.Repo
+		if rp.Repo == b.Repo {
+			allowed, project = true, rp.Project
+		}
 	}
 	if b.Repo == "" || !allowed {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing was done: choose a repository a flow can start in."})
@@ -700,7 +966,11 @@ func (s *Server) flowCreate(w http.ResponseWriter, r *http.Request, fl Flows, b 
 		return
 	}
 	if dry {
-		writeJSON(w, http.StatusOK, flowPreview(plans, out))
+		names, info := s.flowTitles(nil), map[string]PlanInfo{}
+		for _, p := range plans {
+			info[p] = PlanInfo{Title: names.plan(project, p, "")}
+		}
+		writeJSON(w, http.StatusOK, flowPreview(plans, out, info))
 		return
 	}
 	if len(out.Problems) > 0 {

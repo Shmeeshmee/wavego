@@ -7,6 +7,8 @@
 (function () {
   'use strict';
 
+  var TITLE_MAX = 80; // maxLen of internal/title
+
   // move returns names with the one at i moved up (dir -1) or down (dir 1); unchanged at either end.
   function move(names, i, dir) {
     var out = names.slice(), j = i + dir;
@@ -40,13 +42,23 @@
     return lines;
   }
 
+  // titleOf is the title of a flow without a name, from its plans' titles: as title.Flow makes it.
+  function titleOf(titles) {
+    var all = titles.join(', ');
+    if (titles.length < 2 || Array.from(all).length <= TITLE_MAX) { return all; }
+    for (var n = titles.length - 1; n > 0; n--) {
+      var s = titles.slice(0, n).join(', ') + ' and ' + (titles.length - n) + ' more';
+      if (n === 1 || Array.from(s).length <= TITLE_MAX) { return s; }
+    }
+  }
+
   // addBody is what Add plans posts: the ticked plans of a running flow, confirmed by the second click.
   function addBody(flowID, ticked) {
     return { action: 'add', flow: String(flowID || ''), plans: ticked.slice(), confirm: true };
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { move: move, startBody: startBody, previewLines: previewLines, addBody: addBody };
+    module.exports = { move: move, startBody: startBody, previewLines: previewLines, addBody: addBody, titleOf: titleOf };
   }
   if (typeof document === 'undefined') { return; }
 
@@ -106,6 +118,17 @@
     return out;
   }
 
+  // hint says the title the flow gets without a name.
+  function hint() {
+    var el = document.getElementById('flow-name-hint'), fs = repoSet(currentRepo()), titles = [];
+    if (!el || !fs) { return; }
+    Array.prototype.forEach.call(fs.querySelectorAll('.flow-pick'), function (c) {
+      if (c.checked) { titles.push(c.closest('li').getAttribute('data-title')); }
+    });
+    el.textContent = titles.length ? 'Without a name the title is: ' + titleOf(titles)
+      : "Without a name the flow is called by its plans' titles.";
+  }
+
   function body(action, confirm) {
     var name = document.getElementById('flow-name'), br = document.getElementById('flow-branch');
     return startBody(action, currentRepo(), ticked(), name ? name.value : '', br ? br.checked : false, confirm);
@@ -144,7 +167,15 @@
   }
 
   document.addEventListener('change', function (ev) {
-    if (ev.target && ev.target.id === 'flow-repo') { showRepo(); confirmBox(false); }
+    if (ev.target && ev.target.id === 'flow-repo') { showRepo(); confirmBox(false); hint(); }
+    if (ev.target && ev.target.classList && ev.target.classList.contains('flow-pick')) {
+      var ran = ev.target.closest('.flow-ran');
+      if (ran && ev.target.checked) { // a plan that already ran joins the others, to be put in order with them
+        ran.parentNode.querySelector('.flow-fresh').appendChild(ev.target.closest('li'));
+        ev.target.focus();
+      }
+      hint();
+    }
   });
 
   document.addEventListener('submit', function (ev) {
@@ -160,6 +191,8 @@
       if (!ol) { return; }
       if (t.getAttribute('data-move') === 'up' && li.previousElementSibling) { ol.insertBefore(li, li.previousElementSibling); }
       if (t.getAttribute('data-move') === 'down' && li.nextElementSibling) { ol.insertBefore(li.nextElementSibling, li); }
+      t.focus();
+      hint();
       return;
     }
     switch (t.id) {

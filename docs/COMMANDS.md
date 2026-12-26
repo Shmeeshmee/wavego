@@ -300,6 +300,14 @@ changes nothing, naming what it found: changes (up to 20 paths), a merge, rebase
 commits not on the remote, a run or land working in the main folder, or no remote. It never stashes, discards,
 resets or forces.
 
+### Progress reports
+
+`wavego progress <project>` gathers from wavego's own history how the project did in a range (`--days N`, 7 by
+default, or `--from` and `--to`), keeps the report in `$WAVEGO_HOME/projects/<project>/reports` (the last 20) and
+prints its numbers, its address on the page (`/reports`) and its file. One read-only session then writes a short
+story: what moved, what is stuck, what is next; a sentence with a number that is not in the data is left out.
+`--no-story`, or `progress.story = false`, starts no session. `--detach` writes the story in the background.
+
 ### Questions
 
 Five kinds of question are kept for you in one inbox. Blocking ones are "waiting on you"; defaults are "to review".

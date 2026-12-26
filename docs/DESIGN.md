@@ -34,6 +34,8 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 | Below `memory.floor` the youngest session on the machine (any run or land, never an integration) is stopped through a request in the shared queue; a package is put back in the queue. | Losing one session's last minutes is cheaper than the kernel's OOM killer choosing for you. |
 | A plan can live in wavego's store, outside any repository. | A plan is working material: it need not be committed, purged or seen by the repository's readers. |
 | A run that ends badly gets one read-only triage session that writes a diagnosis and changes nothing. | The owner reads a cause and a next step in place of logs, and still decides what to do. |
+| Removing something from the board is a mark in `hidden.json`, never a deletion; what is active cannot be removed, and every number still counts what is marked. | A board full of old runs hides what matters, and history that can be deleted by a click cannot be trusted. |
+| The pictures of `wave_look` come from a page server of their own, on a free loopback port, that refuses every write. | A browser that only takes a picture needs no way to act, and the owner's page need not be running. |
 | The page can stop, resume, cancel and answer questions; it never starts a plan, lands or rolls back. | What is safe to undo may be a click away; the rest stays in the terminal. |
 | A session may end with a question when the choice is the owner's and a wrong guess would waste most of its work. It waits without a timeout and holds no memory; the answer resumes the same session. | A wrong guess costs a whole package, while a waiting worktree costs nothing and the session still has its context. |
 | A budget drains a run; it never kills a session. | Spending stops at a known point and the work done so far is kept and resumable. |
@@ -43,10 +45,12 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 
 ```
 $WAVEGO_HOME                      default ~/.local/share/wavego (tests always set it)
-  history.jsonl                   one summary line per ended run; the Overview reads it
+  history.jsonl                   one summary line per ended run, its title included; the Overview reads it
+  hidden.json, hidden.lock        what the owner removed from the board
   projects.json                   project names
   views.json                      the saved views of the Overview
   projects/<project>/plans/       the plan store (below)
+  projects/<project>/reports/     the last 20 progress reports: <id>.json, <id>.html
   queue.json, queue.lock          the machine-wide queue: leases, measured peaks, a pause
   projects/<project>/runs/<run-id>/
     run.json                      the run's frozen inputs
@@ -522,7 +526,9 @@ State is one fold over the events (`core.Fold`); nothing derives it another way.
 A run counts as ended only when its supervisor has exited. A run is read once its report is fetched through the
 MCP server, opened on the page, or printed with `wavego report --mark-read`; read runs are hidden by default.
 Retention: a finished, read run's folder goes after 7 days or once its pull request is merged; an unread one
-after 30 days; an unfinished run never. `history.jsonl` keeps the summary.
+after 30 days; an unfinished run never. `history.jsonl` keeps the summary, the run's title with it. A line written
+by an older version has no title: it is made from the run folder, or, where `wavego gc` removed that, is the plan's
+name, unless `wavego gc --reindex` ran while the folder was there.
 
 ## Purge
 

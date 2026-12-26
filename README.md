@@ -18,7 +18,7 @@ lands them. You never open a terminal.
 
 ## How it is meant to be used
 
-This is the whole workflow, start to finish, from a Claude chat (voice mode on the phone works well):
+The whole workflow from a Claude chat (voice mode on the phone works well):
 
 1. **Say what you want.** "Add Jira tickets next to GitHub issues." The chat reads the code, asks you the open
    questions out loud, and writes a plan: packages that touch different files, so as many as possible run at
@@ -108,12 +108,11 @@ The page (`wavego serve`, then http://127.0.0.1:7878) shows every run on the mac
 
 ![A run and its timeline: every session and check, with the speed-up](docs/images/timeline.jpg)
 
-- **A package:** its report, every tool call, its checks with their logs, its transcript, and its containers with
-  their logs and errors.
+- **A package:** its report, tool calls, checks, transcript and containers, with their logs.
 
 ![A package](docs/images/package.jpg)
 
-- **Compare** two runs side by side; **Queue** shows what runs and what waits, and why.
+- **Compare** two runs side by side; **Queue** shows what runs now, what waits and why.
 
 ![Two runs compared](docs/images/compare.jpg)
 
@@ -121,6 +120,9 @@ The page (`wavego serve`, then http://127.0.0.1:7878) shows every run on the mac
 
 - **Questions, Tickets, Flows and Settings:** answer what waits on you, follow tickets and flows, and change the
   tuning values without editing a file.
+- **Remove** old things from the board (nothing is deleted); in chat, `wave_tidy` does it on your word.
+- **Ask in chat:** `wave_look` shows a picture of a page (needs Chrome or Chromium), `wave_progress` how a project
+  is going.
 
 ![The questions inbox](docs/images/questions.jpg)
 
@@ -135,12 +137,12 @@ The page (`wavego serve`, then http://127.0.0.1:7878) shows every run on the mac
 - Linux.
 - git, and the Claude Code CLI (`claude`), logged in.
 - Go 1.27 or newer, only to build from source.
-- Optional: systemd user scopes with the memory controller (a hard memory cap per session), Docker (the compose
-  projects of worktrees are stopped and removed), `gh` (pull requests, landing, tickets).
+- Optional: systemd user scopes (a memory cap per session), Docker (worktrees' compose projects are removed),
+  `gh` (pull requests, landing, tickets).
 
 ## Install
 
-Three ways; [docs/SETUP.md](docs/SETUP.md) has each in full.
+Three ways ([docs/SETUP.md](docs/SETUP.md)):
 
 ```
 curl -fsSL https://raw.githubusercontent.com/Shmeeshmee/wavego/main/install.sh | sh   # a release binary
@@ -161,8 +163,7 @@ wavego allow ~/src/my-app             # the repositories a chat may run in
 wavego serve --open                   # the page
 ```
 
-**From a chat.** Open Claude Code or the Claude app and ask for an implementation plan for what you want built in
-an allowed repository. The chat stores the plan with `wave_plan`, starts it with `wave_start` on your word,
+**From a chat.** In Claude Code or the Claude app, ask for an implementation plan in an allowed repository. The chat stores the plan with `wave_plan`, starts it with `wave_start` on your word,
 follows it with `wave_status` and `wave_report`, and lands it with `wave_land`. See [docs/MCP.md](docs/MCP.md).
 
 **From the terminal.**
@@ -177,9 +178,8 @@ wavego report                         # the run report
 
 ## How a run works
 
-Each package runs as one headless Claude Code session in its own worktree, batches one after another with an
-integration session between them, in a run checkout of its own, so your folder is never touched. How it works, and
-why: [docs/DESIGN.md](docs/DESIGN.md).
+Batches run one after another with an integration session between them, in a run checkout of their own, so your
+folder is never touched. How it works, and why: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## What it does not do
 

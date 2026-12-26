@@ -92,8 +92,8 @@ func TestFlowsFormChoices(t *testing.T) {
 	if strings.Contains(body, `value="alpha"`) {
 		t.Error("alpha has an unfinished run and is offered")
 	}
-	if strings.Index(body, `value="beta"`) > strings.Index(body, `value="gamma"`) {
-		t.Error("the plans are not in order")
+	if g, ran, b := strings.Index(body, `value="gamma"`), strings.Index(body, "Show plans that already ran (1)"), strings.Index(body, `value="beta"`); !(g < ran && ran < b) {
+		t.Error("beta, which finished a run, is not behind its button")
 	}
 	var p FlowsPage
 	rec = a.do("GET", "/api/flows", "", "")
@@ -202,6 +202,10 @@ func TestFlowsListStates(t *testing.T) {
 	}
 	a := flowsServer(t, f)
 	body := a.do("GET", "/flows", "", "").Body.String()
+	if strings.Contains(body, "flow-20261218-100000") {
+		t.Error("the finished flow is under Active")
+	}
+	body += a.do("GET", "/flows?tab=finished", "", "").Body.String()
 	for _, want := range []string{
 		`data-plan="p-wait"`, `<span class="badge badge-waiting">waiting</span>`,
 		`<span class="badge badge-running">running</span>`, `<a href="/runs/pr-1">pr-1</a>`,
@@ -315,6 +319,8 @@ assert.deepStrictEqual(f.move(['a', 'b', 'c'], 1, 1), ['a', 'c', 'b']);
 assert.deepStrictEqual(f.move(['a', 'b'], 0, -1), ['a', 'b']);
 assert.deepStrictEqual(f.move(['a', 'b'], 1, 1), ['a', 'b']);
 assert.deepStrictEqual(f.startBody('preview', '/r', ['b', 'a'], ' n ', 1, false), {action: 'preview', repo: '/r', plans: ['b', 'a'], name: 'n', branch: true});
+assert.strictEqual(f.titleOf(['Tidy board', 'Faster tests']), 'Tidy board, Faster tests');
+assert.strictEqual(f.titleOf(['a'.repeat(40), 'b'.repeat(30), 'c'.repeat(30)]), 'a'.repeat(40) + ' and 2 more');
 assert.strictEqual(f.startBody('start', '/r', ['a'], '', false, true).confirm, true);
 const lines = f.previewLines({target: 'main', lanes: [['a', 'b'], ['c']], waits: [{plan: 'b', on: ['a'], why: ['shares x.go']}], problems: []});
 assert.deepStrictEqual(lines, ['Towards main:', 'Lane 1: a, then b', 'Lane 2: c', 'b waits for a (shares x.go)']);

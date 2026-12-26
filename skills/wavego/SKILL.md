@@ -32,9 +32,8 @@ By hand, and undoing it: `docs/SETUP.md` in the wavego repository.
 
 ## The plan folder
 
-**Submit plans with `wave_plan`. Do not write plan folders into repositories.** A plan is a set of files that you
-hand to `wave_plan`; wavego keeps it in its own store, outside the repository, and nothing of it ever reaches a
-checkout or a commit.
+**Submit plans with `wave_plan`. Do not write plan folders into repositories.** wavego keeps a plan's files in its
+own store; nothing of them reaches a checkout or a commit.
 
 The loop:
 
@@ -42,11 +41,10 @@ The loop:
 2. **`wave_plan` with `action: "put"`**: `repo`, `name` (lowercase letters, digits, `.`, `-`, `_`; at most 64
    characters, not starting with a dot or `.put-` and not ending in `.prev`) and `files`, a map of file name to
    text.
-3. **Show the owner the answer**: the packages, batches, warnings and the `estimate` (time and cost, low to high, basis): read it out before a start. With `stored: false`
-   fix all the `problems` it lists and put it again.
-4. When the owner says go, **`wave_start` by name** (`plan: "<name>"`). No commit and no `prepare` is needed, and
-   the owner's folder may be on any branch with any changes. wavego makes the feature branch from the plan's
-   `# base:` branch.
+3. **Read them the answer** before a start: packages, batches, warnings, `estimate` (time, cost, basis). With
+   `stored: false` fix all its `problems` and put it again.
+4. When the owner says go, **`wave_start` by name** (`plan: "<name>"`): no commit or `prepare`; their folder may be
+   on any branch with changes. The feature branch starts from the plan's `# base:`.
 
 | File | Needed | What it is |
 |---|---|---|
@@ -60,12 +58,10 @@ The loop:
 No other file is accepted. A file may be 512 KB, a plan 4 MB and 200 files. A plan has no `PROGRESS.md`: wavego
 records the progress.
 
-`wave_plan` also has `get` (`name`, optionally `file`: the files with sizes, or one file's text), `list` (the
-stored plans with their last run) and `remove` (refused while a run of the plan is active or waiting). Putting a
-name again replaces the plan; a run that exists keeps the copy it started with. To take the new version into a
-stopped run call `wave_resume` with `reload_plan: true` (the same as `wavego resume <run-id> --reload-plan`);
-without it the run keeps its old copy. `reload_plan` is refused for a run of a plan folder in a repository. Sessions
-read the whole plan in the run's own folder, outside the repository.
+`wave_plan` also has `get` (`name`, optionally `file`), `list` (with each plan's last run) and `remove` (refused
+while a run of it is active or waiting). Putting a name again replaces the plan; an existing run keeps its copy
+unless a stopped one is resumed with `wave_resume` `reload_plan: true` (`wavego resume <run-id> --reload-plan`;
+refused for a repository's plan folder). Sessions read the whole plan in the run's folder.
 
 **Plan folders in repositories** (`docs/<plan>/`) still run as before: committed on `feat/<prefix>`. One written
 but never committed starts with `prepare: true`, which commits that folder alone in the run's checkout; the
@@ -215,8 +211,8 @@ The packages of one batch start from the same commit and are merged afterwards, 
 
 ## Choosing a model and a size per package
 
-A session costs its turns times the context it carries on each turn. Choose the model, the size and the reads
-of every package when you write the plan; wavego does not guess a model and does not retry on another one.
+A session costs its turns times the context per turn. Choose each package's model, size and reads in the plan;
+wavego does not guess a model or retry on another.
 
 - **Leave the model out** unless a package needs another: a named model beats the project's `models.by_repo`
   (order: docs/SETTINGS.md, "Models by project"). Use aliases (`opus`, `sonnet`, `haiku`), never versions.
@@ -247,8 +243,7 @@ of every package when you write the plan; wavego does not guess a model and does
 
 ## The tools
 
-Every tool returns at once. No tool waits for a run: start it, follow with `wave_status`, read with `wave_report`;
-no tight loops. A run survives the chat closing, except without systemd (`wavego doctor`: `detach`). After an
+Every tool returns at once. No tool waits for a run: start it, follow with `wave_status`, read with `wave_report`; no tight loops. A run survives the chat closing, except without systemd (`wavego doctor`: `detach`). After an
 upgrade: `wavego tickets timer install` again.
 
 | Tool | Call it when |
@@ -264,9 +259,12 @@ upgrade: `wavego tickets timer install` again.
 | `wave_answer` | the user asks what is waiting on them, or gives an answer: `list`, or `answer` with `id`, `text` and `verdict` (`confirm` or `overrule` for a default). See "Questions for the owner". |
 | `wave_land` | the user has reviewed pull requests and asks to land them. `repo`; `prs` (numbers) or `all`; `dry_run` first; `no_merge` to stop short of the merge; `reviewed` only as below. Returns the run id, or with `dry_run` what it read and would do. |
 | `wave_flow` | the user asked for stored plans to run one after another and land on their own: `create` (`repo`, `plans`; `name`, `branch`, `dry_run`), `status`, `list`, `stop`, `resume` (`flow`). See "Flows". |
-| `wave_sync` | the user's main folder must catch up after merges (`repo`, optional `branch`). |
+| `wave_sync` | the user's main folder must catch up after merges (`repo`, optional `branch`); never ask them to check out main. |
 | `wave_tickets` | the user wants a change done as a ticket: `create` (`repo`, `title`, `body`; `merge` only as below) opens the GitHub issue with the ticket label as the user; `list` (optional `repo`, `state`) and `show` (`repo`, `number`) follow tickets; `poll` polls now, not within the hour. See "Tickets". |
 | `wave_test` | the user asks to test the app: `repo`; optional `where` (`local`, `staging`), `areas`. See "Tests". |
+| `wave_look` | the user asks how something looks or wants a visual: `page` (`overview`, `flow`, `run`, `timeline`, `test`), `id`; for numbers, `wave_status`. Needs Chrome or Chromium. |
+| `wave_progress` | "how is this project going?": `repo`; `days` or `from`/`to`; numbers and `id` at once, the story minutes later with `report: <id>`; also on `/reports`. |
+| `wave_tidy` | **only on the user's word**: `remove` or `restore` (`items`, `finished`) runs, flows, stored plans, tickets and questions on the board, or `list`; deletes nothing. |
 
 ### Questions for the owner
 
@@ -366,8 +364,7 @@ the flow on `flow/<name>` with one closing pull request, which the flow never la
 plan whose run was split lands all its parts in order. A plan stuck after its land is a `flow` question in
 `wave_answer`: read it out and answer only with the user's words (`skip` or `retry`).
 
-`wave_sync` fast-forwards the owner's main folder to the remote (never stashes, discards or resets).
-If it refuses, say why.
+`wave_sync` fast-forwards the owner's main folder (never stashes, discards or resets). If it refuses, say why.
 
 ### Tickets: `wave_tickets`
 
@@ -433,7 +430,7 @@ A rate limit pauses the machine's queue until it resets; the sessions it stopped
 
 ### Memory
 
-The queue learns each session's memory. A session without a cap is marked `uncapped`, not a failure; `memory.require_cap`
+A session without a cap is marked `uncapped`, not a failure; `memory.require_cap`
 refuses such runs, and `wavego doctor` says whether sessions get the cap.
 
 Below `memory.floor` wavego stops the youngest session on the machine (never an integration) and puts the package
@@ -443,8 +440,8 @@ A package stopped this way a third time fails with stage `oom`: suggest fewer se
 
 ### Budget
 
-A run with a budget (`# budget:`, `run.budget` or `--budget`) drains when its cost reaches it: running sessions
-finish, nothing new starts, and the run ends `stopped` with the reason. Not a failure: tell the user the cost; `wavego resume <run-id> --budget <dollars>` continues it
+A run with a budget (`# budget:`, `run.budget`, `--budget`) drains on reaching it and ends `stopped` with the
+reason. Not a failure: tell the user the cost; `wavego resume <run-id> --budget <dollars>` continues it
 (`wave_resume` keeps the old budget, so it refuses a run already at it).
 
 ### Notifications
@@ -455,8 +452,7 @@ The user is notified when a run ends or needs them. Do not poll.
 
 `wavego watch` shows the active and waiting runs live in the user's terminal.
 
-`wavego serve` shows a local page at `http://127.0.0.1:7878/`; you cannot open it, but
-you can give the user an address to paste. Its parts:
+`wavego serve` shows a local page at `http://127.0.0.1:7878/`; give the user an address to paste. Its parts:
 
 - **Queue** (`/`) and the run and package pages (`/runs/<run-id>`, `/runs/<run-id>/<pkg>`): what runs and waits,
   each package's model, effort, services, memory class, report, checks and transcript.
@@ -484,6 +480,7 @@ you can give the user an address to paste. Its parts:
   flows); a running run picks a change up for the sessions that start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules,
   reviewers and the page's address stay in the terminal or the config file. It is
   the user's page: never write to it, to `/api/settings`, `/api/views` or a run's actions yourself.
+- **Reports** (`/reports`), **Removed** (`/removed`).
 - **Flows** (`/flows`): the user's flows and their plans; its Start, Stop and Resume buttons are the user's.
 - **Containers** on run and package pages: a package's containers and logs.
 

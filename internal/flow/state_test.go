@@ -220,3 +220,27 @@ func TestFoldSupervisorKeys(t *testing.T) {
 		t.Errorf("flow.pr url: %q", st.PRURL)
 	}
 }
+
+// TestFoldEnded: a flow that finished or stopped has the time of that event; one that goes on, or was resumed,
+// has none.
+func TestFoldEnded(t *testing.T) {
+	at := func(typ string, min int) Event {
+		e := ev(typ, "", eventData{})
+		e.Time = t0.Add(time.Duration(min) * time.Minute)
+		return e
+	}
+	start, stop := at(EventSupervisor, 1), at(EventStopped, 5)
+	for name, c := range map[string]struct {
+		evs  []Event
+		want time.Time
+	}{
+		"running":  {[]Event{start}, time.Time{}},
+		"stopped":  {[]Event{start, stop}, stop.Time},
+		"resumed":  {[]Event{start, stop, at(EventSupervisor, 7)}, time.Time{}},
+		"finished": {[]Event{start, stop, at(EventSupervisor, 7), at(EventFinished, 9)}, t0.Add(9 * time.Minute)},
+	} {
+		if got := Fold(testMeta(), c.evs).Ended; !got.Equal(c.want) {
+			t.Errorf("%s: ended %v, want %v", name, got, c.want)
+		}
+	}
+}
