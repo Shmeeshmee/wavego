@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -71,13 +72,9 @@ func (f *fake) requested(arg string) (int, error) {
 				}
 				p.Comments = append(p.Comments, cm)
 			}
-			var keep []string
-			for _, l := range p.Requested {
-				if !isCopilot(l) {
-					keep = append(keep, l)
-				}
-			}
-			p.Requested, p.Copilot = keep, nil
+			p.Requested = slices.DeleteFunc(p.Requested, isCopilot)
+			p.RequestedGraphQL = slices.DeleteFunc(p.RequestedGraphQL, isCopilot)
+			p.Copilot = nil
 		}
 		if err := f.savePR(p); err != nil {
 			return 1, err
@@ -91,14 +88,15 @@ func (f *fake) requested(arg string) (int, error) {
 }
 
 // reviewRequests answers the GraphQL query of a pull request's pending review requests with Requested, as the
-// REST list does, without counting as a read of it: internal/forge asks for both each time.
+// REST list does, and RequestedGraphQL, which that list leaves out. It does not count as a read of the REST
+// list: internal/forge asks for both each time.
 func (f *fake) reviewRequests(c apiCall) (int, error) {
 	p, err := f.pr(c.fields["number"])
 	if err != nil {
 		return 1, err
 	}
 	nodes := []any{}
-	for _, l := range p.Requested {
+	for _, l := range slices.Concat(p.Requested, p.RequestedGraphQL) {
 		nodes = append(nodes, map[string]any{"requestedReviewer": map[string]any{"login": l}})
 	}
 	return 0, f.print(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
