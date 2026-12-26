@@ -5,7 +5,8 @@
 // minus the unused part of every running lease, when fewer than max_sessions leases run on the machine and
 // fewer than the run's max run in that run; first come, first served, except that a later request may pass a
 // head that does not fit and has waited less than ten minutes; leases of dead owners are released by whoever
-// looks next.
+// looks next. Requests of one run with a score go by it, the highest first, but never before an older request
+// of another run (v2.33 SPEC G4).
 //
 // The queue is one file, $WAVEGO_HOME/queue.json, read and written only while holding an exclusive flock on
 // $WAVEGO_HOME/queue.lock, so processes admitting at the same time never grant more than fits. The file is
@@ -15,6 +16,7 @@
 package queue
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -23,6 +25,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -450,6 +453,27 @@ func sz(n int64) string {
 	return config.FormatSize(n)
 }
 
+// waiting is the queued requests in the order they are served: as they came, except that neighbours of one run
+// that all have a score go by it, the highest first (v2.33 SPEC G4). A request of another run, or one without a
+// score, keeps its place: nothing that came later goes before it.
+func waiting(leases []entry) []entry {
+	var out []entry
+	for _, e := range leases {
+		if e.State == StateQueued {
+			out = append(out, e)
+		}
+	}
+	for i := 0; i < len(out); {
+		j := i + 1
+		for out[i].Score > 0 && j < len(out) && out[j].Score > 0 && out[j].RunID == out[i].RunID {
+			j++
+		}
+		slices.SortStableFunc(out[i:j], func(a, b entry) int { return cmp.Compare(b.Score, a.Score) })
+		i = j
+	}
+	return out
+}
+
 // decide says whether r may start now, and if not, why.
 func (v *view) decide(r entry) (bool, string) {
 	if v.never(r) {
@@ -463,19 +487,23 @@ func (v *view) decide(r entry) (bool, string) {
 		return false, fmt.Sprintf("run max: %d of %d sessions of this run are running", v.runningByRun[r.RunID], r.RunMax)
 	}
 	now := v.q.opt.Clock.Now()
-	for _, e := range v.leases {
+	for _, e := range waiting(v.leases) {
 		if e.ID == r.ID {
 			break
 		}
-		if e.State != StateQueued || v.never(e) || v.runFull(e) {
+		if v.never(e) || v.runFull(e) {
 			continue // e cannot go now for reasons of its own run, or ever: it holds nobody up
 		}
+		why := "first come, first served"
+		if e.RunID == r.RunID && e.Score > r.Score && r.Score > 0 {
+			why = "longest chain first"
+		}
 		if v.fits(e) {
-			return false, fmt.Sprintf("first come, first served: behind %s (%s %s), which fits and starts first", e.ID, e.RunID, e.Pkg)
+			return false, fmt.Sprintf("%s: behind %s (%s %s), which fits and starts first", why, e.ID, e.RunID, e.Pkg)
 		}
 		if waited := now.Sub(e.EnqueuedAt); waited >= OvertakeLimit {
-			return false, fmt.Sprintf("first come, first served: behind %s (%s %s), which has waited %s for memory; nothing passes it now",
-				e.ID, e.RunID, e.Pkg, waited.Round(time.Second))
+			return false, fmt.Sprintf("%s: behind %s (%s %s), which has waited %s for memory; nothing passes it now",
+				why, e.ID, e.RunID, e.Pkg, waited.Round(time.Second))
 		}
 	}
 	if !v.fits(r) {
@@ -585,12 +613,13 @@ func (q *Queue) Snapshot() ([]core.Lease, error) {
 		return nil, err
 	}
 	out := make([]core.Lease, 0, len(leases))
-	for _, s := range []string{StateRunning, StateQueued} {
-		for _, r := range leases {
-			if r.State == s {
-				out = append(out, r.Lease)
-			}
+	for _, r := range leases {
+		if r.State == StateRunning {
+			out = append(out, r.Lease)
 		}
+	}
+	for _, r := range waiting(leases) {
+		out = append(out, r.Lease)
 	}
 	return out, nil
 }

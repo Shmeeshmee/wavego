@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/budget"
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/gitx"
@@ -226,9 +227,10 @@ func newPlanPutCmd() *cobra.Command {
 
 func planPut(out io.Writer, e planEnv, name, folder string) error {
 	var warnings []string
+	var checked core.PlanSource
 	check := func(src core.PlanSource) []planstore.Problem {
 		p, w := mcp.CheckPlan(src)
-		warnings = w
+		warnings, checked = w, src
 		return p
 	}
 	info, problems, err := e.plans.Import(e.project, name, folder, check)
@@ -242,10 +244,20 @@ func planPut(out io.Writer, e planEnv, name, folder string) error {
 		}
 		return fmt.Errorf("plan %s not stored: fix the %d problem(s) above and put it again", name, len(problems))
 	}
-	fmt.Fprintf(out, "stored plan %s of project %s: %d package(s) in %d batch(es)\n", name, e.project, info.Packages,
-		len(info.Batches))
-	for i, b := range info.Batches {
-		fmt.Fprintf(out, "  batch %d: %s\n", i+1, strings.Join(b, " "))
+	var runs []store.HistoryLine
+	if st, ok := e.runs.(interface{ Home() string }); ok {
+		runs, _ = budget.ReadRuns(st.Home())
+	}
+	if o := mcp.OrderOf(checked, e.project, runs, time.Now()); o != nil {
+		fmt.Fprintf(out, "stored plan %s of project %s: %d package(s), each starts when what it is after is merged\n  %s\n  %s\n",
+			name, e.project, info.Packages, o.ChainLine(), o.AtOnceLine())
+		warnings = append(warnings, o.Warnings()...)
+	} else {
+		fmt.Fprintf(out, "stored plan %s of project %s: %d package(s) in %d batch(es)\n", name, e.project, info.Packages,
+			len(info.Batches))
+		for i, b := range info.Batches {
+			fmt.Fprintf(out, "  batch %d: %s\n", i+1, strings.Join(b, " "))
+		}
 	}
 	for _, w := range warnings {
 		fmt.Fprintf(out, "warning: %s\n", w)
