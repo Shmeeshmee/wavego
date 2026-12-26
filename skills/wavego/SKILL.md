@@ -41,7 +41,7 @@ The loop:
 2. **`wave_plan` with `action: "put"`**: `repo`, `name` (lowercase letters, digits, `.`, `-`, `_`; at most 64
    characters, not starting with a dot or `.put-` and not ending in `.prev`) and `files`, a map of file name to
    text.
-3. **Read the owner the answer** before a start: packages, batches, warnings, `estimate` (time, cost, basis). With
+3. **Read them the answer** before a start: packages, batches, warnings, `estimate` (time, cost, basis). With
    `stored: false` fix all its `problems` and put it again.
 4. When the owner says go, **`wave_start` by name** (`plan: "<name>"`): no commit or `prepare`; their folder may be
    on any branch with changes. The feature branch starts from the plan's `# base:`.
@@ -243,7 +243,7 @@ wavego does not guess a model or retry on another.
 
 ## The tools
 
-No tool waits for a run: start it, follow with `wave_status`, read with `wave_report`; no tight loops. A run survives the chat closing, except without systemd (`wavego doctor`: `detach`). After an
+Every tool returns at once. No tool waits for a run: start it, follow with `wave_status`, read with `wave_report`; no tight loops. A run survives the chat closing, except without systemd (`wavego doctor`: `detach`). After an
 upgrade: `wavego tickets timer install` again.
 
 | Tool | Call it when |
@@ -480,7 +480,7 @@ The user is notified when a run ends or needs them. Do not poll.
   flows); a running run picks a change up for the sessions that start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules,
   reviewers and the page's address stay in the terminal or the config file. It is
   the user's page: never write to it, to `/api/settings`, `/api/views` or a run's actions yourself.
-- **Reports** (`/reports`) and **Removed** (`/removed`, restore there).
+- **Reports** (`/reports`), **Removed** (`/removed`).
 - **Flows** (`/flows`): the user's flows and their plans; its Start, Stop and Resume buttons are the user's.
 - **Containers** on run and package pages: a package's containers and logs.
 
