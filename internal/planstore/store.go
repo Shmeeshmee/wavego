@@ -234,7 +234,7 @@ func info(project string, src *memSource, putAt time.Time) Info {
 		in.Files = append(in.Files, FileInfo{Name: n, Bytes: int64(len(src.files[n]))})
 	}
 	if p, err := plan.Load(src); err == nil {
-		in.Packages = len(p.Packages)
+		in.Title, in.Packages = p.Title, len(p.Packages)
 		for _, b := range p.Batches {
 			ids := make([]string, len(b))
 			for i, id := range b {

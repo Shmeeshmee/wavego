@@ -26,6 +26,7 @@ type FileInfo struct {
 // Info describes a stored plan.
 type Info struct {
 	Project, Name string
+	Title         string // of its RUN.tsv, as written; "" when it has none or does not load
 	Files         []FileInfo
 	PutAt         time.Time
 	Packages      int
