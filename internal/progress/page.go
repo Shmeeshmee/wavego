@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"html/template"
 	"strings"
-	"time"
 )
 
 // chartView is one chart on the page with its values as a table.
@@ -46,11 +45,11 @@ type pageView struct {
 // Every text of the data and the story is escaped.
 func Page(r Report) []byte {
 	d := r.Data
-	v := pageView{Report: r, Range: rangeText(d.From, d.To), Made: d.Made.Format("2 January 2006, 15:04"), Writing: r.Story == nil}
+	v := pageView{Report: r, Range: d.Range(), Made: d.Made.Format("2 January 2006, 15:04"), Writing: r.Story == nil}
 	v.Quiet = len(d.Plans)+len(d.Running)+len(d.Waiting)+len(d.Merged) == 0
 	for _, f := range d.Facts {
 		v.Quiet = v.Quiet && f.Value == 0
-		v.Facts = append(v.Facts, factView{f.Label, f.Text, beforeText(f)})
+		v.Facts = append(v.Facts, factView{f.Label, f.Text, BeforeText(f)})
 	}
 	if s := r.Story; s != nil {
 		if s.Missing != "" {
@@ -128,8 +127,8 @@ func some(s Series) bool {
 	return false
 }
 
-// beforeText compares a fact with the period before, in words: more is not judged (SPEC S4).
-func beforeText(f Fact) string {
+// BeforeText compares a fact with the period before, in words: more is not judged (SPEC S4).
+func BeforeText(f Fact) string {
 	if f.Before == 0 {
 		if f.Value == 0 {
 			return "none before either"
@@ -143,7 +142,9 @@ func beforeText(f Fact) string {
 	return s
 }
 
-func rangeText(from, to time.Time) string {
+// Range is the days of the report: "16 December to 23 December 2026".
+func (d Data) Range() string {
+	from, to := d.From, d.To
 	if from.Year() != to.Year() {
 		return from.Format("2 January 2006") + " to " + to.Format("2 January 2006")
 	}

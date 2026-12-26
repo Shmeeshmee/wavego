@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -16,11 +18,13 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	bg "github.com/Shmeeshmee/wavego/internal/detach"
+	"github.com/Shmeeshmee/wavego/internal/filterq"
 	"github.com/Shmeeshmee/wavego/internal/flow"
 	"github.com/Shmeeshmee/wavego/internal/mem"
 	"github.com/Shmeeshmee/wavego/internal/progress"
 	"github.com/Shmeeshmee/wavego/internal/questions"
 	"github.com/Shmeeshmee/wavego/internal/queue"
+	"github.com/Shmeeshmee/wavego/internal/shot"
 	"github.com/Shmeeshmee/wavego/internal/store"
 	"github.com/Shmeeshmee/wavego/internal/triage"
 )
@@ -115,7 +119,67 @@ func writeStory(ctx context.Context, cfg config.Config, project, id string) (pro
 	}
 	defer q.Close()
 	d.Queue = q
-	return progress.Store{Home: cfg.Home}.WriteStory(ctx, d, project, id, nil)
+	dir, err := os.MkdirTemp("", "wavego-pictures-")
+	if err != nil {
+		return progress.Report{}, giveUpStory(cfg, project, id, err)
+	}
+	defer os.RemoveAll(dir)
+	return progress.Store{Home: cfg.Home}.WriteStory(ctx, d, project, id, progressPictures(ctx, cfg, project, dir))
+}
+
+// progressPictures takes the pictures a story's session may look at into dir: the project's Overview, its newest
+// active flow and its newest active run. Without a browser, or when one fails, there are fewer. Tests replace it.
+var progressPictures = func(ctx context.Context, cfg config.Config, project, dir string) []string {
+	browser, err := shot.Find(exec.LookPath)
+	if err != nil {
+		return nil
+	}
+	st, err := store.OpenWith(cfg.Home, storeOptions(cfg))
+	if err != nil {
+		return nil
+	}
+	defer st.Close()
+	self, _ := os.Executable()
+	base, stop, err := picturePage(ctx, st, self)
+	if err != nil {
+		return nil
+	}
+	defer stop()
+	flows, _ := flow.Store{Home: cfg.Home}.List("")
+	runs, _ := st.Runs(core.RunFilter{Projects: []string{project}})
+	var out []string
+	for i, p := range progressPages(project, flows, runs) {
+		b, err := shot.Taker{Browser: browser}.Take(ctx, base, p)
+		if err != nil {
+			continue
+		}
+		path := filepath.Join(dir, fmt.Sprintf("%d.jpg", i+1))
+		if os.WriteFile(path, b, 0o600) == nil {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// progressPages are the pages of progressPictures.
+func progressPages(project string, flows []flow.State, runs []core.RunSummary) []shot.Page {
+	q := url.Values{"q": {filterq.Format(core.RunFilter{Projects: []string{project}})}, "range": {"7d"}}
+	out := []shot.Page{{Path: "/overview?" + q.Encode(), Height: 2000, Selector: "ov-body", Leave: []string{"ov-panel"}}}
+	var newest *flow.State
+	for i, f := range flows {
+		if f.Project == project && f.Status == flow.FlowRunning && (newest == nil || f.Created.After(newest.Created)) {
+			newest = &flows[i]
+		}
+	}
+	if newest != nil {
+		out = append(out, shot.Page{Path: "/flows?" + url.Values{"flow": {newest.ID}}.Encode(), Height: 1600, Selector: "flow-" + newest.ID})
+	}
+	for _, r := range runs { // newest first
+		if r.Status == core.RunRunning {
+			return append(out, shot.Page{Path: "/runs/" + url.PathEscape(r.ID), Height: 1600, Selector: "timeline"})
+		}
+	}
+	return out
 }
 
 // giveUpStory keeps why the story of a report cannot be written, and returns it.

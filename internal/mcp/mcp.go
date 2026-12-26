@@ -47,7 +47,7 @@ const (
 )
 
 // Tools are the names of every tool the server offers.
-var Tools = []string{ToolProjects, ToolStart, ToolPlan, ToolStatus, ToolReport, ToolStop, ToolResume, ToolQueue, ToolLand, ToolAnswer, ToolFlow, ToolSync, ToolTickets, ToolTest, ToolLook, ToolTidy}
+var Tools = []string{ToolProjects, ToolStart, ToolPlan, ToolStatus, ToolReport, ToolStop, ToolResume, ToolQueue, ToolLand, ToolAnswer, ToolFlow, ToolSync, ToolTickets, ToolTest, ToolLook, ToolTidy, ToolProgress}
 
 // DefaultWait is how long a tool waits for a command it executes (run, resume, stop) before answering anyway.
 const DefaultWait = 1500 * time.Millisecond
