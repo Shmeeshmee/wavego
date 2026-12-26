@@ -279,10 +279,10 @@ func TestE2EV235OwnServer(t *testing.T) {
 	d.Session("1.1", sharedCheck(`echo 1.1 >row; p=${DATABASE_URL##*:}; echo "${p%%/*}" >"$FAKEDOCKER_DIR/port"; `+
 		`touch "$FAKEDOCKER_DIR/in.1.1"; await 3 in.; await 1 fresh.1.2; grep 1.1 row`))
 	d.Session("1.2", sharedCheck(`echo 1.2 >row; touch "$FAKEDOCKER_DIR/in.1.2"; await 3 in.`)+`
-wavego check --services db --fresh -- sh scripts/db.sh run 'grep migrated schema; ! test -e row; touch "$FAKEDOCKER_DIR/fresh.1.2"'`)
+wavego check --services db --fresh -- sh scripts/db.sh run 'grep migrated schema; test ! -e row; touch "$FAKEDOCKER_DIR/fresh.1.2"'`)
 	d.Session("1.3", `export DB_PORT=5433
-wavego check --services db -- sh -euc 'echo "url: ${DATABASE_URL-}" >"$FAKEDOCKER_DIR/url.1.3"; `+
-		strings.ReplaceAll(InDB("1.3", `touch "$FAKEDOCKER_DIR/in.1.3"; await 3 in.`), "'", `"'"'"`)+`'`)
+wavego check --services db -- sh -euc 'echo "url: ${DATABASE_URL-}" >"$FAKEDOCKER_DIR/url.1.3"; exec "$@"' sh `+
+		InDB("1.3", `touch "$FAKEDOCKER_DIR/in.1.3"; await 3 in.`))
 	d.Session("2.1", `i=0
 while [ -n "$(docker ps -aq --filter publish=$(cat "$FAKEDOCKER_DIR/port"))" ]; do
 	i=$((i + 1))
@@ -350,7 +350,7 @@ func TestE2EV235KillAndResume(t *testing.T) {
 	docker ps -aq --filter label=com.docker.compose.project=$(cat "$FAKEDOCKER_DIR/killed") >"$FAKEDOCKER_DIR/up.$WAVEGO_PKG"
 	touch "$FAKEDOCKER_DIR/noted.$WAVEGO_PKG"
 	await 3 noted.
-	` + sharedCheck("grep migrated schema; ! test -e row") + `
+	` + sharedCheck("grep migrated schema; test ! -e row") + `
 	exit 0
 fi
 `
@@ -390,8 +390,6 @@ exec sleep 100`)
 		t.Fatalf("up after the kill: %v, want %s too, which nobody was there to stop", s.Up(), project)
 	}
 	before := len(s.Changes)
-	evs := readEvents(t, onlyRun(t, h))
-	resumed := len(evs)
 	h.write(filepath.Join(d.Dir, "killed"), project)
 	h.Script("1.2", donePkg("1.2"))
 	h.Script("1.2.resume", donePkg("1.2"))
@@ -416,14 +414,15 @@ exec sleep 100`)
 		t.Errorf("containers of the server after the kill: %q of %d container(s), want the old one removed first, then a new one",
 			ops, len(ids))
 	}
-	evs = readEvents(t, onlyRun(t, h))
-	all, _ := sharedEventsOf(t, evs[resumed:])
-	want := []string{"up", "stopped"}
+	// Of the whole run: what the killed supervisor had not read yet of its checks' events, the resume reads.
+	_, evs := state(t, h)
+	all, _ := sharedEventsOf(t, evs)
+	want := []string{"up", "dropped 1.2", "up", "stopped"}
 	for _, p := range pkgs {
-		want = append(want, "created "+p, "dropped "+p)
+		want = append(want, "created "+p, "created "+p, "dropped "+p)
 	}
 	if !reflect.DeepEqual(sorted(all), sorted(want)) {
-		t.Errorf("shared events after the resume: %q, want %q in some order", all, want)
+		t.Errorf("shared events of the run: %q, want %q in some order", all, want)
 	}
 	if log := strings.Split(sharedFileText(d, "db.log"), "\n"); len(slices.DeleteFunc(log, func(l string) bool { return l != "template" })) != 2 {
 		t.Errorf("prepare did not run once for each server:\n%s", sharedFileText(d, "db.log"))
