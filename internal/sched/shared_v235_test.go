@@ -272,6 +272,25 @@ func TestSharedDropLeavesOutServicesTheRunDoesNotShare(t *testing.T) {
 	w.stopAll(t, ch)
 }
 
+// The drop command is the package's own: it gets a copy of the owner's settings and not the file itself.
+func TestSharedDropGetsACopyOfTheSettings(t *testing.T) {
+	w, q, dropped := sharedWorld(t, nil, "1.1 1.2")
+	owner := filepath.Join(t.TempDir(), "owner.toml")
+	writeFile(t, owner, "# mine\n")
+	t.Setenv("WAVEGO_CONFIG", owner)
+	ch := w.start(w.opts())
+	startedAre(t, w, 2)
+	w.use(q, "1.1")
+	writeFile(t, filepath.Join(w.repo.WorktreePath(prefix, "1.1"), ".wavego", "services.conf"),
+		"# shared: db\n# drop: echo changed > \"$WAVEGO_CONFIG\"\n")
+	w.launc.finish("1.1")
+	until(t, "the drop", func() bool { return strings.Contains(w.sharedEvents(), "dropped 1.1") })
+	if b, err := os.ReadFile(owner); err != nil || string(b) != "# mine\n" {
+		t.Errorf("the owner's file is %q, %v; %s", b, err, dropped())
+	}
+	w.stopAll(t, ch)
+}
+
 // The services stay up, whoever else waits for room, until every package that may use them is merged; then they go
 // while the run goes on.
 func TestSharedStopWhenNobodyIsLeft(t *testing.T) {

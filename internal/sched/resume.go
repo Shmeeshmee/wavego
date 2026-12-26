@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -669,8 +670,35 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 		where = "in its run checkout " + d.Repo.RunCheckoutPath(started.Prefix) + ", rebuilt from " + feature
 	}
 	fmt.Fprintf(w, "rollback of run %s, %s: %s goes from %s back to %s (%s), %s\n", runID, part, feature, head, pre, at, where)
+	to, before, again := fmt.Sprintf("the pre-head of batch %d", batch), part, fmt.Sprintf("Run batch %d again", batch)
+	if graph {
+		to, before, again = at, "the run", "Its packages are merged again"
+	}
+	// record writes what a reset branch means for the run.
+	record := func() {
+		emit := func(typ string, n int, data any) {
+			e := core.NewEvent(typ, data)
+			e.Batch = n
+			_ = run.Emit(e)
+		}
+		emit(core.EvRunRolledBack, batch, core.RunRolledBackData{From: head, To: pre})
+		emit(core.EvWarning, batch, core.WarningData{Text: fmt.Sprintf("%s %s reset from %s to %s, %s", rolledBack, feature, head, pre, to)})
+		for n := batch; n <= len(st.Batches); n++ {
+			if st.Batches[n-1].Status != core.BatchPending {
+				emit(core.EvBatchFinished, n, core.BatchFinishedData{OK: false})
+			}
+		}
+		if st.Status == core.RunFinished || st.Status == core.RunRunning || st.Status == core.RunDraining {
+			emit(core.EvRunFinished, 0, core.RunFinishedData{Status: core.RunStopped, Reason: "rolled back to before " + before})
+		}
+		_ = d.Store.SetActive(d.Repo.Root(), started.Prefix, runID)
+	}
 	if len(dropped) == 0 && !merging {
 		rollbackShared(d, run, started.Prefix, started.Repo)
+		// A rollback that was killed after the reset left the packages on record as merged.
+		if graph && slices.ContainsFunc(st.Batches[0].Packages, func(p core.PkgState) bool { return p.Merged }) {
+			record()
+		}
 		fmt.Fprintf(w, "nothing to drop; the branch is at %s already\n", at)
 		return nil
 	}
@@ -710,26 +738,7 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 		return err
 	}
 	rollbackShared(d, run, started.Prefix, started.Repo)
-	emit := func(typ string, n int, data any) {
-		e := core.NewEvent(typ, data)
-		e.Batch = n
-		_ = run.Emit(e)
-	}
-	to, before, again := fmt.Sprintf("the pre-head of batch %d", batch), part, fmt.Sprintf("Run batch %d again", batch)
-	if graph {
-		to, before, again = at, "the run", "Its packages are merged again"
-	}
-	emit(core.EvRunRolledBack, batch, core.RunRolledBackData{From: head, To: pre})
-	emit(core.EvWarning, batch, core.WarningData{Text: fmt.Sprintf("%s %s reset from %s to %s, %s", rolledBack, feature, head, pre, to)})
-	for n := batch; n <= len(st.Batches); n++ {
-		if st.Batches[n-1].Status != core.BatchPending {
-			emit(core.EvBatchFinished, n, core.BatchFinishedData{OK: false})
-		}
-	}
-	if st.Status == core.RunFinished || st.Status == core.RunRunning || st.Status == core.RunDraining {
-		emit(core.EvRunFinished, 0, core.RunFinishedData{Status: core.RunStopped, Reason: "rolled back to before " + before})
-	}
-	_ = d.Store.SetActive(d.Repo.Root(), started.Prefix, runID)
+	record()
 	fmt.Fprintf(w, "%s is at %s. %s with `wavego resume %s`.\n", feature, pre, again, runID)
 	return nil
 }

@@ -494,6 +494,28 @@ func TestRollbackGraph(t *testing.T) {
 	}
 }
 
+// A rollback that was killed between the reset and its events is finished by the next one.
+func TestRollbackGraphCutOff(t *testing.T) {
+	w := newResumeGraphWorld(t)
+	w.done("1.1")
+	w.merge("1.1")
+	w.end(core.RunStopped, "x")
+	git(t, w.r.work, "reset", "--quiet", "--hard", w.base)
+	if err := Rollback(w.deps(), w.r.id, 0, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := w.r.run.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := core.Fold(evs); st.Pkg("1.1").Merged {
+		t.Error("1.1 is still on record as merged")
+	}
+	if _, rp := w.prepare(Options{}); joinIDs(rp.toMerge) != "1.1" {
+		t.Errorf("the resume merges %q, want 1.1", joinIDs(rp.toMerge))
+	}
+}
+
 func TestRollbackGraphNothingStarted(t *testing.T) {
 	w := newWorld(t, "1.1")
 	r := w.store.add(t, ev(core.EvRunStarted, 0, "", core.RunStartedData{Prefix: prefix, Plan: planDir, Feature: feature,

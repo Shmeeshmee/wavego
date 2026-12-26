@@ -18,6 +18,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/graph"
 	"github.com/Shmeeshmee/wavego/internal/queue"
+	"github.com/Shmeeshmee/wavego/internal/session"
 	"github.com/Shmeeshmee/wavego/internal/shared"
 )
 
@@ -368,7 +369,7 @@ func (r *runner) dropShared(n int, id core.PackageID, dir, wt string) {
 	}
 	d := core.SharedData{State: core.SharedDropped, Project: r.sharedProject(), Package: id}
 	start := time.Now()
-	if err := r.runDrop(f, shared.Name(r.plan.Prefix, id), wt); err != nil {
+	if err := r.runDrop(f, shared.Name(r.plan.Prefix, id), dir, wt); err != nil {
 		d.State, d.Why = core.SharedFailed, "drop: "+err.Error()
 		r.say("%s: removing its part of the shared services failed: %s", id, oneLine(err.Error()))
 	}
@@ -411,8 +412,13 @@ func (r *runner) dropVars(f *shared.File, name string) ([]string, error) {
 
 // runDrop runs the drop command for name in wt with the file's variables. It does not end with the run's context: a
 // stopped run drops too.
-func (r *runner) runDrop(f *shared.File, name, wt string) error {
+func (r *runner) runDrop(f *shared.File, name, dir, wt string) error {
 	vars, err := r.dropVars(f, name)
+	if err != nil {
+		return err
+	}
+	// The command is the package's: like its session it gets a copy of the owner's settings, in dir.
+	own, err := session.ConfigEnv(dir)
 	if err != nil {
 		return err
 	}
@@ -420,7 +426,7 @@ func (r *runner) runDrop(f *shared.File, name, wt string) error {
 	defer cancel()
 	// Not through core.Runner: the variables may hold secrets, which have no place in a command line.
 	cmd := exec.CommandContext(ctx, "sh", "-c", f.Command(f.Drop, name))
-	cmd.Dir, cmd.Env = wt, append(os.Environ(), vars...)
+	cmd.Dir, cmd.Env = wt, append(append(os.Environ(), vars...), own)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

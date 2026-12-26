@@ -254,11 +254,12 @@ func TestPlanTurnLimit(t *testing.T) {
 		f.lines = append(f.lines, `{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m`+string(rune('a'+i))+`"}}`)
 	}
 	r, err := Plan(context.Background(), Options{Repo: repo, Issue: issue(3), Home: home, Exec: f.exec(t), MaxTurns: 2,
-		Env: []string{"PATH=/x"}})
+		Env: []string{"PATH=/x", "WAVEGO_CONFIG=/owner/config.toml"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := strings.Join(f.env, " "); !strings.Contains(e, "WAVEGO_HOME="+home) || !strings.Contains(e, "WAVEGO_CONFIG="+home) || strings.Contains(e, "none.toml") || !strings.HasSuffix(e, "PATH=/x") {
+	if e := strings.Join(f.env, " "); !strings.Contains(e, "WAVEGO_HOME="+home) || !strings.Contains(e, "WAVEGO_CONFIG="+home) || strings.Contains(e, "none.toml") || !strings.Contains(e, "PATH=/x") ||
+		!strings.HasPrefix(f.env[len(f.env)-1], "WAVEGO_CONFIG="+home) {
 		t.Fatalf("env: %q", f.env)
 	}
 	if len(r.Problems) != 1 || !strings.Contains(r.Problems[0], "limit of 2 turns") {
