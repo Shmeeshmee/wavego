@@ -428,7 +428,7 @@ func (s *Server) compareSide(id string) (*CompareSide, error) {
 				Started: !ps.StartedAt.IsZero() || ps.Session.Duration > 0 || row.Tokens > 0})
 		}
 		if b.Integration != nil {
-			c.SessionMS += b.Integration.Duration.Milliseconds()
+			c.SessionMS += b.Integration.Total(s.clk.Now()).Milliseconds()
 		}
 	}
 	return c, nil

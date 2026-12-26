@@ -23,7 +23,7 @@
 | Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | 1.1 | - | done | 11111111 | claude-opus-5-5 | high | 15m00s | 0s | 2.0k | 300 | 0 | 0 | $1.00 | - | - |
-| 1 | 1.2 | - | question | - | claude-opus-5-5 | high | 10m00s | 0s | 2.0k | 200 | 0 | 0 | $1.00 | - | - |
+| 1 | 1.2 | - | question | - | claude-opus-5-5 | high | 20m00s | 0s | 2.0k | 200 | 0 | 0 | $1.00 | - | - |
 | 1 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
 | 2 | 2.1 | - | pending | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
 | 2 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |

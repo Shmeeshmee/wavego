@@ -25,7 +25,7 @@
 | Batch | Package | Result | Duration | Cost | Failed at |
 |---|---|---|---|---|---|
 | 1 | 1.1 | done | 15m00s | $1.00 | - |
-| 1 | 1.2 | question | 10m00s | $1.00 | - |
+| 1 | 1.2 | question | 20m00s | $1.00 | - |
 | 1 | integration | not started | - | $0.00 | - |
 | 2 | 2.1 | pending | - | $0.00 | - |
 | 2 | integration | not started | - | $0.00 | - |
