@@ -122,6 +122,11 @@ type resumePlan struct {
 	modes         map[core.PackageID]mode
 	baseHead      string
 	integrateOnly bool
+	// A graph run (v2.33): the packages that are in the feature branch and checked, the done ones to merge first
+	// in the order they ended, and the integration notes no join session applied yet.
+	merged    map[core.PackageID]bool
+	toMerge   []core.PackageID
+	openNotes []string
 }
 
 func withDefaults(d Deps) Deps {
