@@ -1,25 +1,25 @@
-// wavego Queue page: the memory estimates are one closed section per project (v2.6 SPEC §1 V9). The page
+// wavego Queue page: the stored plans and the memory estimates are closed sections, one per project. The page
 // works without this script: each section is a details element the reader opens. The script remembers, with
-// wavego.ui.remember, which projects the reader opened, and opens them again on the next visit and after a
-// refresh of the page's parts.
+// wavego.ui.remember, which ones (data-remember) the reader opened, and opens them again on the next visit and
+// after a refresh of the page's parts.
 (function () {
   'use strict';
 
-  var KEY = 'wavego.queue.estimates.';  // + the project: "open" when the reader opened its section
+  var KEY = 'wavego.queue.';  // + data-remember: "open" when the reader opened the section
 
   // init opens the remembered sections of doc and binds each one's toggle once; ui is wavego.ui. Safe to call
   // again after a refresh.
   function init(doc, ui) {
     if (!doc || !ui || !ui.remember) { return 0; }
     var n = 0;
-    Array.prototype.forEach.call(doc.querySelectorAll('details.est-group'), function (d) {
-      var project = d.getAttribute('data-project');
-      if (!project) { return; }
+    Array.prototype.forEach.call(doc.querySelectorAll('details[data-remember]'), function (d) {
+      var name = d.getAttribute('data-remember');
+      if (!name) { return; }
       n++;
-      if (d.getAttribute('data-est-bound')) { return; }
-      d.setAttribute('data-est-bound', '1');
-      if (ui.remember(KEY + project) === 'open') { d.open = true; }
-      d.addEventListener('toggle', function () { ui.remember(KEY + project, d.open ? 'open' : null); });
+      if (d.getAttribute('data-bound')) { return; }
+      d.setAttribute('data-bound', '1');
+      if (ui.remember(KEY + name) === 'open') { d.open = true; }
+      d.addEventListener('toggle', function () { ui.remember(KEY + name, d.open ? 'open' : null); });
     });
     return n;
   }

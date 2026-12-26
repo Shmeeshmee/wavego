@@ -1,12 +1,16 @@
 package web
 
 import (
+	"fmt"
+	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/store/storetest"
 )
 
@@ -111,4 +115,120 @@ func TestStoredPlansAfterGC(t *testing.T) {
 			}
 		}
 	}
+}
+
+// hiddenServer is the fixture's page with a hidden store, and with stored plans.
+func hiddenServer(t *testing.T, f *fixture, plans planLister) hidden.Store {
+	t.Helper()
+	h := hidden.Store{Home: t.TempDir()}
+	s, err := New(Options{Store: f.st, Queue: f.q, Clock: f.clk, Hidden: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.plans = plans
+	f.srv = httptest.NewServer(s)
+	t.Cleanup(f.srv.Close)
+	return h
+}
+
+func hide(t *testing.T, h hidden.Store, at time.Time, items ...hidden.Item) {
+	t.Helper()
+	for _, it := range items {
+		if err := h.Hide(at, "page", hidden.Entry{Item: it}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// What runs now comes first, and Waiting only when something waits.
+func TestQueueSectionOrder(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	f.srv = plansServer(t, f, fakePlans{})
+	order := func() string {
+		var ids []string
+		for _, m := range regexp.MustCompile(`<section id="([^"]+)"`).FindAllStringSubmatch(f.page(t, "/"), -1) {
+			ids = append(ids, m[1])
+		}
+		return strings.Join(ids, " ")
+	}
+	if got := order(); got != "queue-head now recent stored-plans estimates" {
+		t.Errorf("nothing waits: %s", got)
+	}
+	f.newRun(t, "w2", ev(core.EvRunWaiting, 0, "", core.RunWaitingData{After: f.ids[3]}))
+	if got := order(); got != "queue-head now waiting recent stored-plans estimates" {
+		t.Errorf("a run waits: %s", got)
+	}
+}
+
+// A removed run leaves Recent and its total, not the Overview; one that runs shows whatever the file says.
+func TestQueueRemovedRuns(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	h := hiddenServer(t, f, nil)
+	cost := func() float64 {
+		var o struct {
+			Totals core.Cards `json:"totals"`
+		}
+		f.api(t, "/api/overview?range=all", &o)
+		return o.Totals.Cost
+	}
+	before := cost()
+	body := f.page(t, "/", `data-remove="run"`, `data-pick="run"`)
+	if strings.Contains(body, `data-id="`+f.ids[3]+`"`) || strings.Contains(body, "/removed?kind=run") {
+		t.Error("a running run can be removed, or something counts as removed")
+	}
+	hide(t, h, f.clk.Now(), hidden.Item{Kind: hidden.Run, ID: f.ids[0]}, hidden.Item{Kind: hidden.Run, ID: f.ids[3]})
+	var p QueuePage
+	f.api(t, "/api/queue", &p)
+	for _, r := range p.Recent {
+		if r.ID == f.ids[0] {
+			t.Error("the removed run is in Recent")
+		}
+	}
+	if len(p.Recent) != 2 || p.RecentPager.Total != 2 || p.RecentTotal.Label != "Total of 2 runs" || p.RecentRemoved.Count != 1 {
+		t.Errorf("recent %d, pager %d, total %+v, removed %+v", len(p.Recent), p.RecentPager.Total, p.RecentTotal, p.RecentRemoved)
+	}
+	if len(p.Now) != 1 || p.Now[0].Run.ID != f.ids[3] {
+		t.Errorf("a removed run that runs is not under Now: %+v", p.Now)
+	}
+	f.page(t, "/", `<a href="/removed?kind=run">1 removed</a>`)
+	if after := cost(); after != before || before == 0 {
+		t.Errorf("the Overview's cost went from %v to %v", before, after)
+	}
+}
+
+// A removed plan leaves the list until it is put again; a plan with an active run always shows, without Remove.
+func TestQueueRemovedPlans(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	put := f.clk.Now().Add(-time.Hour)
+	plans := fakePlans{storetest.ProjectA: {{Project: storetest.ProjectA, Name: "one", PutAt: put},
+		{Project: storetest.ProjectA, Name: "demo", PutAt: put}}}
+	setRunSource(t, f.planRun(t, "sp", "demo", nil, []core.PackageID{"1.1"}), core.PlanStore, "demo")
+	h := hiddenServer(t, f, plans)
+	hide(t, h, f.clk.Now(), hidden.Item{Kind: hidden.Plan, Project: storetest.ProjectA, ID: "one"},
+		hidden.Item{Kind: hidden.Plan, Project: storetest.ProjectA, ID: "demo"})
+	names := func() string {
+		var p QueuePage
+		f.api(t, "/api/queue", &p)
+		s := fmt.Sprint(p.PlansRemoved.Count)
+		for _, g := range p.StoredPlans {
+			for _, r := range g.Plans {
+				s += " " + r.Name
+			}
+		}
+		return s
+	}
+	if got := names(); got != "1 demo" {
+		t.Errorf("removed: %s", got)
+	}
+	if body := f.page(t, "/"); strings.Contains(body, `data-remove="plan"`) {
+		t.Error("a plan with an active run has a Remove button")
+	}
+	plans[storetest.ProjectA][0].PutAt = f.clk.Now().Add(time.Minute)
+	if got := names(); got != "0 demo one" {
+		t.Errorf("put again: %s", got)
+	}
+	f.page(t, "/", `data-remove="plan" data-project="`+storetest.ProjectA+`" data-id="one"`)
 }

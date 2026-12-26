@@ -15,6 +15,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
 	"github.com/Shmeeshmee/wavego/internal/title"
@@ -317,6 +318,17 @@ type StoredPlanRow struct {
 	PutAt      string `json:"put_at"`
 	LastRun    string `json:"last_run,omitempty"` // empty: never run
 	LastStatus string `json:"last_status,omitempty"`
+	// For the template alone: when it was put, and its Remove button (nil while a run of it is active).
+	Put    Ago        `json:"-"`
+	Remove *Removable `json:"-"`
+}
+
+// Heading is the plan's title with its name as small print, when that says more.
+func (r StoredPlanRow) Heading() Heading {
+	if r.Title == r.Name {
+		return Heading{Title: r.Name}
+	}
+	return Heading{Title: r.Title, Sub: r.Name}
 }
 
 // homed is a store that tells its folder (store.Store does), so the page finds projects that have stored plans
@@ -324,10 +336,11 @@ type StoredPlanRow struct {
 type homed interface{ Home() string }
 
 // storedPlans lists the stored plans of every project the page knows: those of the runs and those with a plans
-// folder in the store's home. The error says why a project's plans could not be listed.
-func (s *Server) storedPlans(runs []core.RunSummary) ([]StoredPlans, string) {
+// folder in the store's home, without the removed ones, which it counts. The error says why a project's plans
+// could not be listed.
+func (s *Server) storedPlans(runs []core.RunSummary, set hidden.Set) (out []StoredPlans, removed int, problem string) {
 	if s.plans == nil {
-		return nil, ""
+		return nil, 0, ""
 	}
 	seen := map[string]bool{}
 	var projects []string
@@ -347,8 +360,6 @@ func (s *Server) storedPlans(runs []core.RunSummary) ([]StoredPlans, string) {
 		}
 	}
 	sort.Strings(projects)
-	var out []StoredPlans
-	var problem string
 	for _, p := range projects {
 		infos, err := s.plans.List(p)
 		if err != nil {
@@ -361,9 +372,16 @@ func (s *Server) storedPlans(runs []core.RunSummary) ([]StoredPlans, string) {
 			continue
 		}
 		g := StoredPlans{Project: p}
-		last := s.lastStoredRuns(p, runs)
+		last, activeRun := s.lastStoredRuns(p, runs)
 		for _, in := range infos {
-			row := StoredPlanRow{Name: in.Name, Title: title.Plan(p, in.Name, in.Title), Packages: in.Packages}
+			if set.HidesPlan(p, in.Name, activeRun[in.Name], in.PutAt) {
+				removed++
+				continue
+			}
+			row := StoredPlanRow{Name: in.Name, Title: title.Plan(p, in.Name, in.Title), Packages: in.Packages, Put: s.ago(in.PutAt)}
+			if activeRun[in.Name] == "" {
+				row.Remove = s.removable(hidden.Plan, p, in.Name, row.Title)
+			}
 			if !in.PutAt.IsZero() {
 				row.PutAt = fmtTimeIn(in.PutAt, s.loc)
 			}
@@ -372,16 +390,19 @@ func (s *Server) storedPlans(runs []core.RunSummary) ([]StoredPlans, string) {
 			}
 			g.Plans = append(g.Plans, row)
 		}
+		if len(g.Plans) == 0 {
+			continue // all removed
+		}
 		sort.Slice(g.Plans, func(i, j int) bool { return title.Natural(g.Plans[i].Name, g.Plans[j].Name) })
 		out = append(out, g)
 	}
-	return out, problem
+	return out, removed, problem
 }
 
-// lastStoredRuns maps each stored plan of project to its newest run, read from the runs' run.json. A run whose
+// lastStoredRuns maps each stored plan of project to its newest run, and those with an active run to its id, read from the runs' run.json. A run whose
 // folder is gone (wavego gc) is known by the plan's name its history line has.
-func (s *Server) lastStoredRuns(project string, runs []core.RunSummary) map[string]core.RunSummary {
-	out := map[string]core.RunSummary{}
+func (s *Server) lastStoredRuns(project string, runs []core.RunSummary) (last map[string]core.RunSummary, activeRun map[string]string) {
+	last, activeRun = map[string]core.RunSummary{}, map[string]string{}
 	for _, r := range runs {
 		if r.Project != project || core.RunKind(r.Prefix) != core.RunKindPlan {
 			continue
@@ -396,9 +417,12 @@ func (s *Server) lastStoredRuns(project string, runs []core.RunSummary) map[stri
 		if name == "" {
 			continue
 		}
-		if have, ok := out[name]; !ok || r.Started.After(have.Started) {
-			out[name] = r
+		if active(r.Status) {
+			activeRun[name] = r.ID
+		}
+		if have, ok := last[name]; !ok || r.Started.After(have.Started) {
+			last[name] = r
 		}
 	}
-	return out
+	return last, activeRun
 }

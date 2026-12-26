@@ -24,7 +24,7 @@ func TestQueueTicketPlanLabel(t *testing.T) {
 			Pkg: core.TicketPlanPkg(13), Kind: core.KindTicketPlan, Estimate: 1 << 30}},
 	}
 	body := f.page(t, "/")
-	for _, want := range []string{"<td>ticket plan #12</td>", "<td>ticket plan #13</td>", ">triage</a>", "<td>ticketplan"} {
+	for _, want := range []string{"<strong>ticket plan #12</strong>", "<td>ticket plan #13 ", ">triage</a>", ">ticketplan</span>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}

@@ -48,11 +48,8 @@ func TestLandRunPage(t *testing.T) {
 	// A pull request's own page is there.
 	f.page(t, "/runs/"+id+"/pr-2", "pr-2")
 
-	// The queue page marks it as a land, and only it.
-	q := f.page(t, "/", `<a href="/runs/`+id+`">`+id+`</a> <span class="mark land"`)
-	if n := strings.Count(q, `class="mark land"`); n != 1 {
-		t.Fatalf("%d runs marked as a land on the queue page", n)
-	}
+	// The queue page says by its title that it is a land.
+	f.page(t, "/", `href="/runs/`+id+`">Landed pull requests #1, #2, #3</a>`)
 	var qp QueuePage
 	f.api(t, "/api/queue", &qp)
 	for _, r := range qp.Recent {

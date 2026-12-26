@@ -39,6 +39,11 @@ func (c NowCard) QuestionsText() string {
 	return strconv.Itoa(c.Questions) + " questions wait for your answer"
 }
 
+// Progress is the card's bar.
+func (c NowCard) Progress() Progress {
+	return Progress{Done: c.Done, Running: c.Working, Failed: c.Failed, Total: c.Total}
+}
+
 // nowCard makes the card of an active run from its row and the sessions that run now.
 func (s *Server) nowCard(row RunRow, running []LeaseRow) NowCard {
 	c := NowCard{Run: row, Total: row.Packages, Done: row.Done, Failed: row.Failed, Sessions: []LeaseRow{}}
