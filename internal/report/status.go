@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -51,6 +52,9 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 	if m := MergedText(s); m != "" {
 		fmt.Fprintln(w, m)
 	}
+	if c := v.containersLine(now); c != "" && !v.IsLand() {
+		fmt.Fprintln(w, c)
+	}
 	fmt.Fprintln(w)
 	if v.IsLand() {
 		return v.writeLandStatus(w)
@@ -65,6 +69,9 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 				note = g + ", " + note
 			} else if g != "" {
 				note = g
+			}
+			if c := ContainersNote(p, now); c != "" && v.Active() {
+				note = strings.TrimSuffix(c+", "+note, ", ")
 			}
 			wait := "-"
 			if d, ok := v.Waits[p.ID]; ok {
@@ -272,6 +279,8 @@ type PkgDoc struct {
 	HoldsUp  int              `json:"holds_up,omitempty"`
 	Merged   bool             `json:"merged,omitempty"`
 	MergedAt *time.Time       `json:"merged_at,omitempty"`
+	// Containers is absent for a package that had none (v2.34 SPEC C6).
+	Containers *ContainersDoc `json:"containers,omitempty"`
 }
 
 // QuestionDoc is the open question of a package in a PkgDoc.
@@ -320,14 +329,14 @@ func (v *View) Doc(now time.Time) StatusDoc {
 		t := v.Test()
 		d.Kind, d.Test = core.RunKindTest, &t
 	}
-	holds := HoldsUp(s)
+	holds, times := HoldsUp(s), v.containerTimes(now)
 	for _, b := range s.Batches {
 		bd := BatchDoc{N: b.N, Status: b.Status, PreHead: b.PreHead, Head: b.Head, Packages: []PkgDoc{}}
 		for _, p := range b.Packages {
 			pd := PkgDoc{ID: p.ID, Status: p.Status, Stage: p.Stage, Reason: p.Reason,
 				Commit: p.Commit, WaitedMS: v.Waits[p.ID].Milliseconds(), TookMS: pkgTime(p, now).Milliseconds(),
 				Session: sessionDoc(p.Session), RateLimited: p.RateLimited, Resumes: v.Resumes[p.ID], Uncapped: v.Uncapped[p.ID],
-				WaitsOn: WaitsOn(s, p), HoldsUp: holds[p.ID], Merged: p.Merged}
+				WaitsOn: WaitsOn(s, p), HoldsUp: holds[p.ID], Merged: p.Merged, Containers: v.containersDoc(p, times)}
 			if !p.MergedAt.IsZero() {
 				at := p.MergedAt
 				pd.MergedAt = &at

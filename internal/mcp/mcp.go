@@ -28,6 +28,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/report"
 	"github.com/Shmeeshmee/wavego/internal/shot"
 )
@@ -898,6 +899,12 @@ type pkgOut struct {
 	WaitsOn []core.PackageID `json:"waits_on,omitempty"`
 	HoldsUp int              `json:"holds_up,omitempty"`
 	Merged  bool             `json:"merged,omitempty"`
+	// Containers is, for a running package, what its containers do: "waits for containers (db) for 2m10s";
+	// ContainersPlace its place among the machine's checks that wait for containers, and ContainersWaitedMS all
+	// its waits for them that are over (v2.34 SPEC C6).
+	Containers         string `json:"containers,omitempty"`
+	ContainersPlace    int    `json:"containers_place,omitempty"`
+	ContainersWaitedMS int64  `json:"containers_waited_ms,omitempty"`
 }
 
 // joinOut is a join session of a graph run.
@@ -1035,13 +1042,24 @@ func (s *server) activeTotals(states []core.RunState) string {
 	return report.ActiveTotalsLine(t, running, questions)
 }
 
-// queuePositions maps "<run>/<pkg>" to the position of a waiting session in the machine's queue.
+// stackKey is the key of queuePositions for a package's request for containers.
+func stackKey(run string, pkg core.PackageID) string {
+	return core.KindContainers + ":" + run + "/" + string(pkg)
+}
+
+// queuePositions maps "<run>/<pkg>" to the position of a waiting session in the machine's queue, and stackKey to
+// that of a request for containers among those.
 func (s *server) queuePositions() map[string]int {
 	pos := map[string]int{}
 	leases, _ := s.leases()
-	n := 0
+	n, stacks := 0, 0
 	for _, l := range leases {
-		if l.State == "queued" {
+		switch {
+		case l.State != "queued":
+		case l.Kind == core.KindContainers:
+			stacks++
+			pos[stackKey(l.RunID, l.Pkg)] = stacks
+		default:
 			n++
 			pos[l.RunID+"/"+string(l.Pkg)] = n
 		}
@@ -1164,6 +1182,12 @@ func statusOut(st core.RunState, pos map[string]int, now time.Time) runOut {
 			}
 			if p.Status == core.PkgQueued {
 				po.Queue = pos[st.ID+"/"+string(p.ID)]
+			}
+			po.ContainersWaitedMS = p.Containers.Waited.Milliseconds()
+			if active {
+				if po.Containers = report.ContainersNote(p, now); po.Containers != "" && p.Containers.State == core.ContainersWaiting {
+					po.ContainersPlace = pos[stackKey(st.ID, p.ID)]
+				}
 			}
 			if p.Status == core.PkgRunning {
 				po.Progress = progressText(p.Progress, now)
@@ -1423,6 +1447,52 @@ type leaseOut struct {
 	Reason     string  `json:"reason,omitempty"`
 }
 
+// stackOut is the containers of one package: up, or waited for.
+type stackOut struct {
+	Place      int     `json:"place,omitempty"` // of a waiting one, from 1
+	Run        string  `json:"run"`
+	Pkg        string  `json:"pkg"`
+	Project    string  `json:"project"`
+	Services   string  `json:"services"` // "cache, db" | "all"
+	State      string  `json:"state"`    // testing | idle | waiting
+	EstimateGB float64 `json:"estimate_gb"`
+	Since      string  `json:"since,omitempty"`      // up or waiting since
+	IdleSince  string  `json:"idle_since,omitempty"` // no check uses it since
+	HeldUntil  string  `json:"held_until,omitempty"` // kept up until, for work by hand
+	Reason     string  `json:"reason,omitempty"`     // why it waits
+}
+
+// containersOut is what the containers of the whole machine use, and those of the runs shown.
+type containersOut struct {
+	Stacks  int        `json:"stacks"`
+	GB      float64    `json:"gb"`
+	Waiting int        `json:"waiting"`
+	List    []stackOut `json:"list,omitempty"`
+}
+
+// stackOf is lease l of containers as wave_queue shows it; place is that of a waiting one.
+func stackOf(l core.Lease, place int) stackOut {
+	ts := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	services := l.Services
+	if names, ok := strings.CutPrefix(l.Class, core.ClassSvc); ok && len(services) == 0 {
+		services = strings.Split(names, ",")
+	}
+	o := stackOut{Run: l.RunID, Pkg: string(l.Pkg), Project: l.Project, Services: report.ServicesText(services), State: "testing",
+		EstimateGB: gb(l.Estimate), Since: ts(l.StartedAt), IdleSince: ts(l.Idle), HeldUntil: ts(l.HoldUntil)}
+	switch {
+	case l.State == "queued":
+		o.Place, o.State, o.Since, o.Reason = place, core.ContainersWaiting, ts(l.EnqueuedAt), oneLine(l.Reason, 160)
+	case !l.Idle.IsZero():
+		o.State = core.ContainersIdle
+	}
+	return o
+}
+
 // pauseOut is a pause of the machine's queue: no session starts before Until.
 type pauseOut struct {
 	Until  string `json:"until"` // RFC 3339, UTC
@@ -1440,11 +1510,13 @@ type estimateOut struct {
 }
 
 type queueOut struct {
-	Paused       *pauseOut  `json:"paused,omitempty"`
-	Running      []leaseOut `json:"running"`
-	Waiting      []leaseOut `json:"waiting"`
-	OtherRunning int        `json:"other_running,omitempty"` // sessions of repositories not allowed
-	OtherWaiting int        `json:"other_waiting,omitempty"`
+	Paused *pauseOut `json:"paused,omitempty"`
+	// Containers is absent when no containers are up or waited for; Running and Waiting are sessions only.
+	Containers   *containersOut `json:"containers,omitempty"`
+	Running      []leaseOut     `json:"running"`
+	Waiting      []leaseOut     `json:"waiting"`
+	OtherRunning int            `json:"other_running,omitempty"` // sessions of repositories not allowed
+	OtherWaiting int            `json:"other_waiting,omitempty"`
 	// Estimates covers the projects of the allowed repositories (of repo when given).
 	Estimates []estimateOut `json:"estimates,omitempty"`
 }
@@ -1471,8 +1543,24 @@ func (s *server) queue(_ context.Context, in QueueIn) (string, error) {
 	if until, reason, ok := q.Paused(); ok {
 		out.Paused = &pauseOut{Until: until.UTC().Format(time.RFC3339), Reason: oneLine(reason, 160)}
 	}
-	pos := 0
+	pos, place, bytes := 0, 0, int64(0)
 	for _, l := range leases {
+		if l.Kind == core.KindContainers {
+			if out.Containers == nil {
+				out.Containers = &containersOut{}
+			}
+			if l.State == "queued" {
+				place++
+				out.Containers.Waiting++
+			} else {
+				out.Containers.Stacks++
+				bytes += l.Estimate
+			}
+			if repo := s.repoOfRun(l.RunID); s.ok(repo) && (only == "" || repo == only) {
+				out.Containers.List = append(out.Containers.List, stackOf(l, place))
+			}
+			continue
+		}
 		if l.State == "queued" {
 			pos++
 		}
@@ -1495,6 +1583,14 @@ func (s *server) queue(_ context.Context, in QueueIn) (string, error) {
 			lo.Since = l.StartedAt.UTC().Format(time.RFC3339)
 			out.Running = append(out.Running, lo)
 		}
+	}
+	if out.Containers != nil {
+		if cq, ok := queue.ContainersOf(q); ok {
+			if use, err := cq.Containers(); err == nil {
+				bytes = use.Bytes // measured
+			}
+		}
+		out.Containers.GB = gb(bytes)
 	}
 	if only != "" {
 		out.OtherRunning, out.OtherWaiting = 0, 0
