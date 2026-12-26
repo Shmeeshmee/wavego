@@ -17,6 +17,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
 // HistoryLine is one line of history.jsonl: the summary of an ended run, with what the graphs and the weekly
@@ -537,6 +538,7 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 		p.ReworkCost = reworkOf(costs[p.ID], p.Verdict)
 		p.Type = plan.TypeOf(rf.Plan, p.ID)
 	}
+	l.Title = lineTitle(l, rf, evs)
 	end := ended
 	if end.IsZero() && len(evs) > 0 {
 		end = evs[len(evs)-1].Time
@@ -555,6 +557,50 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 		}
 	}
 	return l
+}
+
+// lineTitle is the title of the run of line l (v2.28 INTERFACES §3): a land's and a test's from their packages,
+// a plan run's from the plan frozen in its run.json. An empty rf and no events, for a line whose folder is
+// gone, give what the line alone can tell.
+func lineTitle(l HistoryLine, rf runFile, evs []core.Event) string {
+	switch core.RunKind(l.Prefix) {
+	case core.RunKindLand:
+		var prs []int
+		for _, p := range l.Packages {
+			if n := core.LandNumber(p.ID); n > 0 {
+				prs = append(prs, n)
+			}
+		}
+		return title.Land(prs)
+	case core.RunKindTest:
+		var d core.TestStartedData
+		for _, e := range evs {
+			if e.Type == core.EvTestStarted {
+				_ = e.Decode(&d) // one that does not decode leaves the packages below
+			}
+		}
+		if len(d.Areas) == 0 {
+			for _, p := range l.Packages {
+				if core.IntegrationBatch(p.ID) == 0 {
+					d.Areas = append(d.Areas, string(p.ID))
+				}
+			}
+		}
+		return title.Test(d.Areas, d.Where)
+	}
+	if core.RunKind(l.Prefix) == core.RunKindDeploy { // it has no plan; its package names the commit
+		for _, p := range l.Packages {
+			return "Deploy of " + strings.TrimPrefix(string(p.ID), core.DeployPrefix+"-")
+		}
+	}
+	name, planTitle := l.Plan, ""
+	if rf.PlanName != "" {
+		name = rf.PlanName
+	}
+	if rf.Plan != nil {
+		planTitle = rf.Plan.Title
+	}
+	return title.Plan(l.Project, name, planTitle)
 }
 
 // reworkOf is what the sessions that did not end a package cost: every one followed by another, and the last
@@ -778,6 +824,13 @@ func (s *Store) entries() ([]entry, error) {
 	for i := range out {
 		if out[i].Kind == "" { // a line written before v1.4
 			out[i].Kind = core.RunKind(out[i].Prefix)
+		}
+		if out[i].Title == "" { // a line written before v2.28
+			var rf runFile
+			if out[i].dir != "" {
+				rf, _ = readRunFile(out[i].dir) // unreadable: the line alone gives a title
+			}
+			out[i].Title = lineTitle(out[i].HistoryLine, rf, nil)
 		}
 		ptrs[i] = &out[i].HistoryLine
 	}
