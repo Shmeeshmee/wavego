@@ -39,7 +39,7 @@ body:not([data-wide]) main > #timeline { width: 100%; }
 .bar-ci, .key-ci { fill: color-mix(in srgb, var(--running) 45%, var(--surface)); background: color-mix(in srgb, var(--running) 45%, var(--surface)); }
 .bar-merging, .key-merging { fill: var(--accent); background: var(--accent); }
 .timeline-legend { color: var(--muted); font-size: var(--fs-s); }
-.timeline-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 .2em 0 .8em; vertical-align: middle; }
-.timeline-legend .key:first-child { margin-left: 0; }
+.legend-item { display: inline-block; white-space: nowrap; margin-right: .8em; }
+.timeline-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 .2em 0 0; vertical-align: middle; }
 @media not all and (min-width: 1000px) { .timeline-svg .tick-label:nth-of-type(even) { display: none; } }
 @media not all and (min-width: 700px) { .timeline-svg .tick-label:not(:nth-of-type(4n + 1)) { display: none; } }

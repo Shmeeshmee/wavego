@@ -9,7 +9,7 @@ memory peak), where less is better and the pill says so. It is grey without an a
 nothing to compare against. A large count is short (994.5M) with the exact figure as its title. */}}
 {{define "ovcard"}}<div class="card" id="card-{{.ID}}"{{if or .Note .Delta}} title="{{.Note}}{{if and .Note .Delta}}; {{end}}{{.Delta}}"{{end}}>
 <div class="card-label">{{.Label}}</div>
-<div class="card-value"{{with .Exact}} title="{{.}}"{{end}}>{{.Value}}</div>
+<div class="card-value{{if eq .Value "none merged"}} in-words{{end}}"{{with .Exact}} title="{{.}}"{{end}}>{{.Value}}</div>
 {{if .Delta}}{{$n := len .Delta}}{{$cut := and (gt $n 26) (eq (slice .Delta (add $n -26)) " against the period before")}}{{$dir := or (eq .Trend "up") (eq .Trend "down")}}{{$new := eq .Trend "new"}}{{$judged := and $dir .Judged}}{{$good := eq .Trend "down"}}<div class="card-pill card-delta {{.Trend}}{{if $new}}{{else if not $judged}} flat{{else if $good}} good{{else}} bad{{end}}" aria-hidden="true">{{if eq .Trend "up"}}▲ {{else if eq .Trend "down"}}▼ {{end}}{{if $cut}}{{slice .Delta 0 (add $n -26)}}{{if $judged}} {{if $good}}better{{else}}worse{{end}}{{end}}{{else}}{{.Delta}}{{end}}</div>{{end}}
 {{if or .Note .Delta}}<div class="ov-sr">{{.Note}}{{if and .Note .Delta}}; {{end}}{{.Delta}}</div>{{end}}
 </div>
@@ -83,7 +83,7 @@ the table is the details under the chart, as before; the script turns it into th
 <td><a href="{{.ProjectLink}}"><span class="dot {{dotClass .Color}}"></span> {{.Project}}</a></td>
 <td><span class="badge {{.Badge}}">{{.Status}}</span></td>
 <td>{{template "ago" .Started}}</td>
-<td class="num">{{.Duration}}</td>
+<td class="num">{{took .Duration}}</td>
 <td class="num">{{.Packages}}</td>
 <td class="num">{{.Cost}}</td>
 </tr>

@@ -225,7 +225,7 @@ func capSentence(s string) string {
 func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
 	v := TimelineView{Run: tl.Run, Missing: tl.Missing, Summary: timelineSummary(tl, tl.Wall)}
 	if tl.Active {
-		v.Forecast = forecastView(fc, fcErr, loc)
+		v.Forecast = forecastView(fc, fcErr, tl.End, loc)
 	}
 	if len(tl.Rows) == 0 {
 		v.Empty = "No package of this run has been queued yet; the timeline starts with the first one."
@@ -559,11 +559,11 @@ func rowTitle(row core.TimelineRow) string {
 // that were cut out) when it is less, and session time; and the speed-up over the working time and the most
 // sessions at once only when more than one session ran at once (a ratio under one sessions is no fault).
 func timelineSummary(tl core.Timeline, working time.Duration) []string {
-	out := []string{"Wall time " + fmtDur(tl.Wall)}
+	out := []string{"Wall time " + tookWords(tl.Wall)}
 	if working < tl.Wall {
-		out = append(out, "working time "+fmtDur(working))
+		out = append(out, "working time "+tookWords(working))
 	}
-	out = append(out, "session time "+fmtDur(tl.Sessions))
+	out = append(out, "session time "+tookWords(tl.Sessions))
 	if tl.MaxAtOnce > 1 && working > 0 {
 		out = append(out, "speed-up "+strconv.FormatFloat(float64(tl.Sessions)/float64(working), 'f', 1, 64)+"×",
 			"at most "+strconv.Itoa(tl.MaxAtOnce)+" sessions at once")
@@ -572,7 +572,7 @@ func timelineSummary(tl core.Timeline, working time.Duration) []string {
 }
 
 // forecastView is the forecast block: the values, or the reason there are none.
-func forecastView(fc core.Forecast, err error, loc *time.Location) *ForecastView {
+func forecastView(fc core.Forecast, err error, now time.Time, loc *time.Location) *ForecastView {
 	if err != nil {
 		return &ForecastView{Reason: capSentence(err.Error())}
 	}
@@ -592,15 +592,19 @@ func forecastView(fc core.Forecast, err error, loc *time.Location) *ForecastView
 	if fc.Basis == 1 {
 		basis = "from 1 past package"
 	}
-	return &ForecastView{Finish: fcTime(fc.Finish, loc), FinishLow: fcTime(fc.FinishLow, loc), FinishHigh: fcTime(fc.FinishHigh, loc),
+	return &ForecastView{Finish: fcTime(fc.Finish, now, loc), FinishLow: fcTime(fc.FinishLow, now, loc), FinishHigh: fcTime(fc.FinishHigh, now, loc),
 		Cost: usd(fc.Cost), CostLow: usd(fc.CostLow), CostHigh: usd(fc.CostHigh), Remaining: left, Basis: basis, Overdue: overdue}
 }
 
-func fcTime(t time.Time, loc *time.Location) string {
+// fcTime is a time of the forecast: the hour alone when it is today.
+func fcTime(t, now time.Time, loc *time.Location) string {
 	if t.IsZero() {
 		return "not known"
 	}
-	return t.In(loc).Format("2006-01-02 15:04")
+	if t = t.In(loc); t.Format(time.DateOnly) == now.In(loc).Format(time.DateOnly) {
+		return t.Format("15:04")
+	}
+	return t.Format("2 Jan 15:04")
 }
 
 func usd(c float64) string { return fmt.Sprintf("$%.2f", c) }

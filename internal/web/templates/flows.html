@@ -87,7 +87,7 @@
 <td>{{template "heading" .Heading}}</td>
 <td><span class="{{.Badge}}">{{.State}}</span></td>
 {{if $expected}}<td class="flow-expected">{{with .Finish}}{{if .Text}}<span title="{{.Title}}">{{.Text}}</span>{{else if .Why}}<span class="why">{{.Why}}</span>{{end}}{{end}}</td>
-{{end}}<td>{{if .Run}}<a href="{{.RunURL}}">{{.Run}}</a>{{end}}{{if .Land}} &middot; land <a href="{{.LandURL}}">{{.Land}}</a>{{end}}{{with .Note}} <span class="meta flow-note" title="the owner's note for the fix sessions of the land">note: {{.}}</span>{{end}}</td>
+{{end}}<td>{{if .Run}}<a href="{{.RunURL}}" title="{{.Run}}">{{or .RunTitle .Run}}</a>{{end}}{{if .Land}} &middot; land <a href="{{.LandURL}}">{{.Land}}</a>{{end}}{{with .Note}} <span class="meta flow-note" title="the owner's note for the fix sessions of the land">note: {{.}}</span>{{end}}</td>
 <td>{{if .Parts}}{{range $i, $p := .Parts}}{{if $i}} &middot; {{end}}{{if .URL}}<a href="{{.URL}}" title="part {{.Part}} of {{.Of}}">#{{.PR}}</a>{{else}}<span title="part {{.Part}} of {{.Of}}">#{{.PR}}</span>{{end}}{{end}} <span class="meta">({{len .Parts}} parts)</span>{{else if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{end}}</td>
 <td>{{if .Reason}}<span class="why">{{.Reason}}</span>{{end}}{{with .Todo}} <span class="meta">{{.}}</span>{{end}}{{if .Question}} <a href="{{.QuestionURL}}">the question</a>{{end}}</td>
 </tr>{{end}}

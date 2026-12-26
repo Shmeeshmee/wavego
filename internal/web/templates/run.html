@@ -4,10 +4,10 @@
 
 {{define "pkgrow"}}
 <tr class="{{.Row.Status}}">
-<td><a href="{{.Link}}">{{.Row.ID}}</a>{{with .Row.Section}} <a class="plan-section" href="{{.}}" title="the package's section of the plan">plan</a>{{end}}</td>
+<td><a href="{{.Link}}">{{.Row.ID}}</a>{{with .Row.Title}} <span class="pkg-title">{{.}}</span>{{end}}{{with .Row.Section}} <a class="plan-section" href="{{.}}" title="the package's section of the plan">plan</a>{{end}}</td>
 <td><span class="{{badge .Row.Status}}"{{with statusTitle .Row.Status}} title="{{.}}"{{end}}>{{.Row.Status}}</span>{{if .Row.RateLimited}} <span class="why">rate limited{{if eq .Row.Status "queued"}}, resumes after the pause{{end}}</span>{{end}}{{if .Row.Pressure}} <span class="mark pressure">stopped by the memory guard{{if gt .Row.Pressure 1}} {{.Row.Pressure}} times{{end}}{{if eq .Row.Status "queued"}}, resumes when memory frees{{end}}</span>{{end}}{{if .Row.Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}{{if .Row.TurnBudget}} <span class="turns {{if .Row.OverBudget}}error{{else}}why{{end}}"{{if .Row.OverBudget}} title="past the budget times run.turn_budget_margin"{{end}}>turns {{.Row.Turns}} / budget {{.Row.TurnBudget}}</span>{{end}}{{if .Row.WrappedUp}} <span class="mark wrapped-up" title="past its turn budget, wavego asked the session to wrap up">wrapped up</span>{{end}}</td>
 <td class="model">{{dash .Row.Model}}</td><td class="effort">{{dash .Row.Effort}}</td><td class="services">{{dash .Row.Services}}</td><td class="class">{{dash .Row.Class}}</td>
-<td class="num">{{.Row.Duration}}</td><td class="num">{{int .Row.Tokens}}</td><td class="num">{{cost .Row.CostUSD}}</td>
+<td class="num">{{took .Row.Duration}}</td><td class="num">{{int .Row.Tokens}}</td><td class="num">{{cost .Row.CostUSD}}</td>
 <td class="num">{{if .Row.Peak}}{{bytes .Row.Peak}}{{end}}</td>
 <td>{{.Row.Stage}}{{if .Row.Timeout}} timeout {{.Row.Timeout}}{{end}}{{if .Row.OOM}} oom{{end}}</td>
 <td class="why">{{.Row.Reason}}</td><td>{{with .Row.Commit}}<code class="cut" title="{{.}}">{{.}}</code>{{end}}</td>
@@ -67,12 +67,12 @@
 {{template "progress" .Progress}}
 <dl class="grid-cards run-cards">
 <div class="card run-card" data-card="cost"><dt>Cost</dt><dd class="num">{{cost .Run.CostUSD}}{{if .Run.Budget}} <span class="cap">of {{cost .Run.Budget}} budget</span>{{end}}</dd></div>
-<div class="card run-card" data-card="wall"><dt>Wall time</dt><dd class="num">{{.Run.Duration}}</dd></div>
+<div class="card run-card" data-card="wall"><dt>Wall time</dt><dd class="num">{{took .Run.Duration}}</dd></div>
 <div class="card run-card" data-card="done"><dt>{{if eq .Run.Kind "land"}}Pull requests merged{{else}}Packages done{{end}}</dt><dd class="num">{{.Run.Done}} of {{.Run.Packages}}</dd></div>
-{{with .Forecast}}<div class="card run-card" data-card="forecast"><dt>Expected finish</dt><dd class="num">{{.Finish}} <span class="cap">at {{.Cost}}{{if .Overdue}}, overdue{{end}}</span></dd></div>
+{{with .Forecast}}<div class="card run-card" data-card="forecast"><dt>Expected finish</dt><dd class="num">{{.Finish}} <span class="cap">for about {{.Cost}}{{if .Overdue}}, overdue{{end}}</span></dd></div>
 {{end}}{{if .UnusedKnown}}<div class="card run-card" data-card="unused-inlined"><dt>Inlined and never used</dt><dd class="num">{{.UnusedInlinedText}} <span class="cap">in {{count .UnusedInlinedFiles "file" "files"}}</span></dd></div>
 {{end}}</dl>
-<p class="meta">{{if .Run.After}}{{if eq .Run.Status "waiting"}}waits for{{else}}waited for{{end}} <a href="/runs/{{.Run.After}}">{{.Run.After}}</a>{{if .Run.Branch}}, then {{.Run.Branch}}{{end}} &middot; {{end}}{{if .RepoName}}<span class="repo" title="{{.Repo}}">{{.RepoName}}</span> &middot; {{end}}{{if ne .Run.Kind "land"}}{{with .Plan}}plan {{.}} &middot; {{end}}{{.Run.Feature}} &middot; {{end}}{{with .Checkout}}{{if .Path}}
+<p class="meta">{{if .Run.After}}{{if eq .Run.Status "waiting"}}waits for{{else}}waited for{{end}} <a href="/runs/{{.Run.After}}">{{.Run.After}}</a>{{if .Run.Branch}}, then {{.Run.Branch}}{{end}} &middot; {{end}}{{if and .RepoName (ne .RepoName .Run.Project)}}<span class="repo" title="{{.Repo}}">{{.RepoName}}</span> &middot; {{end}}{{if ne .Run.Kind "land"}}{{with .Plan}}plan {{.}} &middot; {{end}}{{.Run.Feature}} &middot; {{end}}{{with .Checkout}}{{if .Path}}
  works in <code class="checkout" title="{{if .Shared}}the main checkout, shared with you{{else}}the run's own checkout{{end}}">{{.Path}}</code> <span class="why">({{if .Shared}}your folder, shared{{else}}run checkout{{end}})</span> &middot; {{end}}{{end}}
  started {{template "ago" .Started}}{{if .Ended.Text}}, ended {{template "ago" .Ended}}{{end}} &middot; {{int .Run.Tokens}} tokens
  &middot; <span class="zone">times in {{.Zone}}</span></p>
@@ -142,7 +142,7 @@
 {{if ne .Run.Kind "land"}}{{template "plansection" .PlanView}}{{end}}
 <section id="events">
 <details id="events-list"{{if lt (add .EventsFrom 1) .EventsCount}} open{{end}}>
-<summary>Events ({{.EventsCount}})</summary>
+<summary>Events <span class="tally">{{int .EventsCount}}</span></summary>
 <p class="meta">{{if .Events}}{{len .Events}} of {{.EventsCount}} events, newest first, from event {{add .EventsFrom 1}}{{else}}no events{{end}}</p>
 <p class="pages">{{if ge .EventsNewer 0}}<a href="?events_from={{.EventsNewer}}">newer</a>{{end}}{{if ge .EventsOlder 0}} <a href="?events_from={{.EventsOlder}}">older</a>{{end}}</p>
 <div class="wide-table">

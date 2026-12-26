@@ -187,7 +187,7 @@ func TestE2EV220WrapUpAndUnusedInlined(t *testing.T) {
 		}
 	}
 	_, _, pkg := Get(t, base+"/runs/"+st.ID+"/1.1")
-	for _, want := range []string{`class="turn-budget`, "5 turns", `class="wrap-up"`, "Inlined and never used (1)",
+	for _, want := range []string{`class="turn-budget`, "5 turns", `class="wrap-up"`, `Inlined and never used <span class="tally">1</span>`,
 		`<ul class="inlined-unused"><li><code>` + unusedFile + `</code>`} {
 		if !strings.Contains(pkg, want) {
 			t.Errorf("the package page has no %q", want)

@@ -11,7 +11,8 @@
 .q-first { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .q-first > .heading { padding: var(--space-1) 0; }
 .q-first .heading-title { font-weight: 500; }
-.q-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.leases td:has(.dot) { white-space: nowrap; }
+.q-why { margin-left: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .q-id { overflow-wrap: anywhere; }
 .q-act { text-align: right; }
 .runs td > .ago, .stored-plans td > .ago { white-space: nowrap; }

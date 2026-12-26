@@ -28,7 +28,7 @@
 <td title="{{.Repo}}"><div class="t-name">{{template "pick" .Remove}}<div>{{template "heading" .Heading}}</div></div></td>
 <td class="t-state"><span class="{{.Badge}}">{{.State}}</span>{{if .Reason}} <span class="why">{{.Reason}}</span>{{end}}</td>
 <td>{{if .Merge}}yes{{else}}no{{end}}</td>
-<td>{{if .Run}}<span class="cut" title="{{.Run}}"><a href="{{.RunURL}}">{{.Run}}</a></span>{{end}}</td>
+<td>{{if .Run}}<span class="cut" title="{{.Run}}"><a href="{{.RunURL}}">{{or .RunTitle .Run}}</a></span>{{end}}</td>
 <td>{{if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{end}}</td>
 <td class="num">{{cost .CostUSD}}</td>
 <td>{{template "ago" .When}}</td>

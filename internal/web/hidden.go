@@ -125,6 +125,17 @@ var removedKinds = []struct {
 	{hidden.Ticket, "ticket", "tickets", "Tickets"}, {hidden.Question, "question", "questions", "Questions"},
 }
 
+// ticketIDText is a ticket's hidden.TicketID as the Tickets page writes it: "#19 · GitHub", "APP-12 · Jira".
+func ticketIDText(id string) string {
+	if n, ok := strings.CutPrefix(id, "github:"); ok {
+		return "#" + n + " \u00b7 GitHub"
+	}
+	if k, ok := strings.CutPrefix(id, "jira:"); ok {
+		return k + " \u00b7 Jira"
+	}
+	return id
+}
+
 // hiddenStatus says what was done: "Removed 2 runs and 1 flow from the board."
 func hiddenStatus(action string, done []hidden.Item) string {
 	n := map[hidden.Kind]int{}
@@ -416,6 +427,8 @@ func (s *Server) removedData(r *http.Request) (any, error) {
 			h.URL = "/flows?flow=" + url.QueryEscape(e.ID)
 		case hidden.Question:
 			h.Sub = ""
+		case hidden.Ticket:
+			h.Sub = ticketIDText(e.ID)
 		}
 		p.Rows = append(p.Rows, RemovedRow{Item: e.Item, Heading: h, Ago: s.ago(e.At), By: e.By})
 	}

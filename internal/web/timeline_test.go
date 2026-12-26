@@ -257,9 +257,9 @@ func TestTimelineSummaryAndForecast(t *testing.T) {
 	t.Parallel()
 	q := &fakeTLQuery{tl: sampleTimeline(), fc: sampleForecast()}
 	body, _ := tlFragment(t, q)
-	for _, w := range []string{"Wall time 1h40m0s", "session time 4h10m0s", "speed-up 2.5×", "at most 3 sessions at once",
-		`<dd class="forecast-finish">` + tlAt(150).Format("2006-01-02 15:04") + ` <span class="forecast-range">(between ` +
-			tlAt(130).Format("2006-01-02 15:04") + ` and ` + tlAt(190).Format("2006-01-02 15:04") + `)</span>`,
+	for _, w := range []string{"Wall time 1 h 40 min", "session time 4 h 10 min", "speed-up 2.5×", "at most 3 sessions at once",
+		`<dd class="forecast-finish">` + tlAt(150).Format("15:04") + ` <span class="forecast-range">(between ` +
+			tlAt(130).Format("15:04") + ` and ` + tlAt(190).Format("15:04") + `)</span>`,
 		`<dd class="forecast-cost">$12.50 <span class="forecast-range">(between $10.25 and $16.00)</span>`,
 		"2 packages and integrations left, forecast from 12 past packages of the same project."} {
 		if !strings.Contains(body, w) {

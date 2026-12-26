@@ -182,6 +182,19 @@ func tookWords(d time.Duration) string {
 	return strconv.Itoa(h) + " h " + strconv.Itoa(m) + " min"
 }
 
+// tookText writes a duration of fmtDur ("1h54m53s") as a person says it ("1 h 54 min"), for the templates; the
+// JSON keeps the other. What is no duration stays as it is.
+func tookText(s string) string {
+	d, err := time.ParseDuration(s)
+	switch {
+	case err != nil:
+		return s
+	case d > 0 && d < time.Second:
+		return strconv.Itoa(int(d/time.Millisecond)) + " ms"
+	}
+	return tookWords(d)
+}
+
 // TestsPage is the data of /tests and /api/tests: a page of the test runs, newest first.
 type TestsPage struct {
 	Rows  []TestRunRow `json:"rows"`

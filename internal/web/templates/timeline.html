@@ -5,8 +5,8 @@
 <h3>Forecast</h3>
 {{if .Reason}}<p class="forecast-none">No forecast: {{.Reason}}</p>
 {{else}}<dl class="forecast-values">
-<dt>Expected finish</dt><dd class="forecast-finish">{{.Finish}}{{if .Overdue}} <span class="forecast-overdue">(overdue)</span>{{end}} <span class="forecast-range">(between {{.FinishLow}} and {{.FinishHigh}})</span></dd>
-<dt>Expected cost</dt><dd class="forecast-cost">{{.Cost}} <span class="forecast-range">(between {{.CostLow}} and {{.CostHigh}})</span></dd>
+<dt>Expected finish</dt><dd class="forecast-finish">{{.Finish}}{{if .Overdue}} <span class="forecast-overdue">(overdue)</span>{{end}}{{if ne .FinishLow .FinishHigh}} <span class="forecast-range">(between {{.FinishLow}} and {{.FinishHigh}})</span>{{end}}</dd>
+<dt>Expected cost</dt><dd class="forecast-cost">{{.Cost}}{{if ne .CostLow .CostHigh}} <span class="forecast-range">(between {{.CostLow}} and {{.CostHigh}})</span>{{end}}</dd>
 </dl>
 <p class="forecast-basis">{{.Remaining}}, forecast {{.Basis}} of the same project.</p>
 {{end}}</div>
@@ -26,5 +26,5 @@
 {{end}}{{range .Gaps}}{{$x := .Mid}}<g class="gap"><title>{{.Title}}</title><rect class="gap-break" x="{{.X}}%" y="{{$.AxisH}}" width="{{.W}}%" height="{{$.PlotH}}"></rect>{{with .Label}}<text class="gap-label" x="{{$x}}%" y="13" text-anchor="middle">{{.}}</text>{{end}}</g>
 {{end}}</svg>
 </div>
-<p class="timeline-legend">{{range .Legend}}<span class="key key-{{.Class}}"></span> {{.Label}} {{end}}</p>
+<p class="timeline-legend">{{range .Legend}}<span class="legend-item"><span class="key key-{{.Class}}"></span> {{.Label}}</span> {{end}}</p>
 {{end}}</div>

@@ -24,6 +24,13 @@
 .run-status { margin: 0 0 var(--space-2); }
 .trail { margin: 0; font-size: var(--text-sm); }
 .run-remove { margin-top: var(--space-1); }
+.cache-share { font-weight: 400; }
+td:has(.mark.pressure) { min-width: 13em; }
+.pkg-title { display: block; color: var(--muted); font-size: var(--text-sm); min-width: 14em; }
+code.cut { vertical-align: text-bottom; }
+.land .cut-id > a:first-child { max-width: 30em; }
+/* a chart of nothing is left out; its table says so */
+:is(#tools, #memory):has(td.empty) .chart { display: none; }
 .run-links { font-size: var(--text-sm); }
 
 /* what is closed at the foot of the run page: a line that opens */
@@ -31,6 +38,7 @@
 :is(#plan, #events, #run-containers, #triage, #report) > details > summary, .numbers-files > summary { padding: var(--space-3) 0; color: var(--fg); font-weight: 600; }
 :is(#plan, #events, #run-containers, #triage, #report) > details > summary:hover, .numbers-files > summary:hover { color: var(--accent); }
 main > :is(#plan, #events, #run-containers, #triage, #report):has(> details):not(:first-child):not(:empty) { margin-top: 0; }
+main > #outcome + :is(#plan, #events):has(> details):not(:first-child):not(:empty) { margin-top: var(--space-5); }
 #run-containers .containers-panel > h2 { display: none; }
 
 /* the package tables have thirteen columns: they are set closer, and on a window too narrow even for that they

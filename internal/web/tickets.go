@@ -63,6 +63,7 @@ type TicketRow struct {
 	Merge    bool    `json:"merge"`
 	Run      string  `json:"run,omitempty"`
 	RunURL   string  `json:"run_url,omitempty"`
+	RunTitle string  `json:"run_title,omitempty"`
 	PR       int     `json:"pr,omitempty"`
 	PRURL    string  `json:"pr_url,omitempty"`
 	CostUSD  float64 `json:"cost_usd"`
@@ -187,6 +188,16 @@ func sourceName(t core.Ticket) string {
 	return "GitHub"
 }
 
+// runTitles fills in the titles of the runs the rows name; a run that is gone keeps its id.
+func (s *Server) runTitles(rows []TicketRow) {
+	c := s.questionContext()
+	for i := range rows {
+		if sum, ok := c.run(rows[i].Run); ok && rows[i].Run != "" {
+			rows[i].RunTitle = runTitle(sum)
+		}
+	}
+}
+
 func (s *Server) ticketsData(r *http.Request) (any, error) {
 	q := r.URL.Query()
 	p := TicketsPage{Repo: strings.TrimSpace(q.Get("repo")), State: strings.TrimSpace(q.Get("state")), Rows: []TicketRow{},
@@ -262,6 +273,7 @@ func (s *Server) ticketsData(r *http.Request) (any, error) {
 	p.Matched = len(kept)
 	p.Pager = NewPager(r, "", TablePage, len(kept))
 	p.Rows = append(p.Rows, kept[p.Pager.From:p.Pager.To]...)
+	s.runTitles(p.Rows)
 	switch {
 	case p.All == 0 && p.Removed.Count > 0:
 		p.Empty = "Every ticket is removed from the board."

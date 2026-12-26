@@ -291,6 +291,7 @@ type FlowPlanRow struct {
 	Badge       string `json:"-"`
 	Run         string `json:"run,omitempty"`
 	RunURL      string `json:"run_url,omitempty"`
+	RunTitle    string `json:"run_title,omitempty"` // empty when the run is gone (v2.28)
 	Land        string `json:"land,omitempty"`
 	LandURL     string `json:"land_url,omitempty"`
 	PR          int    `json:"pr,omitempty"`
@@ -630,6 +631,11 @@ func (s *Server) flowsView(r *http.Request) FlowsPage {
 	_, canAdd := fl.(FlowAdder)
 	for _, st := range list {
 		row := s.flowRow(st)
+		for i := range row.Plans {
+			if r, ok := names.byID[row.Plans[i].Run]; ok {
+				row.Plans[i].RunTitle = runTitle(r)
+			}
+		}
 		row.When = s.ago(st.Ended)
 		info := names.entitle(&row)
 		if row.Hidden = set.HidesFlow(st.ID, st.Status); !row.Hidden && !hidden.FlowActive(st.Status) {

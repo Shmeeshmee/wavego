@@ -195,7 +195,7 @@ func TestTimelineLegendAndSpeedUp(t *testing.T) {
 		t.Fatalf("legend %s", got)
 	}
 	if strings.Contains(body, "speed-up") || strings.Contains(body, "at once") ||
-		!strings.Contains(body, "Wall time 30m0s") || !strings.Contains(body, "session time 20m0s") {
+		!strings.Contains(body, "Wall time 30 min") || !strings.Contains(body, "session time 20 min") {
 		t.Fatalf("a single session's summary:\n%s", body)
 	}
 	if !strings.Contains(body, "<title>waiting for CI, started") || !strings.Contains(body, "<title>merging, started") {
@@ -417,9 +417,9 @@ func TestRunPageLocalTime(t *testing.T) {
 			t.Errorf("zone %q %d: %q, want %q", c.name, c.off, got, c.want)
 		}
 	}
-	// The repository by name, its path as the title.
-	if !strings.Contains(body, `<span class="repo" title="`+storetest.RepoA+`">alpha</span>`) {
-		t.Error("the repository is not shown by name")
+	// The repository is not named again after the heading when it has the project's name.
+	if strings.Contains(body, `class="repo"`) {
+		t.Error("the repository is named twice")
 	}
 }
 

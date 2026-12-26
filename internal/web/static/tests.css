@@ -4,10 +4,16 @@
 .t-name { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; }
 .t-name > .row-pick { flex: none; margin-top: .3em; }
 .t-name > div { min-width: 0; }
+/* a row that cannot be picked lines up with those that can */
+.js .data-table:has(.row-pick) .t-name:not(:has(> .row-pick)) { padding-left: calc(18px + var(--space-3)); }
+:is(.tickets, .tests) > thead th { white-space: nowrap; }
+:is(.tickets, .tests) > thead th:first-child { width: 42%; }
 .data-table .t-name .heading-title { font-weight: 500; }
 .t-areas { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .t-areas .badge, .t-state .badge { margin-left: 0; }
-.t-state .why { display: block; margin-left: 0; }
+.t-state { min-width: 15em; }
+.t-state .why { display: block; margin-left: 0; overflow-wrap: anywhere; }
+.t-areas .why { font-size: var(--text-sm); }
 .asking { margin: var(--space-3) 0; }
 
 /* a finding is a card; a long word, a log line or a picture never widens the page */
@@ -17,7 +23,9 @@
 .t-run > dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-5); }
 .t-run > dl dt { color: var(--muted); }
 .t-run > dl dd { margin: 0; }
-.test-area > h3 { margin-top: 0; }
+.test-area > h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin-top: 0; }
+.test-area > h3 .badge { font-size: var(--text); font-weight: 600; }
+.test-area > h3 .meta { font-weight: 400; }
 .t-run pre { max-width: 100%; overflow: auto; }
 .evidence pre { max-height: 24em; }
 .evidence img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius-s); }

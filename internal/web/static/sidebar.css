@@ -32,7 +32,7 @@
 .facet-value.is-zero .pick .dot { opacity: .5; }
 /* a value no run has reads dimmed, apart from those counted (v2.6 SPEC §1 V7) */
 .facet-value.is-zero .pick, .facet-value.is-zero .facet-count { opacity: .6; }
-.facet-value .facet-count { margin-left: 0; }
+.facet-value .facet-count { margin-left: 0; order: 2; }
 .facet-only { flex: none; font-size: var(--text-sm); opacity: 0; }
 .facet-value:hover .facet-only, .facet-value:focus-within .facet-only { opacity: 1; }
 .facet-value .pick:focus-visible, .facet-only:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
