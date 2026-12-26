@@ -128,7 +128,7 @@ func TestLandRefusesBadInput(t *testing.T) {
 	}
 }
 
-func TestLandIsListedWithSchemaAndReviewFirst(t *testing.T) {
+func TestLandIsListedWithSchemaAndOwnersWord(t *testing.T) {
 	e := setup(t, 0)
 	m := e.request("tools/list", nil)
 	var res struct {
@@ -164,8 +164,8 @@ func TestLandIsListedWithSchemaAndReviewFirst(t *testing.T) {
 			t.Errorf("required %v", schema.Required)
 		}
 		d := strings.ToLower(tl.Description)
-		if !strings.Contains(d, "a person has already reviewed") || !strings.Contains(d, "only after a person") {
-			t.Errorf("description does not say a person reviews first: %s", tl.Description)
+		if !strings.Contains(d, "when the owner asked in this conversation") || !strings.Contains(d, "do not ask whether they reviewed") {
+			t.Errorf("description does not say that the owner's word is needed and enough: %s", tl.Description)
 		}
 	}
 	if !found {

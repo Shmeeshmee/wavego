@@ -248,7 +248,7 @@ func newLandCmd() *cobra.Command {
 			"open pull request of the signed-in user.\n\n" +
 			"--reviewed is the owner's say-so: each chosen pull request with no answer on GitHub counts as\n" +
 			"reviewed and is landed like /land, with the comments of review bots fixed too. A /hold or a change\n" +
-			"request on GitHub still wins. Give it only for pull requests you have reviewed yourself.\n\n" +
+			"request on GitHub still wins. Whether you review them first is up to you.\n\n" +
 			"--note gives every fix session of this land the owner's words, under \"A note from the owner\" in its\n" +
 			"brief, such as \"keep the old function name\"; at most 2000 characters.",
 		Args: usageArgs(0, 0),
@@ -282,7 +282,7 @@ func newLandCmd() *cobra.Command {
 	f.BoolVar(&r.Detach, "detach", false, "run in the background; follow it with status, logs, stop")
 	f.IntVar(&o.Max, "max", 0, "sessions of this land at once (default: run.max of the config, 3)")
 	f.BoolVar(&o.NoMerge, "no-merge", false, "do everything except the merge")
-	f.BoolVar(&o.Reviewed, "reviewed", false, "you reviewed these pull requests: no answer on GitHub counts as reviewed")
+	f.BoolVar(&o.Reviewed, "reviewed", false, "land these pull requests on your word: no answer on GitHub counts as reviewed")
 	f.StringVar(&o.Note, "note", "", "your note for every fix session of this land (at most 2000 characters)")
 	addBudgetFlag(cmd)
 	return cmd

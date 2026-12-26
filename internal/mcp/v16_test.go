@@ -246,7 +246,7 @@ func TestToolSchemasHaveFullAndReviewed(t *testing.T) {
 		t.Errorf("wave_land schema: %s", schema[ToolLand])
 	}
 	for _, d := range toolDefs {
-		if d.Name == ToolLand && !strings.Contains(d.Description, "only when the owner said in this conversation") {
+		if d.Name == ToolLand && !strings.Contains(d.Description, "The owner's word to land is enough: set reviewed then") {
 			t.Errorf("wave_land does not say when reviewed may be set: %s", d.Description)
 		}
 	}

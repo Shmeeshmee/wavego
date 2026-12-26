@@ -1,6 +1,6 @@
 ---
 name: wavego
-description: Plan work as packages that run at the same time and run it with wavego, which starts one headless Claude Code session per package in its own git worktree as soon as what it waits on is merged, through the wavego MCP tools. Plans are submitted to wavego's plan store, not written into repositories. Use when the user asks for an implementation plan to run unattended, an overnight or batch run, to start, follow, stop or resume a wavego run, to read a run's reports, or to land pull requests they have reviewed.
+description: Plan work as packages that run at the same time and run it with wavego, which starts one headless Claude Code session per package in its own git worktree as soon as what it waits on is merged, through the wavego MCP tools. Plans are submitted to wavego's plan store, not written into repositories. Use when the user asks for an implementation plan to run unattended, an overnight or batch run, to start, follow, stop or resume a wavego run, to read a run's reports, or to land pull requests.
 ---
 
 # wavego
@@ -15,7 +15,7 @@ into the feature branch. Older plans run in batches, one after another. You reac
 - The user wants a change big enough to split into packages that can be built separately, and to have them
   built unattended (overnight, while away).
 - The user asks to start, follow, stop or resume a run, or to read what a run did.
-- The user has reviewed the pull requests a run opened and wants them landed: `wave_land` (below).
+- The user wants the pull requests a run opened landed: `wave_land` (below).
 - The user has several stored plans to run one after another, merged as they go: a flow, `wave_flow` (below).
 - Not for a change of one or two files, nor for work that needs a person throughout (a sign-in, open decisions).
 
@@ -269,7 +269,7 @@ upgrade: `wavego tickets timer install` again.
 | `wave_resume` | a stopped run should go on, after its cause was fixed (read the triage diagnosis first, below); `unhold` (package ids, or `["all"]`) releases holds, see "A run stopped by a hold"; `reload_plan: true` after `wave_plan` `put` revised a stored plan whose run stopped, so the run takes the revised plan (refused for a plan folder in a repository); `note`: the owner's own words for the resumed sessions |
 | `wave_queue` | sessions wait and the user wants to know why: memory, the session limit, or a pause after a rate limit and when it ends; containers up or waited for (waiting is not stuck), memory estimates |
 | `wave_answer` | the user asks what is waiting on them, or gives an answer: `list`, or `answer` with `id`, `text` and `verdict` (`confirm` or `overrule` for a default). See "Questions for the owner". |
-| `wave_land` | the user has reviewed pull requests and asks to land them. `repo`; `prs` (numbers) or `all`; `dry_run` first; `no_merge` to stop short of the merge; `reviewed` only as below. Returns the run id, or with `dry_run` what it read and would do. |
+| `wave_land` | the user asks to land pull requests. `repo`; `prs` (numbers) or `all`; `dry_run` first; `no_merge` to stop short of the merge; `reviewed` only as below. Returns the run id, or with `dry_run` what it read and would do. |
 | `wave_flow` | the user asked for stored plans to run one after another and land on their own: `create` (`repo`, `plans`; `name`, `branch`, `dry_run`), `status`, `list`, `stop`, `resume` (`flow`). See "Flows". |
 | `wave_sync` | the user's main folder must catch up after merges (`repo`, optional `branch`); never ask them to check out main. |
 | `wave_tickets` | the user wants a change done as a ticket: `create` (`repo`, `title`, `body`; `merge` only as below) opens the GitHub issue with the ticket label as the user; `list` (optional `repo`, `state`) and `show` (`repo`, `number`) follow tickets; `poll` polls now, not within the hour. See "Tickets". |
@@ -294,9 +294,9 @@ the feature branch is checked out in a folder that has changes or is another too
 it said. A name that is also a folder of the repository is refused until you say which. A plan that builds on an earlier plan's branch not yet merged names that branch in `# base:` (it is then also the
 pull request's target). A run works in `../<repo>-<prefix>-run`, never in the owner's folder.
 
-### Landing reviewed pull requests: `wave_land`
+### Landing pull requests: `wave_land`
 
-Use it only after a person reviewed the pull requests. Their answer on GitHub decides, as a review or a word alone on a line of a comment:
+Use it when the user asks to land. Their answer on GitHub decides, as a review or a word alone on a line of a comment:
 
 | Their answer | Comment word | wavego does |
 |---|---|---|
@@ -336,9 +336,9 @@ In a chat: when a pull request merged on local checks, say so, with the reason a
 administrator rights or a forced push. For `protected`, give the two ways out and stop: clear the account's
 block and re-run the checks, or change the base branch's rule.
 
-**Landing by say-so: `reviewed`.** The user may have reviewed without answering on GitHub. Pass
-`reviewed: true` only when the user said in this conversation that they reviewed those pull requests; never
-because it seems likely, never for others, and never to get past a "not reviewed" skip. With it, a pull request with no answer on GitHub counts as answered "reviewed", like `/land`:
+**Landing by say-so: `reviewed`.** The user's word to land is enough: pass
+`reviewed: true` when the user asked in this conversation to land those pull requests, and do not ask whether
+they reviewed them. Never on your own idea, and never for others. With it, a pull request with no answer on GitHub counts as answered "reviewed", like `/land`:
 open comments, including the code-review bot's, are fixed or answered and their threads resolved, failing checks
 are fixed, CI is awaited, and it is merged. An answer on GitHub still wins: `/hold` or a change request means
 fix and wait. The dry run says `answer: reviewed (say-so)`; show the user that line.
@@ -398,7 +398,7 @@ A ticket is a GitHub issue wavego works on by itself, in a repository of the con
 `merge: true` also puts the merge label on, so wavego lands the pull request after the merge guard (at most
 `tickets.max_lines` changed lines, no sensitive file such as migrations, auth code or `go.mod`). Pass it only
 when the user said in this conversation that wavego may merge that change without them. A ticket without it
-stops at `review`: land it with `wave_land` once the user reviewed it, as any pull request. States and comments:
+stops at `review`: land it with `wave_land` when the user asks, as any pull request. States and comments:
 docs/tickets.md.
 
 On a repository in `tickets.jira_projects` the steps are the same: `create` makes a Jira Task; `list` and `show` give the key (`APP-12`) and link. No `Closes` line; the issue gets a link and moves on merge.
@@ -523,10 +523,9 @@ person, and the next step. For a stopped run, begin with the triage kind and nex
 
 ## Never
 
-- Never merge a pull request or push to the base branch yourself. Only `wave_land` merges, and only what a
-  person reviewed; never call it to get a pull request merged that nobody has looked at, and never answer a
-  review (`/land`, `/hold`, an approval) on the user's behalf. Pass `reviewed` to `wave_land` only when the
-  user said in this conversation that they reviewed those pull requests. Never suggest administrator rights or
+- Never merge a pull request or push to the base branch yourself. Only `wave_land` merges, and only when
+  the user asked for it in this conversation, which is also when to pass `reviewed`. Never answer a review
+  (`/land`, `/hold`, an approval) on the user's behalf. Never suggest administrator rights or
   a forced push, or call a local-checks merge one that passed CI.
 - Never create a ticket with `merge: true`, or add the merge label, unless the user said in this conversation
   that wavego may merge it. Never answer a ticket's question on the issue for the user, and never label someone

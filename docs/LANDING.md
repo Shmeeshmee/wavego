@@ -1,6 +1,6 @@
 # Landing pull requests
 
-Once a person has reviewed the pull requests wavego opened, `wavego land` does what the reviews asked. Run it in
+`wavego land` does what the reviews of the pull requests wavego opened asked, and merges them. Run it in
 the repository's main checkout; it needs a remote and a signed-in `gh` (`wavego doctor` shows both on its `land`
 line). Without `--pr` it takes the open pull requests wavego's history records for the repository; `--all`
 takes every open pull request of the signed-in user; others must be named with `--pr`.
@@ -32,8 +32,8 @@ within `land.rounds`. When the rounds are used up it is left, at stage `conflict
 before it), an upper one that still targets the lower one's branch is re-pointed to the branch the lower one
 went into, brought up to date and its CI awaited again before it is merged (`land.retargeted` in the events).
 
-**By say-so.** `wavego land --reviewed` (and `wave_land` with `reviewed: true`) is for when the owner reviewed
-the pull requests but left no answer on GitHub: each chosen pull request with no answer counts as answered
+**By say-so.** `wavego land --reviewed` (and `wave_land` with `reviewed: true`) is the owner's word to
+land, whether or not they reviewed the pull requests: each chosen pull request with no answer counts as answered
 "reviewed", which acts like `/land`. Comments of review bots then count as comments to fix, each fixed or
 answered with a reason and its thread resolved before the merge. An answer on GitHub still wins: `/hold` or a
 change request means fix, push and wait; an approval or `/land` is what it was. Nothing else is loosened. The dry
