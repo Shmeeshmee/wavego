@@ -52,7 +52,7 @@ max_sessions = 4              # sessions of every run on this machine at once; t
 cap = true                    # a hard memory cap per session (systemd user scope)
 floor = "2G"                  # below this much available memory the youngest session on the machine is stopped
 require_cap = false           # true: refuse to start a session that cannot get the cap
-bare_estimate = "1G"          # per session of a package with services "none" until learned
+bare_estimate = "1G"          # per session counted without containers until learned
 
 [limits]
 backoff = "15m"               # queue pause after a rate limit without a reset time
@@ -68,6 +68,13 @@ max = 2                       # checks of wavego check at once on this machine
 nice = 10                     # niceness of a check's command; 0: unchanged
 procs = 0                     # cores of a check's Go commands; 0: half the machine's, at least 2
 memory = "4G"                 # memory cap of a check's command, in its own systemd scope; "off": none
+
+[containers]
+mode = "check"                # check: services run while a check needs them; session: the session holds them (as before v2.34)
+max = 0                       # stacks at once on this machine, 1 to 16; 0: memory alone decides
+wait = "4m"                   # how long a check waits for room before it exits with status 75, 30s to 9m
+idle = "3m"                   # a stack no check uses is stopped after this long, 10s to 30m
+start = "2m"                  # how long services may take to become healthy, 10s to 30m
 
 [progress]
 story = true                  # one read-only session writes the story of a progress report; false: numbers and charts only
@@ -154,6 +161,10 @@ desktop = true                # a desktop notification (notify-send) when a run 
 command = ""                  # also run this command through the shell; "" for none
 questions = true              # also notify through both when a package or a ticket asks you a question
 ```
+
+`[containers]` (page: group Checks) steers the services of [`wavego check --services`](COMMANDS.md#services-of-a-check).
+The default `wait` is below the five minutes a prompt cache lives, so that a waiting session comes back in time; a
+longer one suits `run.cache = "1h"`. A value outside its range is an error that names the key.
 
 `land.keep_going_billing` (page: "Keep going when GitHub billing is down", group Land) replaces `land.ci_blocked` on
 the page. `land.ci_blocked` stays readable: `wait` with no `keep_going_billing` set means off, and the new key wins
