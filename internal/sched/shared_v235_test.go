@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,12 @@ func shareDB(t *testing.T, w *world) (dropped func() string) {
 	writeFile(t, filepath.Join(w.root, ".wavego", "services.conf"), "# shared: db\n"+
 		"# env: DATABASE_URL=127.0.0.1:{port:db:5432}/{name}\n# create: true {name}\n"+
 		"# drop: echo {name} $DATABASE_URL >> "+log+"\n")
+	atStart, err := os.ReadFile(filepath.Join(w.root, ".wavego", "services.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadSharedAt = func(string, string) (*shared.File, error) { return shared.Parse(atStart, nil) }
+	t.Cleanup(func() { loadSharedAt = shared.LoadAt })
 	return func() string {
 		b, _ := os.ReadFile(log)
 		return strings.TrimSpace(string(b))
@@ -427,6 +434,26 @@ func TestSharedResumeStartsAgain(t *testing.T) {
 	}
 	if got := stackLeases(t, q); got != "" {
 		t.Fatalf("leases of %q", got)
+	}
+}
+
+// A resumed run shares what it shared at its start, as its checks do, whatever the file says by then.
+func TestSharedResumeKeepsWhatTheRunStartedWith(t *testing.T) {
+	w, _, _ := sharedWorld(t, nil, "1.1")
+	w.launc.gate = false
+	run := killedRun(t, w)
+	writeFile(t, filepath.Join(w.root, ".wavego", "services.conf"), "# shared: web\n")
+	var env []string
+	w.launc.scripts["1.1"] = func(sp core.SessionSpec) core.SessionResult {
+		env = sp.Env
+		writeReport(sp, "STATUS: done")
+		return core.SessionResult{}
+	}
+	if err := Resume(context.Background(), w.deps(), run.ID(), Options{}); err != nil {
+		t.Fatalf("resume: %v\n%s", err, w.out.String())
+	}
+	if !slices.Contains(env, "WAVEGO_SHARED=db") {
+		t.Fatalf("the session was not told that db is shared: %q", env)
 	}
 }
 

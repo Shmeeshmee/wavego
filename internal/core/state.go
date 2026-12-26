@@ -735,7 +735,7 @@ func (s *RunState) apply(e Event) {
 			}
 		}
 	case EvRunRolledBack:
-		if b := s.Batch(e.Batch); b != nil && s.Graph != nil {
+		if b := s.Batch(e.Batch); b != nil {
 			for i := range b.Packages {
 				b.Packages[i].Merged, b.Packages[i].MergedAt = false, time.Time{}
 			}

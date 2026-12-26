@@ -205,23 +205,9 @@ func readRun(runDir string) (runInfo, error) {
 
 // sharedAt is the shared services of the file in commit base of the repository of dir; none when it has no file.
 func sharedAt(dir, base string) ([]string, error) {
-	git := func(args ...string) (string, error) {
-		out, stderr, code, err := core.ExecRunner{}.Run(context.Background(), dir, "git", args...)
-		if err == nil && code != 0 {
-			err = fmt.Errorf("git %s: exit %d: %s", args[0], code, strings.TrimSpace(stderr))
-		}
-		return out, err
-	}
-	out, err := git("ls-tree", "--full-tree", "--name-only", base, "--", shared.Path)
-	if err != nil || strings.TrimSpace(out) == "" {
+	f, err := shared.LoadAt(dir, base)
+	if err != nil || f == nil {
 		return nil, err
-	}
-	if out, err = git("show", base+":"+shared.Path); err != nil {
-		return nil, err
-	}
-	f, err := shared.Parse([]byte(out), nil)
-	if err != nil {
-		return nil, fmt.Errorf("%s at the run's start: %w", shared.Path, err)
 	}
 	return f.Shared, nil
 }

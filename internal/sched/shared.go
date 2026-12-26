@@ -59,7 +59,7 @@ type sharedRun struct {
 	prefix string // of the plan; set at the start and not changed, so that the watch may read it
 
 	mu   sync.Mutex
-	file *shared.File // the feature branch's at the start of this supervisor; nil: nothing is shared
+	file *shared.File // the feature branch's at the start of the run; nil: nothing is shared
 	// The plan as it is now: the packages that may use a shared service, and whether an integration, join or
 	// finishing session may. waits is the graph of a graph plan.
 	may      map[core.PackageID]bool
@@ -73,7 +73,7 @@ type sharedRun struct {
 // services are shared. The checks start them when they need them, and make their databases again.
 func (r *runner) startShared() {
 	r.shr.prefix = r.plan.Prefix
-	f, err := r.sharedFile(r.work)
+	f, err := r.sharedAtStart()
 	if err != nil {
 		r.warn(0, "", fmt.Sprintf("the shared services cannot be used, so every package gets its own: %v", err))
 	}
@@ -98,6 +98,29 @@ func (r *runner) startShared() {
 	r.shr.file = f
 	r.shr.mu.Unlock()
 	r.planShared()
+}
+
+// loadSharedAt is shared.LoadAt; the tests whose repository is a fake replace it.
+var loadSharedAt = shared.LoadAt
+
+// sharedAtStart reads the file as it was when the run started. A resumed run goes by the commit it started from, as
+// its checks do: what a package has changed in the file since counts from the next run on.
+func (r *runner) sharedAtStart() (*shared.File, error) {
+	base := ""
+	if evs, err := r.run.Events(); err == nil {
+		base = readGraphEvents(evs).base
+	}
+	if base == "" {
+		return r.sharedFile(r.work)
+	}
+	f, err := loadSharedAt(r.root, base)
+	if err != nil {
+		return nil, err
+	}
+	if f == nil || len(f.Shared) == 0 {
+		return nil, nil
+	}
+	return f, nil
 }
 
 func (r *runner) dockerUp() bool { return r.d.Docker != nil && r.d.Docker.Available() }
