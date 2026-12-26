@@ -38,6 +38,11 @@ body:not([data-wide]) main > #timeline { width: 100%; }
 .bar-checking.bar-failed, .key-failed { fill: var(--failed); background: var(--failed); }
 .bar-ci, .key-ci { fill: color-mix(in srgb, var(--running) 45%, var(--surface)); background: color-mix(in srgb, var(--running) 45%, var(--surface)); }
 .bar-merging, .key-merging { fill: var(--accent); background: var(--accent); }
+/* a package's containers: a thin line under its bar */
+.timeline-svg .bar-containers-wait, .timeline-svg .bar-containers-up { rx: 1.5px; }
+.bar-containers-wait, .key-containers-wait { fill: var(--waiting); background: var(--waiting); }
+.bar-containers-up, .key-containers-up { fill: var(--accent); background: var(--accent); }
+.timeline-legend .key-containers-wait, .timeline-legend .key-containers-up { height: 3px; border-radius: 1.5px; }
 .timeline-legend { color: var(--muted); font-size: var(--fs-s); }
 .legend-item { display: inline-block; white-space: nowrap; margin-right: .8em; }
 .timeline-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 .2em 0 0; vertical-align: middle; }

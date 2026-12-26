@@ -4,7 +4,7 @@
 <section id="pkg-head">
 <p class="trail"><a href="/runs/{{.RunID}}">&larr; {{.RunTitle}}</a></p>
 <h1>{{template "heading" .Heading}}</h1>
-<p class="meta">{{template "status" .Pkg.Status}}{{if .Pkg.Merged}} &middot; merged{{end}}{{if .Pkg.Stage}} &middot; failed at {{.Pkg.Stage}}{{end}}{{if .Pkg.Reason}} <span class="why">{{.Pkg.Reason}}</span>{{end}}{{if .Pkg.Progress}} &middot; <span class="progress">{{.Pkg.Progress}}</span>{{end}}{{if .Pkg.Uncapped}} <span class="mark uncapped">uncapped</span>{{end}}{{if .Pkg.Pressure}} <span class="mark pressure">stopped by the memory guard {{count .Pkg.Pressure "time" "times"}}</span>{{end}}{{if .Pkg.Commit}} &middot; commit <code class="cut" title="{{.Pkg.Commit}}">{{.Pkg.Commit}}</code>{{end}}</p>
+<p class="meta">{{template "status" .Pkg.Status}}{{if .Pkg.Merged}} &middot; merged{{end}}{{with .Pkg.WaitsFor}} &middot; <span class="waits-for">{{.}}</span>{{end}}{{if .Pkg.Stage}} &middot; failed at {{.Pkg.Stage}}{{end}}{{if .Pkg.Reason}} <span class="why">{{.Pkg.Reason}}</span>{{end}}{{if .Pkg.Progress}} &middot; <span class="progress">{{.Pkg.Progress}}</span>{{end}}{{if .Pkg.Uncapped}} <span class="mark uncapped">uncapped</span>{{end}}{{if .Pkg.Pressure}} <span class="mark pressure">stopped by the memory guard {{count .Pkg.Pressure "time" "times"}}</span>{{end}}{{if .Pkg.Commit}} &middot; commit <code class="cut" title="{{.Pkg.Commit}}">{{.Pkg.Commit}}</code>{{end}}</p>
 <dl class="grid-cards numbers pkg-cards">
 <div class="card" data-card="time"><dt>Time</dt><dd>{{took .Pkg.Duration}}</dd></div>
 <div class="card" data-card="cost"><dt>Cost</dt><dd>{{cost .Pkg.CostUSD}}</dd></div>
