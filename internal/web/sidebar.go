@@ -98,7 +98,7 @@ func (o *ovReq) panel(ov core.Overview) []ovGroup {
 	f := o.f
 	projects := ovGroup{Title: "Project", Key: "project"}
 	for _, p := range union(ov.Projects, ov.Facets["project"]) {
-		pk := ovPick{Value: p, Color: ProjectColor(p)}
+		pk := ovPick{Value: p, Color: o.color(p)}
 		switch {
 		case has(f.Projects, p):
 			pk.Checked, pk.Active, pk.Link = true, true, o.toggle("project", p, false)

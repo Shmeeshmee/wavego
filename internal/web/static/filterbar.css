@@ -26,13 +26,13 @@
 .ov-custom form, .ov-save { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0; }
 .ov-custom label, .ov-save label { color: var(--muted); font-size: var(--text-sm); }
 .ov-steps { display: inline-flex; align-items: center; gap: var(--space-2); }
-.ov-steps select.field { margin: 0; padding: var(--space-1) var(--space-2); }
+.ov-steps select.field { margin: 0; padding: var(--space-1) var(--space-6) var(--space-1) var(--space-2); }
 
 .ov-views { min-width: 20em; }
 .ov-views-head { display: block; margin-bottom: var(--space-1); }
 .ov-views-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
-.ov-view { display: flex; align-items: center; gap: var(--space-2); min-height: calc(var(--row) - var(--space-3)); }
-.ov-view > a, .ov-view > strong { flex: 1 1 auto; overflow-wrap: anywhere; }
+.ov-views-list .ov-view { display: flex; align-items: center; gap: var(--space-2); min-height: calc(var(--row) - var(--space-3)); }
+.ov-views-list .ov-view > a, .ov-views-list .ov-view > strong { flex: 1 1 auto; overflow-wrap: anywhere; }
 .ov-live .ov-views-list { border-bottom: 1px solid var(--line); padding-bottom: var(--space-2); }
 .ov-help { max-width: 32em; line-height: 1.5; }
 

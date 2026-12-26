@@ -1,0 +1,11 @@
+{{/* What was removed from the board (hidden.go, v2.28 SPEC S1). A stub: package 1.7 fills it. */}}
+{{define "content"}}
+<section id="removed">
+<h1>Removed</h1>
+<p class="meta">What is listed here only stopped showing on the board. Nothing was deleted, and every number still counts it.</p>
+{{if .Entries}}<ul>
+{{range .Entries}}<li>{{.Kind}} {{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}</li>
+{{end}}</ul>
+{{else}}<p class="empty">Nothing is removed.</p>
+{{end}}</section>
+{{end}}
