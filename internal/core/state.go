@@ -115,6 +115,16 @@ type RunState struct {
 	// Graph is what each package of a graph run waits on, from the last run.started (v2.33); nil: a run with
 	// batches.
 	Graph map[PackageID][]PackageID
+	// Shared is the run's shared services since its last start (v2.35); a run without any has the zero value.
+	Shared SharedState
+}
+
+// SharedState is the state of a run's shared services.
+type SharedState struct {
+	State     string   // SharedUp, SharedStopped or SharedFailed; "" before the first check that needs them
+	Services  []string // of the last event that named them
+	Databases int      // how many times a package's part was made (SharedCreated), over every start of the run
+	Since     time.Time
 }
 
 // CheckoutState is the folder a run works in and whether it is the main checkout.
@@ -520,6 +530,8 @@ func (s *RunState) apply(e Event) {
 		}
 		s.Status, s.Reason = RunRunning, ""
 		s.StopBy, s.Triage = "", nil
+		// A supervisor that starts has no shared services up, whatever the last one left in the events.
+		s.Shared.State, s.Shared.Since = "", time.Time{}
 		if s.Checkout.Path == "" {
 			s.Checkout = CheckoutState{Path: d.Repo, Shared: true}
 		}
@@ -852,6 +864,27 @@ func (s *RunState) apply(e Event) {
 				c.Services = append([]string(nil), d.Services...)
 			}
 			c.Waited += time.Duration(d.WaitedMS) * time.Millisecond
+		}
+	case EvShared:
+		var d SharedData
+		if e.Decode(&d) != nil || d.State == "" {
+			return
+		}
+		sh := &s.Shared
+		if len(d.Services) > 0 {
+			sh.Services = append([]string(nil), d.Services...)
+		}
+		switch d.State {
+		case SharedCreated:
+			sh.Databases++
+		case SharedDropped:
+		default:
+			if d.State == SharedFailed && d.Package != "" {
+				return // one package's part: the services still run
+			}
+			if sh.State != d.State {
+				sh.State, sh.Since = d.State, e.Time
+			}
 		}
 	case EvIntegrationStarted:
 		var d IntegrationStartedData

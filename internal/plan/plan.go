@@ -264,9 +264,17 @@ func setHeader(p *core.Plan, key, val string) error {
 		}
 		p.MCP = v
 	case "services":
-		p.Services = parseServices(val, true)
+		v, err := parseServices(val, true)
+		if err != nil {
+			return fmt.Errorf("services: %w", err)
+		}
+		p.Services = v
 	case "integrate-services":
-		p.IntegrateServices = parseServices(val, false)
+		v, err := parseServices(val, false)
+		if err != nil {
+			return fmt.Errorf("integrate-services: %w", err)
+		}
+		p.IntegrateServices = v
 	case "type":
 		p.DefaultType = typeWord(val)
 	case "turns":
@@ -318,7 +326,11 @@ func parseRow(line string, cols []string) (core.Package, error) {
 		case "effort":
 			pk.Effort = v
 		case "services":
-			pk.Services = parseServices(v, false)
+			s, err := parseServices(v, false)
+			if err != nil {
+				return pk, fmt.Errorf("services column: %w", err)
+			}
+			pk.Services = s
 		case "type":
 			pk.Type = typeWord(v)
 		case "turns":
@@ -343,12 +355,22 @@ func parseRow(line string, cols []string) (core.Package, error) {
 // parseServices reads a services value: "none", "all" or a list of compose service names separated by commas
 // or spaces. Empty or "-" gives nil (the plan's default), or {"none"} with emptyIsNone: a "# services:"
 // header without a value still says the plan uses the setting. "none" and "all" are read in any case and win
-// over names given with them ("all" over "none").
-func parseServices(val string, emptyIsNone bool) []string {
-	var names []string
+// over names given with them ("all" over "none"). "own:db" is the service db as the package's own server (v2.35
+// SPEC H3); it stays beside "all", which would share db.
+func parseServices(val string, emptyIsNone bool) ([]string, error) {
+	var names, own []string
 	seen := map[string]bool{}
 	none, all := false, false
 	for _, f := range strings.FieldsFunc(unset(val), func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == ';' }) {
+		if n := len(core.OwnPrefix); len(f) >= n && strings.EqualFold(f[:n], core.OwnPrefix) {
+			name := f[n:]
+			if name == "" || name == "-" || strings.EqualFold(name, core.ServicesAll) || strings.EqualFold(name, core.ServicesNone) {
+				return nil, fmt.Errorf("%q names no service; write it like own:db, without a space", f)
+			}
+			if f = core.OwnPrefix + name; !seen[f] {
+				own = append(own, f)
+			}
+		}
 		switch {
 		case strings.EqualFold(f, core.ServicesAll):
 			all = true
@@ -362,15 +384,15 @@ func parseServices(val string, emptyIsNone bool) []string {
 	}
 	switch {
 	case all:
-		return []string{core.ServicesAll}
+		return append([]string{core.ServicesAll}, own...), nil
 	case none:
-		return []string{core.ServicesNone}
+		return []string{core.ServicesNone}, nil
 	case len(names) > 0:
-		return names
+		return names, nil
 	case emptyIsNone:
-		return []string{core.ServicesNone}
+		return []string{core.ServicesNone}, nil
 	}
-	return nil
+	return nil, nil
 }
 
 // typeWord reads a type value (v1.7 SPEC §4): a free word, kept in lower case; empty or "-" is none.
@@ -651,6 +673,7 @@ func CheckServices(repoRoot string, p *core.Plan, known []string, ids []core.Pac
 	}
 	bad := func(line int, what string, names []string) error {
 		for _, s := range names {
+			s, _ = core.OwnService(s)
 			if s == core.ServicesAll || s == core.ServicesNone || have[s] {
 				continue
 			}
