@@ -415,7 +415,9 @@ func packageTable(v *report.View, now time.Time, width int, color bool) []string
 	for _, b := range v.State.Batches {
 		for _, p := range b.Packages {
 			tool := "-"
-			if p.Status == core.PkgRunning && tools[p.ID] != "" {
+			if wait := report.ContainersNote(p, now); wait != "" && p.Containers.State == core.ContainersWaiting && v.Active() {
+				tool = wait // the tool under way is the check that waits
+			} else if p.Status == core.PkgRunning && tools[p.ID] != "" {
 				tool = tools[p.ID]
 			} else if note := report.GraphNote(v.State, p, holds); note != "" {
 				tool = note
@@ -567,26 +569,45 @@ func queueLines(q watchQueueState, now time.Time, width int, color bool) []strin
 			text(strings.TrimSuffix(b.String(), "\n"), term.Yellow)
 		}
 	}
-	switch len(q.Waiting) {
+	var sessions, stacks []core.Lease
+	for _, l := range q.Waiting {
+		if l.Kind == core.KindContainers {
+			stacks = append(stacks, l)
+		} else {
+			sessions = append(sessions, l)
+		}
+	}
+	list := func(ls []core.Lease) {
+		for _, l := range ls {
+			why := l.Reason
+			if why == "" {
+				why = "waits its turn"
+			}
+			line := fmt.Sprintf("  %s %s of run %s: %s", orDash(l.Project), l.Pkg, l.RunID, why)
+			if !l.EnqueuedAt.IsZero() && now.After(l.EnqueuedAt) {
+				line += " (for " + report.Dur(now.Sub(l.EnqueuedAt)) + ")"
+			}
+			text(line, "")
+		}
+	}
+	switch len(stacks) {
+	case 0:
+	case 1:
+		text("queue: 1 check waits for containers:", "")
+	default:
+		text(fmt.Sprintf("queue: %d checks wait for containers:", len(stacks)), "")
+	}
+	list(stacks)
+	switch len(sessions) {
 	case 0:
 		text("queue: no session waits for memory.", "")
 		return lines
 	case 1:
 		text("queue: 1 session waits:", "")
 	default:
-		text(fmt.Sprintf("queue: %d sessions wait:", len(q.Waiting)), "")
+		text(fmt.Sprintf("queue: %d sessions wait:", len(sessions)), "")
 	}
-	for _, l := range q.Waiting {
-		why := l.Reason
-		if why == "" {
-			why = "waits its turn"
-		}
-		line := fmt.Sprintf("  %s %s of run %s: %s", orDash(l.Project), l.Pkg, l.RunID, why)
-		if !l.EnqueuedAt.IsZero() && now.After(l.EnqueuedAt) {
-			line += " (for " + report.Dur(now.Sub(l.EnqueuedAt)) + ")"
-		}
-		text(line, "")
-	}
+	list(sessions)
 	return lines
 }
 

@@ -1,0 +1,9 @@
+memory: 12G available of 32G, 6G reserve; sessions: 1 running of 4 at most
+
+RUNNING (1)
+LEASE  RUN      PROJECT      PACKAGE  KIND     SERVICES  CLASS  ESTIMATE  PID  FOR
+L1     demo-r1  example-app  1.1      package  none      bare   1G        42   20m0s
+
+WAITING (1, first come first served)
+LEASE  RUN      PROJECT      PACKAGE  KIND     SERVICES  CLASS  ESTIMATE  PID  WAITED  WHY
+L6     demo-r1  example-app  1.5      package  none      bare   1G        42   1m0s    not tried yet

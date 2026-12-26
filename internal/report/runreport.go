@@ -80,6 +80,7 @@ func (v *View) Markdown(now time.Time) string {
 		v.writeLandMarkdown(&b)
 	} else {
 		v.writePackages(&b, now)
+		v.writeContainers(&b, now)
 		v.writeCarried(&b)
 	}
 

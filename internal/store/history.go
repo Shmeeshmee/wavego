@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -130,6 +131,11 @@ type HistoryPkg struct {
 	WrappedUp     bool     `json:",omitempty"`
 	InlinedUsed   []string `json:",omitempty"`
 	InlinedUnused []string `json:",omitempty"`
+	// What v2.34 keeps (lines written before have none): how long the package's checks waited for containers, how
+	// long its containers were up, idle or not, and the most memory they used (ContainerTimes).
+	ContainersWaited time.Duration `json:",omitempty"`
+	ContainersUp     time.Duration `json:",omitempty"`
+	ContainersPeak   int64         `json:",omitempty"`
 
 	join bool // a graph run's join session (markJoins); not on disk: the line's Graph tells
 }
@@ -350,6 +356,70 @@ func (s *Store) lineOfFolder(dir string) (HistoryLine, error) {
 		atStart(&l, h)
 	}
 	return l, nil
+}
+
+// ContainerTimes is what a package's containers took over the whole run (v2.34 SPEC C6).
+type ContainerTimes struct {
+	Services []string      // every service an event named, sorted; nil: the whole compose file
+	Waited   time.Duration // the waits that ended with a lease
+	Up       time.Duration // from up to stopped, idle time included
+	Peak     int64         // the most memory a stopped stack had used; 0: not measured
+}
+
+// ContainerTimesOf adds up the containers events of each package that has any. A stack still up at the end of evs
+// counts until end; one a killed supervisor left counts until the last event before the run was resumed.
+func ContainerTimesOf(evs []core.Event, end time.Time) map[core.PackageID]ContainerTimes {
+	out := map[core.PackageID]ContainerTimes{}
+	up := map[core.PackageID]time.Time{}
+	down := func(id core.PackageID, at time.Time) {
+		if since, ok := up[id]; ok {
+			t := out[id]
+			t.Up += max(at.Sub(since), 0)
+			out[id] = t
+			delete(up, id)
+		}
+	}
+	allDown := func(at time.Time) {
+		for id := range up {
+			down(id, at)
+		}
+	}
+	var last time.Time
+	for _, e := range evs {
+		switch e.Type {
+		case core.EvRunStarted:
+			allDown(last)
+		case core.EvRunFinished:
+			allDown(e.Time)
+		case core.EvPkgFinalized:
+			down(e.Pkg, e.Time) // its containers go with it
+		case core.EvContainers:
+			var d core.ContainersData
+			if e.Pkg == "" || e.Decode(&d) != nil || d.State == "" {
+				break
+			}
+			t := out[e.Pkg]
+			t.Waited += time.Duration(d.WaitedMS) * time.Millisecond
+			t.Peak = max(t.Peak, d.Bytes)
+			for _, s := range d.Services {
+				if i, ok := slices.BinarySearch(t.Services, s); !ok {
+					t.Services = slices.Insert(t.Services, i, s)
+				}
+			}
+			out[e.Pkg] = t
+			switch d.State {
+			case core.ContainersUp, core.ContainersIdle:
+				if _, ok := up[e.Pkg]; !ok {
+					up[e.Pkg] = e.Time
+				}
+			case core.ContainersStopped, core.ContainersFailed:
+				down(e.Pkg, e.Time)
+			}
+		}
+		last = e.Time
+	}
+	allDown(end)
+	return out
 }
 
 // buildLine folds a run's events into its history line.
@@ -586,6 +656,12 @@ func buildLine(rf runFile, evs []core.Event, read bool) HistoryLine {
 	end := ended
 	if end.IsZero() && len(evs) > 0 {
 		end = evs[len(evs)-1].Time
+	}
+	for id, c := range ContainerTimesOf(evs, end) {
+		if i, ok := idx[id]; ok {
+			p := &l.Packages[i]
+			p.ContainersWaited, p.ContainersUp, p.ContainersPeak = c.Waited, c.Up, c.Peak
+		}
 	}
 	rows, _ := shapeOf(evs, st, end)
 	_, l.MaxAtOnce = atOnce(rows)

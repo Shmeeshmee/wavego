@@ -236,6 +236,7 @@ func doctor(e doctorEnv) []doctorLine {
 	doctorGH(e, add)
 	if e.Docker() {
 		add(levelOK, "docker", "docker answers; compose projects of worktrees are stopped and removed")
+		doctorCompose(e, add)
 	} else {
 		add(levelWarning, "docker", "docker is not available; compose projects of worktrees are left alone (install or start Docker if the repositories use it)")
 	}
@@ -461,6 +462,70 @@ func doctorMemory(e doctorEnv, add addFn) {
 		}
 		add(levelOK, "memory", "%s: %d session(s) fit now; %s", sizes, n, learned)
 	}
+}
+
+// doctorCompose says whether Docker Compose has the flags `wavego check --services` starts services with, and how
+// many stacks of the learned size fit now beside the sessions of a run (v2.34 SPEC C4).
+func doctorCompose(e doctorEnv, add addFn) {
+	help, errOut, exit, err := e.run("", "docker", "compose", "up", "--help")
+	if err != nil || exit != 0 {
+		add(levelWarning, "compose", "docker compose up --help failed: %s; `wavego check --services` cannot start services; install the Docker Compose plugin", firstLine(errOut, err))
+		return
+	}
+	flags := strings.Fields(help)
+	if !slices.Contains(flags, "--wait") || !slices.Contains(flags, "--wait-timeout") {
+		add(levelWarning, "compose", "this docker compose has no --wait and --wait-timeout; `wavego check --services` cannot start services; update the Docker Compose plugin")
+		return
+	}
+	const has = "docker compose has --wait"
+	c, m := e.Cfg.Containers, e.Cfg.Memory
+	if c.Mode == "session" {
+		add(levelOK, "compose", "%s; containers.mode = session: a session holds its containers from its start to its end", has)
+		return
+	}
+	avail, err := e.Probe.Available()
+	if err != nil {
+		add(levelOK, "compose", "%s; how many stacks fit is unknown: %v", has, err)
+		return
+	}
+	// The largest learned sizes of all projects: what fits then fits for each of them.
+	var stack, session int64
+	if e.Estimates != nil {
+		if rows, err := e.Estimates(); err == nil {
+			for _, r := range rows {
+				switch {
+				case r.Source != core.EstimateLearned:
+				case r.Kind == core.KindContainers:
+					stack = max(stack, r.Estimate)
+				case r.Kind == core.KindPackage && r.Class == core.ClassBare:
+					session = max(session, r.Estimate)
+				}
+			}
+		}
+	}
+	size := "the largest learned size"
+	if stack == 0 {
+		stack, size = queue.ServicesEstimate, "the default, nothing learned yet"
+	}
+	if session == 0 {
+		if session = m.BareEstimate; session <= 0 {
+			session = queue.BareEstimate
+		}
+	}
+	sessions := int64(e.Cfg.Run.Max)
+	if limit := int64(m.MaxSessions); limit > 0 && (sessions <= 0 || sessions > limit) {
+		sessions = limit
+	}
+	n, most := max(avail-m.Reserve-sessions*session, 0)/stack, ""
+	if c.Max > 0 {
+		n, most = min(n, int64(c.Max)), fmt.Sprintf(", %d at most (containers.max)", c.Max)
+	}
+	level, then := levelOK, ""
+	if n == 0 {
+		level, then = levelWarning, ": a check that needs containers waits until sessions end; lower run.max or memory.reserve"
+	}
+	add(level, "compose", "%s; %s of %s (%s) fit now beside %d session(s) of %s%s%s", has, stackCount(int(n)),
+		config.FormatSize(stack), size, sessions, config.FormatSize(session), most, then)
 }
 
 // maxLearned is the most learned estimates the memory line shows.

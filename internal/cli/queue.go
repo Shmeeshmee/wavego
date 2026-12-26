@@ -39,7 +39,8 @@ func newQueueCmd() *cobra.Command {
 			if until, reason, ok := q.Paused(); ok {
 				printPause(w, until, reason, time.Now())
 			}
-			if err := printQueue(w, cfg.Memory, probe, leases, time.Now()); err != nil {
+			use := containerUse(q, leases)
+			if err := printQueue(w, cfg, probe, leases, use, time.Now()); err != nil {
 				return err
 			}
 			rows, err := q.Estimates()
@@ -58,17 +59,45 @@ func printPause(w io.Writer, until time.Time, reason string, now time.Time) {
 		until.Local().Format(time.RFC3339), max(until.Sub(now), 0).Round(time.Second), reason)
 }
 
-// printQueue writes the machine's memory, then the running leases, then the waiting ones with their reasons.
-func printQueue(w io.Writer, cfg config.Memory, probe core.MemProbe, leases []core.Lease, now time.Time) error {
+// containerUse is what the containers of this machine use; from the leases and their estimates when the queue cannot say.
+func containerUse(q core.Queue, leases []core.Lease) core.ContainerUse {
+	if cq, ok := queue.ContainersOf(q); ok {
+		if use, err := cq.Containers(); err == nil {
+			return use
+		}
+	}
+	var use core.ContainerUse
+	for _, l := range leases {
+		switch {
+		case l.Kind != core.KindContainers:
+		case l.State == queue.StateRunning:
+			use.Stacks++
+			use.Bytes += l.Estimate
+		default:
+			use.Waiting++
+		}
+	}
+	return use
+}
+
+// printQueue writes the machine's memory and its containers, then the running sessions, the waiting ones with their
+// reasons, and the stacks, up and waited for (v2.34 SPEC C6). Without a stack nothing is said of containers.
+func printQueue(w io.Writer, all config.Config, probe core.MemProbe, leases []core.Lease, use core.ContainerUse, now time.Time) error {
+	cfg := all.Memory
 	maxSess := cfg.MaxSessions
 	if maxSess <= 0 {
 		maxSess = queue.DefaultMaxSess
 	}
-	var running, waiting []core.Lease
+	var running, waiting, stacks, stacksWaiting []core.Lease
 	for _, l := range leases {
-		if l.State == queue.StateRunning {
+		switch run := l.State == queue.StateRunning; {
+		case run && l.Kind == core.KindContainers:
+			stacks = append(stacks, l)
+		case l.Kind == core.KindContainers:
+			stacksWaiting = append(stacksWaiting, l)
+		case run:
 			running = append(running, l)
-		} else {
+		default:
 			waiting = append(waiting, l)
 		}
 	}
@@ -79,6 +108,16 @@ func printQueue(w io.Writer, cfg config.Memory, probe core.MemProbe, leases []co
 			config.FormatSize(avail), config.FormatSize(total), config.FormatSize(cfg.Reserve), len(running), maxSess)
 	} else {
 		fmt.Fprintf(w, "memory: unknown (%v); sessions: %d running of %d at most\n", firstErr(aerr, terr), len(running), maxSess)
+	}
+	if len(stacks)+len(stacksWaiting) > 0 {
+		size, most := "0", ""
+		if use.Bytes > 0 {
+			size = config.FormatSize(use.Bytes)
+		}
+		if n := all.Containers.Max; n > 0 {
+			most = fmt.Sprintf(" of %d at most", n)
+		}
+		fmt.Fprintf(w, "containers: %s%s, %s, %d waiting\n", stackCount(use.Stacks), most, size, use.Waiting)
 	}
 	if len(leases) == 0 {
 		fmt.Fprintln(w, "nothing runs or waits")
@@ -105,7 +144,47 @@ func printQueue(w io.Writer, cfg config.Memory, probe core.MemProbe, leases []co
 				classServices(l.Class), className(l.Class), config.FormatSize(l.Estimate), l.OwnerPID, since(now, l.EnqueuedAt), why)
 		}
 	}
+	if len(stacks) > 0 {
+		fmt.Fprintf(tw, "\nCONTAINERS (%d)\n", len(stacks))
+		fmt.Fprintln(tw, "LEASE\tRUN\tPROJECT\tPACKAGE\tSERVICES\tESTIMATE\tUP\tSTATE")
+		for _, l := range stacks {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.RunID, l.Project, leasePkg(l),
+				classServices(l.Class), config.FormatSize(l.Estimate), since(now, l.StartedAt), stackState(l, now))
+		}
+	}
+	if len(stacksWaiting) > 0 {
+		fmt.Fprintf(tw, "\nWAITING FOR CONTAINERS (%d, before the sessions)\n", len(stacksWaiting))
+		fmt.Fprintln(tw, "PLACE\tLEASE\tRUN\tPROJECT\tPACKAGE\tSERVICES\tESTIMATE\tWAITED\tWHY")
+		for i, l := range stacksWaiting {
+			why := l.Reason
+			if why == "" {
+				why = "not tried yet"
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, l.ID, l.RunID, l.Project, leasePkg(l),
+				classServices(l.Class), config.FormatSize(l.Estimate), since(now, l.EnqueuedAt), why)
+		}
+	}
 	return tw.Flush()
+}
+
+func stackCount(n int) string {
+	if n == 1 {
+		return "1 stack"
+	}
+	return fmt.Sprintf("%d stacks", n)
+}
+
+// stackState is what a stack that is up does: "testing" while a check uses it, else since when it is idle and until
+// when it is held.
+func stackState(l core.Lease, now time.Time) string {
+	if l.Idle.IsZero() {
+		return "testing"
+	}
+	s := "idle for " + since(now, l.Idle)
+	if l.HoldUntil.After(now) {
+		s += ", held for " + since(l.HoldUntil, now) + " more"
+	}
+	return s
 }
 
 // printEstimates writes the estimate the next session of each project and kind would get, where it comes
@@ -160,6 +239,9 @@ func estimateSource(r core.EstimateRow) string {
 		return "default (memory.bare_estimate)"
 	}
 	if r.Source == core.EstimateLearned {
+		if r.Kind == core.KindContainers {
+			return "learned from " + stackCount(len(r.Peaks))
+		}
 		if len(r.Peaks) == 1 {
 			return "learned from 1 session"
 		}

@@ -84,6 +84,7 @@ func okEnv(t *testing.T) (doctorEnv, *core.FakeRunner) {
 	r.On("claude --help", core.Response{Stdout: string(help)})
 	r.On("gh auth status", core.Response{Stdout: "Logged in\n"})
 	r.On("gh pr edit --help", core.Response{Stdout: "  --add-reviewer login   Add reviewers\n"})
+	r.On("docker compose up --help", core.Response{Stdout: "      --wait             Wait for services\n      --wait-timeout int Maximum duration\n"})
 	cfg := config.Default()
 	cfg.Home = filepath.Join(t.TempDir(), "home")
 	cfg.Claude = "claude"
@@ -123,7 +124,7 @@ func runDoctor(t *testing.T, env doctorEnv) (string, string, int) {
 	return run(t, "doctor")
 }
 
-var doctorItems = []string{"version", "config", "model", "timeouts", "git", "claude", "flags", "gh", "copilot", "docker", "scopes", "memory",
+var doctorItems = []string{"version", "config", "model", "timeouts", "git", "claude", "flags", "gh", "copilot", "docker", "compose", "scopes", "memory",
 	"notify", "triage", "page", "pictures", "remote", "tickets", "checks", "check mem", "store", "database", "purge", "checkout", "branch", "clean", "remote", "land", "plan x", "stored"}
 
 func TestDoctorAllOK(t *testing.T) {
