@@ -151,10 +151,14 @@ row, a package in two batches or without a row.
 With a compose file, fill the column in every row: `none`, the names its tests need (`db,cache`), or `all` for the
 whole stack. Without column and header every session holds a full stack's memory.
 
-Containers run only for `wavego check --services db -- <command>`, so many sessions run beside few stacks. Keep tests
-with services to the packages that need them. wavego runs the `merge-check` and integration lines without the flag:
-keep the merge check free of services. Status 75 means run the check again, not a failure. More:
-`docs/COMMANDS.md`, "Services of a check".
+Containers run only for `wavego check --services db -- <command>`; keep tests with services to the packages that
+need them. wavego runs the `merge-check` and integration lines without the flag:
+keep the merge check free of services. Status 75 means run the check again, not a failure.
+
+Where the repository has `.wavego/services.conf`, use its shared services: name them as usual, and every package
+shares one server. Write `own:db` only with a reason, said in the package's section, such as changed server
+settings; for changed migrations tell it to check with `--fresh`. Without the file, and several packages needing a
+database, propose one (`wavego init --services`). More: `docs/COMMANDS.md`, "Services of a check".
 
 ### IMPLEMENTATION_PLAN.md
 
@@ -180,7 +184,7 @@ Give the plan two check sets in its "Check sets" section when the repository has
   "- Integration: `wavego check -- make check-full`". wavego then runs it itself at the end of a graph run, and starts
   no finishing session when it is green and no note is open.
 
-Every check goes through `wavego check`, which spares the machine: at most `check.max` checks at once (default
+Every check goes through `wavego check`: at most `check.max` checks at once (default
 2; the others wait for a slot, never a failure), at niceness `check.nice`, Go held to `check.procs` cores. A tiny
 check may pass `--no-slot`. "Killed by the memory cap" names a test that used too much memory: fix it or, when the
 work needs it, set a larger `# check-mem:`.
@@ -430,7 +434,7 @@ refused: read the refusal to the owner.
 
 ### Rate limits
 
-A rate limit pauses the machine's queue; the sessions it stopped resume by themselves once. `wave_queue` says until when.
+A rate limit pauses the queue; stopped sessions resume by themselves once. `wave_queue` says until when.
 
 ### Memory
 
@@ -454,15 +458,14 @@ The user is notified when a run ends or needs them. Do not poll.
 
 ### The page
 
-`wavego watch` shows the active and waiting runs live in the user's terminal.
+`wavego watch` shows live runs in the terminal.
 
 `wavego serve` shows a local page at `http://127.0.0.1:7878/`; give the user an address to paste. Its parts:
 
 - **Queue** (`/`) and the run and package pages (`/runs/<run-id>`, `/runs/<run-id>/<pkg>`): what runs and waits,
   each package's model, effort, services, memory class, report, checks and transcript.
 - **Tickets** (`/tickets`): one row per ticket, filtered by `repo=` and `state=`; you answer with `wave_tickets` `list`.
-- **Overview** (`/overview`): what runs cost and where the time went over a range, with a filter, both in the
-  address. `range=24h|7d|30d|90d|all` (default `7d`) or `from=`/`to=` dates. The filter `q=` is
+- **Overview** (`/overview`): what runs cost and where the time went, range and filter in the address. `range=24h|7d|30d|90d|all` (default `7d`) or `from=`/`to=` dates. The filter `q=` is
   space-separated `key:value` terms: `project`, `plan`, `model`, `effort`, `status`
   (`finished|stopped|interrupted|cancelled|running`), `kind` (`plan|land|integration`), `pkg`, `class` (`bare|stack|svc`),
   `type` (`none` for packages without one), `pr` (`merged|open|none`), `outcome` (`resumed|pressure|uncapped|ratelimited`); commas give several values, a
@@ -475,8 +478,7 @@ The user is notified when a run ends or needs them. Do not poll.
 - The run page also has **Drain** and **Stop now** for an active run, **Resume** for a stopped or interrupted one
   and **Cancel** for a waiting one, each asked once before it happens, and shows the triage diagnosis. Those
   buttons are the user's.
-- **Compare** (`/compare?a=<run-id>&b=<run-id>`): two runs side by side, totals then packages matched by id.
-  When the user asks why one run cost or took more than another, give them that address.
+- **Compare** (`/compare?a=<run-id>&b=<run-id>`): two runs side by side. When the user asks why one run cost or took more than another, give them that address.
 - **Settings** (`/settings`): every setting with value, default and meaning. The user can change tuning values
   there (models by project, sessions at once, memory, inlined reads, timeouts, budget, notification, refresh, checks, land,
   flows); a running run picks a change up for the sessions that start next, without a restart. The allow list (`wavego allow`), the session PATH (`wavego path add <folder>`), the notify command, the purge rules,

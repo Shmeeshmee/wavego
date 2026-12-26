@@ -2,6 +2,7 @@
 
 ```
 wavego init <plan-dir> [--prefix P] [--title T]          write a small working plan to start from
+wavego init --services                                   write a first .wavego/services.conf from the compose file
 wavego run <plan> --all | <pkg>... [--then <pkg>...]     start a run (--prepare: from a plan only written)
 wavego plan put|list|show|export|remove [<name>]         plans kept outside the repository, run by name
 wavego resume [<plan>|<run-id>] [--unhold <pkg>...]      continue a stopped run (--unhold: release a hold)
@@ -19,7 +20,7 @@ wavego logs <run-id> <pkg|batch-N|join-K> [-f] [--raw] [--from N]
 wavego queue                                             what runs, what waits, and why
 wavego questions [--all] [--json]                        the open questions: what waits on you, defaults to review
 wavego answer <id> [--confirm | --overrule] [<text> | -]  answer a question (- reads standard input)
-wavego check [--name N] [--tail N] [--no-slot] [--services A,B [--hold D]] -- <command>...  quiet check wrapper
+wavego check [--name N] [--tail N] [--no-slot] [--services A,B [--hold D] [--fresh]] -- <command>...  quiet check wrapper
 wavego serve [--addr 127.0.0.1:7878] [--open] [--remote <host:port> [--public <host[:port]>]]  the web page (--remote: for paired phones, TLS)
 wavego pair [--list | --remove <name>]                   pair a phone with the page's remote listener
 wavego mcp                                               MCP server on stdio
@@ -221,6 +222,26 @@ them, not for the whole session ([why](DESIGN.md#two-budgets-sessions-and-contai
 `status --json` per package `containers` (`state`, `since`, `services`, `waited_ms`, `up_ms`, `peak_bytes`). The run
 report has a "Containers" table: per package the time waited and up and the peak, and the total. `wavego doctor`'s
 `compose` line says whether `docker compose` can do this and how many stacks fit now.
+
+**Shared services.** What [`.wavego/services.conf`](SETUP.md#sharing-a-database-between-packages) shares runs once
+for a run. In a session of such a run the check takes no lease of its own for them: it starts the server when it is
+not up (with `prepare`), runs the package's `create` at its first use, sets the file's `env` variables and runs the
+command. The database stays for later checks; `--fresh` (only with `--services`) runs `drop` and `create` first. A
+package's own services (`own:db` in the plan, or not shared) go as above, in the same call too. `--services own:db`
+is refused for a shared `db` unless the plan says `own:db`. A failing `create` or `prepare` fails the check with its
+last lines; with no room for the server the status is 75.
+
+The run's supervisor runs `drop` when a package ends and removes the server with its volumes when no package left
+may use it, or the run ends; `wavego gc` removes what a killed run left. A resume starts it again, with `create`
+for each database that is gone. Two runs never share a server. `queue` shows its lease as "shared by 7 packages of
+<run>"; `status` and the run report say how long it was up and how many databases were made (`status --json`:
+`shared_services`). `run --dry-run` prints `shared services: db, one server for 3 package(s), memory estimate ...`
+and, per package, what it shares; without the file, when sharing a database would save memory, one line says how
+much.
+
+`wavego init --services` writes a first file, with comments, from the compose file's databases and caches that
+publish a port. Read it: it names `scripts/test-services.sh` for `create` and `drop`, which you write. It never
+overwrites a file and takes no plan folder.
 
 ### What a session starts with
 
@@ -455,7 +476,8 @@ the model and effort come from (`model`, then one `models` line per project of
 git, the `claude` command (a warning when it is too old for the newest models) and the flags wavego passes to it (checked against its
 `--help`), `gh` and whether Copilot can be requested as reviewer, Docker, whether a run started from this
 environment can cap its sessions in systemd scopes (and why not), whether a detached run gets a systemd user service
-of its own (`detach`, and why not), for tickets the timer (with a warning when its service lacks `KillMode=process`:
+of its own (`detach`, and why not), for a repository with `.wavego/services.conf` a `shared` line (the file's lines, its
+commands, the Compose version), for tickets the timer (with a warning when its service lacks `KillMode=process`:
 run `wavego tickets timer install` again), for a repository on Jira a `jira` line (the site, the token, each project, the token file's mode), memory against the configured reserve, floor
 and estimate with the estimates the queue has learned, which notifications a run sends, the page's address and
 refresh periods, a `remote` line (on or off, the address, the certificate's fingerprint and expiry, the paired devices), the limits of `wavego check` (slots and how many are in use now, niceness, cores), the store folder, the purge settings, and for the current repository the preconditions of a run

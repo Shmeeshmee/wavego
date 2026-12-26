@@ -162,7 +162,7 @@ are found by name, in any order; unknown names are ignored. Without that line th
 | `hold` | `hold`: in a graph plan neither this package nor what waits on it starts, and the rest goes on; with batches the run stops before its batch. `--unhold` ignores it |
 | `model` | the model of this package's session, over the header's |
 | `effort` | `low`, `medium`, `high`, `xhigh` or `max`, over the header's |
-| `services` | the containers this package may start: `none`, `all`, or compose service names separated by commas; empty or `-`: the plan's `# services:` |
+| `services` | the containers this package may start: `none`, `all`, or compose service names separated by commas, `own:<name>` for one of its own; empty or `-`: the plan's `# services:` |
 | `type` | what kind of work the package is, one lowercase word; empty or `-`: the plan's `# type:`, else none |
 | `turns` | the package's turn budget, a whole number; empty, `-` or 0: the header's `# turns:`, else an estimate |
 
@@ -228,6 +228,13 @@ check needs them. In a plan that uses the setting every session is counted witho
 beside few stacks ([two budgets](DESIGN.md#two-budgets-sessions-and-containers)); with
 `containers.mode = "session"` the session starts its services itself (`docker compose up -d db cache`) and holds them
 to its end.
+
+Services that the repository's [`.wavego/services.conf`](SETUP.md#sharing-a-database-between-packages) shares are
+one server for all packages of the run; name them as usual. `own:db` gives this package a server of its own after
+all, for instance when it changes the server's settings; also beside `db` or `all`. Changing migrations is no
+reason: [`--fresh`](COMMANDS.md#services-of-a-check) does that. An `own:` of a service that is not shared changes
+nothing and is warned about. The brief's "Services" part names what is shared and gets a "Shared services" list:
+the variables, that tests take their address from them, `--fresh`, and that other packages use the same server.
 
 ### Errors
 
