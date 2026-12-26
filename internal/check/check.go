@@ -56,6 +56,8 @@ type Options struct {
 
 	// Services are the compose services the command needs; nil: none, and nothing about containers happens (v2.34).
 	Services *Services
+
+	env []string // more variables for the command, from Services (v2.35)
 }
 
 // Run runs o.Argv with its output captured to a log, prints one line when it passes and the status line, the
@@ -100,13 +102,17 @@ func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 		}
 	}
 
-	var use *stackUse
+	var use *servicesUse
 	if o.Services != nil {
 		var err error
-		use, err = o.Services.enter(ctx, func(d core.ContainersData) { send(o, core.NewEvent(core.EvContainers, d), stdout) })
+		use, err = o.Services.start(ctx, o.Run, logFile, func(e core.Event) { send(o, e, stdout) })
 		if err != nil {
 			return servicesFailed(o, name, logFile, wait, err, stdout)
 		}
+		if o.Services.Fresh && use.shared == nil {
+			fmt.Fprintln(stdout, "wavego check: warning: --fresh changed nothing: the check uses no shared service")
+		}
+		o.env = use.env
 	}
 
 	start := time.Now()
@@ -163,6 +169,10 @@ func servicesFailed(o Options, name string, logFile *os.File, wait time.Duration
 		return ExitWaiting
 	}
 	exit, line := core.ExitStopped, fmt.Sprintf("FAIL %s: the services did not start: %v", name, err)
+	var f fileError
+	if errors.As(err, &f) {
+		line = fmt.Sprintf("FAIL %s: %v", name, err)
+	}
 	if errors.Is(err, errInterrupted) {
 		exit, line = core.ExitInterrupted, fmt.Sprintf("FAIL %s: interrupted before the command ran", name)
 	}
@@ -187,8 +197,8 @@ type cmdResult struct {
 // why.
 func runCmd(ctx context.Context, o Options, w io.Writer) cmdResult {
 	argv := o.Argv
-	env := session.Env(limitEnv(os.Environ(), o.Procs), o.Run)
-	setEnv := o.Procs > 0 || len(o.Run.Path) > 0
+	env := session.Env(limitEnv(append(os.Environ(), o.env...), o.Procs), o.Run)
+	setEnv := o.Procs > 0 || len(o.Run.Path) > 0 || len(o.env) > 0
 	unit, memCap := "", int64(0)
 	if o.Mem > 0 {
 		// A command that cannot be started fails as without a scope, before one is made for it.

@@ -23,6 +23,11 @@ func (d *docker) Up(ctx context.Context, worktree string, services []string, wai
 	if worktree == "" {
 		return errors.New("dockerx: no folder to start services in")
 	}
+	return d.up(ctx, worktree, ProjectName(worktree), nil, services, wait)
+}
+
+// up is Up for project, with the compose files given (nil: the ones compose finds in dir).
+func (d *docker) up(ctx context.Context, dir, project string, files, services []string, wait time.Duration) error {
 	if services != nil && len(services) == 0 {
 		return errors.New("dockerx: an empty list of services; name at least one, or pass nil for all")
 	}
@@ -34,10 +39,14 @@ func (d *docker) Up(ctx context.Context, worktree string, services []string, wai
 	if !d.present() {
 		return errors.New("the docker command is not on the path; install Docker with the compose plugin to start services")
 	}
-	project := ProjectName(worktree)
 	secs := max(int(math.Ceil(wait.Seconds())), 1)
-	args := append([]string{"compose", "-p", project, "up", "-d", "--wait", "--wait-timeout", strconv.Itoa(secs)}, services...)
-	out, stderr, code, err := d.run.Run(ctx, worktree, "docker", args...)
+	args := []string{"compose", "-p", project}
+	for _, f := range files {
+		args = append(args, "-f", f)
+	}
+	args = append(args, "up", "-d", "--wait", "--wait-timeout", strconv.Itoa(secs))
+	args = append(args, services...)
+	out, stderr, code, err := d.run.Run(ctx, dir, "docker", args...)
 	switch {
 	case err == nil && code == 0:
 		return nil

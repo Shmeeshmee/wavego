@@ -97,7 +97,7 @@ func (r *runner) integrateWith(n int, before []string, fin *brief.Finishing) (ok
 	prompt, err := integrationBrief(brief.IntegrationInput{Plan: r.plan, Batch: n, Packages: ids, RepoRoot: r.root,
 		RunDir: r.run.Dir(), ReportsDir: filepath.Join(r.run.Dir(), "packages"), ReportPath: report, Reports: reports,
 		Digests: digests, Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), NoProgress: r.stored(),
-		NoteFromOwner: r.resumeNote(), Finish: fin, SessionContainers: r.cfg().Containers.Mode == modeSession})
+		NoteFromOwner: r.resumeNote(), Finish: fin, SessionContainers: r.cfg().Containers.Mode == modeSession, Shared: r.sharedNow()})
 	if err != nil {
 		return fail(core.StageIntegration, err.Error(), false)
 	}
@@ -148,6 +148,7 @@ func (r *runner) inCheckout(s checkoutSession) *sessionStop {
 		return fail(core.StageQueue, why, false)
 	}
 	defer r.endStacks(s.pkg, s.span, nil)
+	defer func() { r.dropShared(s.n, s.pkg, s.dir, r.work) }()
 	set := r.integrationSettings()
 	spec := core.SessionSpec{
 		Kind: core.KindIntegration, Name: "wavego-" + r.plan.Prefix + "-" + s.name, Dir: r.work,

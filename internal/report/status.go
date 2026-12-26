@@ -55,6 +55,9 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 	if c := v.containersLine(now); c != "" && !v.IsLand() {
 		fmt.Fprintln(w, c)
 	}
+	if c := v.sharedLine(now); c != "" {
+		fmt.Fprintln(w, c)
+	}
 	fmt.Fprintln(w)
 	if v.IsLand() {
 		return v.writeLandStatus(w)
@@ -239,6 +242,8 @@ type StatusDoc struct {
 	// Questions counts the packages in question, waiting on the owner's answer (v2.12 SPEC Q11).
 	Questions int        `json:"questions,omitempty"`
 	Batches   []BatchDoc `json:"batches"`
+	// Shared is absent for a run without shared services (v2.35 SPEC H5).
+	Shared *SharedDoc `json:"shared_services,omitempty"`
 	// PullRequests is a land run's table: one row per pull request (absent for a plan run).
 	PullRequests []LandRow `json:"pull_requests,omitempty"`
 	// Test is a test run's header and outcome (v2.24 X3; absent for any other run).
@@ -314,7 +319,7 @@ func (v *View) Doc(now time.Time) StatusDoc {
 	s := v.State
 	d := StatusDoc{ID: v.ID, Kind: core.RunKindPlan, Project: s.Project, Repo: s.Repo, Plan: s.Plan, Prefix: s.Prefix, Feature: s.Feature,
 		Status: s.Status, Reason: s.Reason, After: s.After, Branch: s.AfterBranch, Started: v.Started, TookMS: v.Took(now).Milliseconds(), Usage: s.Usage(),
-		Budget: s.Budget, Questions: s.Questions, Batches: []BatchDoc{}}
+		Budget: s.Budget, Questions: s.Questions, Batches: []BatchDoc{}, Shared: v.sharedDoc(now)}
 	if !v.Ended.IsZero() {
 		e := v.Ended
 		d.Ended = &e

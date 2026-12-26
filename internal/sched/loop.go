@@ -52,6 +52,7 @@ type runner struct {
 	emitMu sync.Mutex
 	copyMu sync.Mutex // one copy of a session's check events at a time
 	stk    *stacks    // the containers of this run's sessions (v2.34, stacks.go)
+	shr    sharedRun  // the services its packages share (v2.35, shared.go)
 
 	mu       sync.Mutex
 	draining bool
@@ -695,6 +696,7 @@ func (r *runner) loop(ctx context.Context, first int, rp *resumePlan) error {
 	if rp != nil {
 		r.resumeStacks()
 	}
+	r.startShared()
 	r.startStacks()
 
 	if rp != nil {
@@ -767,6 +769,7 @@ func (r *runner) restorePlan() {
 // finish writes run.finished, clears the active run of a finished run, and returns the run's error.
 func (r *runner) finish(status, reason string) error {
 	r.endRunStacks()
+	r.endShared()
 	// A run the budget drained ends stopped with the budget's reason (v1.3 SPEC §7).
 	if why := r.budgetReason(); why != "" && status == core.RunInterrupted {
 		status, reason = core.RunStopped, why
@@ -1233,6 +1236,7 @@ func (r *runner) reload(done int) error {
 	np.Dir = r.plan.Dir
 	withBase(np, r.o) // the run's --base outlives a reload of RUN.tsv
 	r.plan, r.batches = np, nb
+	r.planShared()
 	if changed == nil {
 		changed = []string{}
 	}

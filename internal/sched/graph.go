@@ -136,6 +136,7 @@ func (gr *graphRun) begin(rp *resumePlan) {
 	r.emitData(core.EvBatchStarted, 1, "", core.BatchStartedData{Packages: run, BaseHead: gr.base, Held: held})
 	r.setBase(1, gr.base)
 	if len(held) > 0 {
+		r.overShared(held...)
 		r.say("on hold: %s; they and what waits on them do not start", joinIDs(held))
 	}
 

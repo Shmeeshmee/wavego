@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -83,23 +84,46 @@ func (r *runner) servicesOf(names []string, set bool) services {
 	return svc
 }
 
+// words is the plan's value as `wavego check` reads it: "none", "all" or the names, each once. A service that the
+// package has for itself keeps its "own:", also beside "all" (v2.35 SPEC H3).
+func (svc services) words() string {
+	var own []string
+	for _, w := range svc.names {
+		if s, isOwn := core.OwnService(strings.TrimSpace(w)); isOwn {
+			own = append(own, s)
+		}
+	}
+	slices.Sort(own)
+	own = slices.Compact(own)
+	var words []string
+	switch svc.stack {
+	case core.ClassBare:
+		return core.ServicesNone
+	case core.ClassStack:
+		words = append([]string{core.ServicesAll}, own...)
+	default:
+		words = strings.Split(strings.TrimPrefix(svc.stack, core.ClassSvc), ",")
+	}
+	for i, w := range words {
+		if slices.Contains(own, w) {
+			words[i] = core.OwnPrefix + w
+		}
+	}
+	return strings.Join(words, ",")
+}
+
 // stackEnv is the environment by which `wavego check` inside a session asks for containers: the process that owns
-// their leases, the services the session may start ("none", "all" or names) and the main checkout. Without the
+// their leases, the services the session may start (words) and the main checkout. Without the
 // services setting the session's own lease counts its containers: it names no owner, and the check asks for no lease.
 func (r *runner) stackEnv(svc services) []string {
-	may := strings.TrimPrefix(svc.stack, core.ClassSvc)
-	switch svc.stack {
-	case core.ClassStack:
-		may = core.ServicesAll
-	case core.ClassBare:
-		may = core.ServicesNone
-	}
+	may := svc.words()
 	if !svc.set {
 		return []string{"WAVEGO_SERVICES=" + may, "WAVEGO_MAIN=" + r.root}
 	}
 	pid := os.Getpid()
 	start, _ := procTicks(pid)
-	return []string{fmt.Sprintf("WAVEGO_OWNER=%d:%d", pid, start), "WAVEGO_SERVICES=" + may, "WAVEGO_MAIN=" + r.root}
+	return append([]string{fmt.Sprintf("WAVEGO_OWNER=%d:%d", pid, start), "WAVEGO_SERVICES=" + may, "WAVEGO_MAIN=" + r.root},
+		r.sharedEnv()...)
 }
 
 // startStacks starts the watch over this run's stacks, when the queue keeps container leases.
@@ -122,6 +146,7 @@ func (r *runner) startStacks() {
 			case <-r.d.Clock.After(stackPoll):
 			}
 			r.lookStacks(q)
+			r.lookShared()
 		}
 	}()
 }
@@ -193,7 +218,11 @@ func (r *runner) ownStacks(q core.ContainerQueue, id core.PackageID) []core.Leas
 	return out
 }
 
-func (r *runner) ownStack(l core.Lease) bool {
+// ownStack says whether l is a container lease of this supervisor for the services of one package. The lease of the
+// run's shared services is not among them (shared.go).
+func (r *runner) ownStack(l core.Lease) bool { return r.ownContainers(l) && !r.sharedLease(l) }
+
+func (r *runner) ownContainers(l core.Lease) bool {
 	return l.Kind == core.KindContainers && l.RunID == r.id && l.OwnerPID == os.Getpid()
 }
 
@@ -253,8 +282,8 @@ func (r *runner) scoreWaiting(q core.ContainerQueue, leases []core.Lease) {
 	}
 	var score map[core.PackageID]time.Duration
 	for _, l := range leases {
-		if l.State != queue.StateQueued || l.RunID != r.id || l.OwnerPID != os.Getpid() {
-			continue
+		if l.State != queue.StateQueued || l.RunID != r.id || l.OwnerPID != os.Getpid() || r.sharedLease(l) {
+			continue // the request for the shared services keeps its place: it is no one package's
 		}
 		kind := l.Kind
 		if kind == core.KindContainers {
@@ -391,23 +420,31 @@ func (r *runner) stackStopped(l core.Lease, h stackHome, why string) {
 // lockStack takes the lock the checks of a package share and returns its release. A lock that cannot be had within
 // stackLockWait is done without: the queue lets no check use a stack that is being stopped.
 func (r *runner) lockStack(dir string) (unlock func()) {
-	f, err := os.OpenFile(filepath.Join(dir, stackLockFile), os.O_CREATE|os.O_RDWR, 0o644)
+	unlock, err := lockFile(r.d.Clock, filepath.Join(dir, stackLockFile), stackLockWait)
 	if err != nil {
-		r.log.Warn("open the lock of a package's containers failed", "err", err)
-		return func() {}
+		r.log.Warn("the lock of a package's containers is not free", "dir", dir, "err", err)
 	}
-	for until := r.d.Clock.Now().Add(stackLockWait); ; {
+	return unlock
+}
+
+// lockFile takes the lock (flock) on path within wait and returns its release, which is never nil: after an error
+// it does nothing.
+func lockFile(clk core.Clock, path string, wait time.Duration) (unlock func(), err error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return func() {}, err
+	}
+	for until := clk.Now().Add(wait); ; {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
-			break
+			return func() { _ = f.Close() }, nil // which gives the lock back
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) || !r.d.Clock.Now().Before(until) {
-			r.log.Warn("the lock of a package's containers is not free", "dir", dir, "err", err)
-			break
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) || !clk.Now().Before(until) {
+			_ = f.Close()
+			return func() {}, fmt.Errorf("cannot lock %s: %w", path, err)
 		}
-		<-r.d.Clock.After(stackLockPoll)
+		<-clk.After(stackLockPoll)
 	}
-	return func() { _ = f.Close() } // which gives the lock back
 }
 
 // leaveStacks marks the stacks of package id as idle when its session ended: the checks that used them are gone

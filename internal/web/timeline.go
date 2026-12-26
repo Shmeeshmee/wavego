@@ -23,6 +23,7 @@ const (
 	tlBar    = 22.0 // a bar's height, px
 	tlCheck  = 10.0 // a check's height, drawn over the running bar, px
 	tlStack  = 3.0  // the thin line of a package's containers, under the bar (v2.34), px
+	tlThin   = 20.0 // the row of the run's shared services, which has only such a line (v2.35), px
 	tlBottom = 6.0  // the margin under the last row, px
 	tlMinBar = 0.2  // the narrowest bar, per cent of the plot, so that a short span stays visible
 	tlTicks  = 8    // at most this many ticks on the axis
@@ -116,6 +117,7 @@ type TimelineRowView struct {
 	Label, Title, Link string
 	Y, TextY, LineY    string
 	H                  string // the row's height in px, for the light under the pointer
+	Thin               bool   // the row of the shared services
 	Bars               []TimelineBar
 }
 
@@ -256,23 +258,33 @@ func timelineView(tl core.Timeline, stops []tlGap, isGraph bool, fc core.Forecas
 		v.Summary = timelineSummary(worked, tl.Wall-ax.idle())
 	}
 	v.RowH, v.AxisH = tlRow, axisH
-	v.Height = axisH + float64(len(tl.Rows))*tlRow + tlBottom
+	v.Height = axisH + tlBottom
+	for _, row := range tl.Rows {
+		v.Height += rowHeight(row)
+	}
 	v.TickY, v.TickTop = strconv.FormatFloat(axisH-tlAxis+tlTickY, 'f', -1, 64), strconv.FormatFloat(axisH-tlTickUp, 'f', -1, 64)
 	v.PlotH = num(v.Height - axisH)
 	v.Ticks = timelineTicks(ax, tl.End.Sub(tl.Start), loc)
 	v.Gaps = ax.breaks(loc)
 	present := map[string]bool{}
-	for i, row := range tl.Rows {
-		top := axisH + float64(i)*tlRow
-		rv := TimelineRowView{Label: rowLabel(row, isGraph), Title: rowTitle(row, isGraph), Y: num(top), TextY: num(top + tlRow/2 + 4),
-			LineY: num(top + tlRow), H: num(tlRow)}
-		if _, join := core.JoinOf(row.Pkg); row.Kind != core.RowIntegration || isGraph && join {
+	below := axisH
+	for _, row := range tl.Rows {
+		top, h := below, rowHeight(row)
+		below += h
+		rv := TimelineRowView{Label: rowLabel(row, isGraph), Title: rowTitle(row, isGraph), Y: num(top), TextY: num(top + h/2 + 4),
+			LineY: num(top + h), H: num(h), Thin: row.Kind == store.RowShared}
+		if _, join := core.JoinOf(row.Pkg); rv.Thin {
+			// the run's shared services have no page
+		} else if row.Kind != core.RowIntegration || isGraph && join {
 			rv.Link = "/runs/" + urlPath(tl.Run) + "/" + urlPath(string(row.Pkg))
 		}
 		for _, sp := range drawOrder(row.Spans) {
 			pieces := ax.pieces(sp)
 			for _, p := range pieces {
 				bar := timelineBar(sp, p, ax, top, loc)
+				if rv.Thin {
+					bar.Y = num(top + (h-tlStack)/2)
+				}
 				present[bar.key] = true
 				rv.Bars = append(rv.Bars, bar)
 			}
@@ -299,6 +311,14 @@ func timelineView(tl core.Timeline, stops []tlGap, isGraph bool, fc core.Forecas
 	v.Desc = fmt.Sprintf("Timeline of run %s, %s: %d rows from %s to %s. %s.", tl.Run, state, len(tl.Rows),
 		fmtTimeIn(tl.Start, loc), fmtTimeIn(tl.End, loc), strings.Join(v.Summary, ", "))
 	return v
+}
+
+// rowHeight is the height of a row in px.
+func rowHeight(row core.TimelineRow) float64 {
+	if row.Kind == store.RowShared {
+		return tlThin
+	}
+	return tlRow
 }
 
 // drawOrder is the order bars are drawn in: the checks last, so that they lie over the running bar.
@@ -556,6 +576,9 @@ func spanTitle(sp core.Span, loc *time.Location) string {
 
 // rowLabel is a row's name: a package's id, "integration 2", or in a graph run "join 2" and "finish".
 func rowLabel(row core.TimelineRow, isGraph bool) string {
+	if row.Kind == store.RowShared {
+		return row.Label
+	}
 	if isGraph {
 		if k, ok := core.JoinOf(row.Pkg); ok {
 			return joinName(k)
@@ -570,6 +593,9 @@ func rowLabel(row core.TimelineRow, isGraph bool) string {
 }
 
 func rowTitle(row core.TimelineRow, isGraph bool) string {
+	if row.Kind == store.RowShared {
+		return "the services the run's packages share"
+	}
 	t := "package " + string(row.Pkg)
 	if isGraph {
 		if k, ok := core.JoinOf(row.Pkg); ok {

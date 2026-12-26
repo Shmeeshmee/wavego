@@ -451,7 +451,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		Branch: branch, ReportPath: report, BriefPath: filepath.Join(dir, "brief.md"), NotesFile: notes,
 		Resume: resumeReason(m), Continue: m.cont, InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
 		Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), Carried: carried, NoProgress: r.stored(),
-		NoteFromOwner: r.resumeNote(), SessionContainers: r.cfg().Containers.Mode == modeSession})
+		NoteFromOwner: r.resumeNote(), SessionContainers: r.cfg().Containers.Mode == modeSession, Shared: r.sharedNow()})
 
 	tb := r.turnBudget(pk, out)
 	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)
@@ -655,6 +655,7 @@ func (r *runner) checkServices(ev evFn, id core.PackageID, wt string, svc servic
 	}
 	allowed := map[string]bool{}
 	for _, s := range svc.names {
+		s, _ = core.OwnService(s)
 		if s == core.ServicesAll {
 			return
 		}
@@ -745,9 +746,13 @@ func (r *runner) finalize(ev evFn, n int, id core.PackageID, wt, verdict, stage,
 		line += " (" + reason + ")"
 	}
 	r.say("%s", line)
+	if verdict != core.VerdictDone {
+		defer r.overShared(id)
+	}
 	if wt == "" {
 		return
 	}
+	r.dropShared(n, id, r.run.PkgDir(id), wt) // while its worktree is there
 	docker := r.d.Docker != nil && r.d.Docker.Available()
 	if verdict == core.VerdictDone {
 		r.endStacks(id, "", func() {

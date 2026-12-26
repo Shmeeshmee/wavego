@@ -19,6 +19,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/store"
 	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
@@ -307,6 +308,9 @@ type RunPage struct {
 	PlanView PlanView `json:"plan_view"`
 	// Actions are the run's buttons by its status: drain and stop now, resume, or cancel (v2.0 SPEC §6).
 	Actions []RunAction `json:"actions,omitempty"`
+	// SharedServices is what the services its packages share do or did: "cache, db up for 12 min, 3 databases
+	// made"; "" for a run without any (v2.35 SPEC H5).
+	SharedServices string `json:"shared_services,omitempty"`
 	// Triage is the triage of the run's last end; nil when it had none (v2.0 SPEC §4).
 	Triage *TriageView `json:"triage,omitempty"`
 	// UnusedInlined is the size of the inlined files the run's package sessions never used, summed, and
@@ -1079,6 +1083,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	}
 	p.Actions = runActions(p.Run.ID, p.Run.Status, st.Kind, st.After)
 	p.Triage = triageView(st.Triage, run.Dir())
+	p.SharedServices = report.SharedText(st, store.SharedUseOf(evs, s.clk.Now()).Up, s.clk.Now(), tookWords)
 	p.view = s.runView(p.Run, sum)
 	p.view.graph = runGraph(st, titles, s.chainEstimates(st, pl))
 	merged := runMerged(st)

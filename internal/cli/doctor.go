@@ -37,6 +37,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/sched"
 	"github.com/Shmeeshmee/wavego/internal/session"
+	sharedsvc "github.com/Shmeeshmee/wavego/internal/shared"
 	"github.com/Shmeeshmee/wavego/internal/shot"
 	"github.com/Shmeeshmee/wavego/internal/store"
 	"github.com/Shmeeshmee/wavego/internal/testrun"
@@ -182,7 +183,7 @@ func newDoctorCmd() *cobra.Command {
 			"the preconditions of a run in the current repository, whether its sessions find the tools it needs (with\n" +
 			"the `wavego path add` command when not), what `wavego land` would use there and what it would run\n" +
 			"on this machine when CI cannot start (land.keep_going_billing, .wavego/checks or `make check`), the problems of\n" +
-			"its .wavego/TESTS.md when it has one. One line\n" +
+			"its .wavego/TESTS.md and its .wavego/services.conf when it has them. One line\n" +
 			"per item: ok, warning or failed, with what to do. Exits 1 only when an item failed.",
 		Args: usageArgs(0, 0),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1141,9 +1142,122 @@ func doctorRepo(e doctorEnv, add addFn) {
 	doctorLand(e, repo, add)
 	doctorCIBlocked(e, repo, add)
 	doctorTests(root, add)
+	doctorShared(e, root, add)
 	doctorPlans(e, repo, branch, add)
 	doctorStored(e, root, add)
 	doctorRunCheckouts(e, repo, add)
+}
+
+// doctorShared checks the repository's .wavego/services.conf (v2.35 SPEC H5): its lines, that its commands exist, and
+// that Docker Compose is new enough to share its services. No line without the file.
+func doctorShared(e doctorEnv, root string, add addFn) {
+	const item = "shared"
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(sharedsvc.Path)))
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		add(levelFailed, item, "cannot read %s: %v", sharedsvc.Path, err)
+		return
+	}
+	d := dockerx.NewWith(e.Run, e.LookPath)
+	known, err := d.ComposeServices(root)
+	if err == nil && known == nil {
+		known = []string{} // no compose file: no service that the file could name
+	}
+	f, err := sharedsvc.Parse(data, known)
+	if err != nil {
+		add(levelFailed, item, "%s: %v", sharedsvc.Path, err)
+		return
+	}
+	if len(f.Shared) == 0 {
+		add(levelWarning, item, "%s shares nothing: it has no line such as \"# shared: db\"", sharedsvc.Path)
+		return
+	}
+	bad := false
+	var has []string
+	for _, c := range [][2]string{{"create", f.Create}, {"drop", f.Drop}, {"prepare", f.Prepare}} {
+		if c[1] == "" {
+			continue
+		}
+		if missing := missingProgram(root, c[1], e.LookPath); missing != "" {
+			bad = true
+			add(levelFailed, item, "%s: the %s command needs %s, which does not exist or cannot be run; write it or fix the line",
+				sharedsvc.Path, c[0], missing)
+			continue
+		}
+		has = append(has, c[0])
+	}
+	names := strings.Join(f.Shared, ", ")
+	if e.Cfg.Containers.Mode == "session" {
+		add(levelWarning, item, "%s: with containers.mode = session every package holds its own containers, so %s is not shared", sharedsvc.Path, names)
+		return
+	}
+	if !e.Docker() {
+		add(levelWarning, item, "%s shares %s; Docker does not answer, so its Compose version is not checked", sharedsvc.Path, names)
+		return
+	}
+	tmp, err := os.MkdirTemp("", "wavego-doctor-")
+	if err != nil {
+		add(levelWarning, item, "cannot check whether %s can be shared: %v", names, err)
+		return
+	}
+	defer os.RemoveAll(tmp)
+	_, err = sharedsvc.Prepare(d, f, root, tmp, sharedsvc.ServerProject("doctor", "check"))
+	switch {
+	case errors.Is(err, sharedsvc.ErrOldCompose):
+		add(levelWarning, item, "%v; until it is updated every package gets its own %s", err, names)
+	case err != nil:
+		add(levelFailed, item, "%s cannot be shared: %v", names, err)
+	case !bad:
+		cmds := "it has no commands"
+		if len(has) > 0 {
+			cmds = "found the commands of " + strings.Join(has, ", ")
+		}
+		add(levelOK, item, "%s: the packages of a run share %s; %s", sharedsvc.Path, names, cmds)
+	}
+}
+
+// missingProgram returns the program or script that a shell command line of services.conf starts with when it is not
+// there, "" when it is, or when only a shell could tell. A script is found from root, where the commands run.
+func missingProgram(root, line string, lookPath func(string) (string, error)) string {
+	words := strings.Fields(line)
+	for len(words) > 0 && strings.Contains(words[0], "=") { // NAME=value before the command
+		words = words[1:]
+	}
+	plain := func(w string) bool { return !strings.ContainsAny(w, "$`\"'\\(){}[]<>|&;*?~!#") }
+	if len(words) == 0 || !plain(words[0]) {
+		return ""
+	}
+	path := func(w string) string {
+		if filepath.IsAbs(w) {
+			return w
+		}
+		return filepath.Join(root, w)
+	}
+	prog := words[0]
+	if strings.Contains(prog, "/") {
+		if fi, err := os.Stat(path(prog)); err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
+			return prog
+		}
+		return ""
+	}
+	switch prog { // the shell's own
+	case "cd", "set", "export", "test", "true", "false", "echo", "printf", "exec", "eval", "command", "if", "for", "while", "case", "umask", "unset", ".", ":":
+		return ""
+	}
+	if _, err := lookPath(prog); err != nil {
+		return prog
+	}
+	switch prog {
+	case "sh", "bash", "python3", "node": // the script they are given
+		if len(words) > 1 && !strings.HasPrefix(words[1], "-") && plain(words[1]) {
+			if fi, err := os.Stat(path(words[1])); err != nil || fi.IsDir() {
+				return words[1]
+			}
+		}
+	}
+	return ""
 }
 
 // doctorRunCheckouts lists the run checkouts of the repository that exist, with their run and its state

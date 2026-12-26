@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	sharedsvc "github.com/Shmeeshmee/wavego/internal/shared"
 )
 
 //go:embed join.md
@@ -31,7 +32,8 @@ type JoinInput struct {
 	RepoRoot, PlanDir  string
 	Services           []string // what it may start; read when ServicesSet
 	ServicesSet        bool
-	SessionContainers  bool // as in PackageInput
+	SessionContainers  bool            // as in PackageInput
+	Shared             *sharedsvc.File // as in PackageInput
 	NoProgress         bool
 	NoteFromOwner      string
 }
@@ -76,7 +78,7 @@ func Join(in JoinInput) (string, error) {
 	}
 	h.WriteString("\n## Open notes\n\n" + noteList(in.Notes))
 	if in.ServicesSet {
-		h.WriteString("\n" + ServicesRule(in.Services, in.SessionContainers) + "\n")
+		h.WriteString("\n" + ServicesRule(in.Services, in.SessionContainers, in.Shared) + "\n")
 	}
 	if note := OwnerNote(in.NoteFromOwner); note != "" {
 		h.WriteString("\n" + note + "\n")

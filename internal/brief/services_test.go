@@ -29,7 +29,7 @@ func TestServicesRuleInBrief(t *testing.T) {
 	if !strings.Contains(none, "## Services") || !strings.Contains(none, "Start no container") {
 		t.Errorf("none brief:\n%s", none)
 	}
-	if strings.Replace(none, "\n\n"+ServicesRule([]string{"none"}, false), "", 1) != before {
+	if strings.Replace(none, "\n\n"+ServicesRule([]string{"none"}, false, nil), "", 1) != before {
 		t.Errorf("the services rule is not the only change to the brief")
 	}
 
@@ -95,7 +95,7 @@ func TestServicesRuleText(t *testing.T) {
 		{"all", []string{"all"}, false, append([]string{"the whole stack",
 			"`wavego check --services all -- <command>`"}, check...), []string{byHand}},
 	} {
-		got := ServicesRule(c.services, c.session)
+		got := ServicesRule(c.services, c.session, nil)
 		if !strings.HasPrefix(got, "## Services\n\n") {
 			t.Errorf("%s: no heading:\n%s", c.name, got)
 		}
@@ -124,7 +124,7 @@ func TestServicesRuleText(t *testing.T) {
 			"in this worktree's own compose project: run `docker compose up -d db cache` from the worktree. Start nothing " +
 			"else, no other service and no `docker run`."},
 	} {
-		if got := ServicesRule(c.services, true); got != "## Services\n\n"+c.want {
+		if got := ServicesRule(c.services, true, nil); got != "## Services\n\n"+c.want {
 			t.Errorf("session mode, %v:\n%s", c.services, got)
 		}
 	}
@@ -163,7 +163,7 @@ func TestServicesRuleInEveryPrompt(t *testing.T) {
 	without := &core.Plan{Dir: "docs/p", Prefix: "px", Packages: []core.Package{{ID: "1.1"}}}
 	for _, session := range []bool{false, true} {
 		for name, got := range prompts(with, true, session) {
-			if strings.Count(got, ServicesRule(db, session)) != 1 || strings.Count(got, "## Services") != 1 {
+			if strings.Count(got, ServicesRule(db, session, nil)) != 1 || strings.Count(got, "## Services") != 1 {
 				t.Errorf("%s, session mode %v: not the rule once:\n%s", name, session, got)
 			}
 		}

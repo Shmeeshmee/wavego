@@ -1,7 +1,8 @@
 // Package fakedocker stands in for the docker command in the end-to-end tests: it answers the calls wavego and a
-// session make (ps, inspect, stats, logs, stop, rm, exec, compose up and compose config) from containers it keeps in
-// a file, $FAKEDOCKER_DIR/state.json. Nothing runs behind a container; a service can be slow to get healthy, or
-// never be. A call it does not know fails and is recorded, so that a test notices it.
+// session make (ps, inspect, stats, logs, stop, rm, exec, network, volume, and compose up, config, port and version)
+// from containers it keeps in a file, $FAKEDOCKER_DIR/state.json. Nothing runs behind a container; a service can be
+// slow to get healthy, or never be. Two containers cannot publish the same port. A call it does not know fails and is
+// recorded, so that a test notices it.
 package fakedocker
 
 import (
@@ -18,8 +19,6 @@ import (
 	"syscall"
 	"text/template"
 	"time"
-
-	"github.com/Shmeeshmee/wavego/internal/dockerx"
 )
 
 // DirEnv names the folder of the state.
@@ -34,6 +33,7 @@ const (
 	projectLabel = "com.docker.compose.project"
 	workdirLabel = "com.docker.compose.project.working_dir"
 	serviceLabel = "com.docker.compose.service"
+	filesLabel   = "com.docker.compose.project.config_files"
 )
 
 // poll is how often a waiting `compose up` looks again.
@@ -54,9 +54,12 @@ type Container struct {
 	Project string    `json:"project"`
 	Service string    `json:"service"`
 	Workdir string    `json:"workdir"`
+	Files   []string  `json:"files"` // its compose files
 	Running bool      `json:"running"`
 	Started time.Time `json:"started"`
 	Starts  int       `json:"starts"` // how often it was started
+
+	Ports map[string]int `json:"ports"` // of its last start: the port on this machine by the one inside
 }
 
 // Change is one change of a container: Op is "start", "stop" or "remove".
@@ -72,9 +75,11 @@ type Change struct {
 type State struct {
 	Services   map[string]Service `json:"services"` // by service name; one that is not here is healthy at once
 	Containers []Container        `json:"containers"`
+	Resources  []Resource         `json:"resources"`
 	Changes    []Change           `json:"changes"`
 	Unknown    []string           `json:"unknown"` // the calls it could not answer
 	Made       int                `json:"made"`    // containers made so far, for their ids
+	Bound      int                `json:"bound"`   // ports chosen so far
 }
 
 // Up is the projects with a running container, sorted.
@@ -110,6 +115,16 @@ func (s *State) find(ref string) *Container {
 		}
 	}
 	return nil
+}
+
+// publishes says whether k runs and has the port of this machine.
+func (k Container) publishes(port string) bool {
+	for _, p := range k.Ports {
+		if k.Running && strconv.Itoa(p) == port {
+			return true
+		}
+	}
+	return false
 }
 
 // health is what the health check of c says now; "" when c does not run.
@@ -213,9 +228,7 @@ func (c call) run(argv []string) (int, error) {
 		fmt.Fprintln(c.out, "27.3.1")
 		return 0, nil
 	case "network", "volume":
-		if len(rest) > 0 && rest[0] == "ls" {
-			return 0, nil // it makes none
-		}
+		return 0, c.resources(cmd, rest)
 	case "ps":
 		return 0, c.ps(rest)
 	case "inspect":
@@ -228,7 +241,11 @@ func (c call) run(argv []string) (int, error) {
 		return 0, c.each(rest, "stop")
 	case "rm":
 		if len(rest) > 0 && rest[0] == "-f" {
-			return 0, c.each(rest[1:], "remove")
+			rest = rest[1:]
+			if len(rest) > 0 && rest[0] == "-v" {
+				rest = rest[1:] // the data goes with the container anyway
+			}
+			return 0, c.each(rest, "remove")
 		}
 	case "exec":
 		return c.exec(rest)
@@ -248,7 +265,8 @@ type row struct {
 func (r row) Label(name string) string { return r.labels[name] }
 
 func labels(k Container) map[string]string {
-	return map[string]string{projectLabel: k.Project, workdirLabel: k.Workdir, serviceLabel: k.Service}
+	return map[string]string{projectLabel: k.Project, workdirLabel: k.Workdir, serviceLabel: k.Service,
+		filesLabel: strings.Join(k.Files, ",")}
 }
 
 // print writes one line per row in the format.
@@ -267,7 +285,7 @@ func (c call) print(format string, rows ...any) error {
 }
 
 func (c call) ps(args []string) error {
-	all, format := false, "{{.ID}}"
+	all, format, publish := false, "{{.ID}}", ""
 	want := map[string]string{}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
@@ -279,6 +297,10 @@ func (c call) ps(args []string) error {
 			format = args[i]
 		case a == "--filter" && i+1 < len(args):
 			i++
+			if port, ok := strings.CutPrefix(args[i], "publish="); ok {
+				publish = port
+				continue
+			}
 			label, ok := strings.CutPrefix(args[i], "label=")
 			name, value, eq := strings.Cut(label, "=")
 			if !ok || !eq {
@@ -297,6 +319,9 @@ func (c call) ps(args []string) error {
 next:
 	for _, k := range s.Containers {
 		if !k.Running && !all {
+			continue
+		}
+		if publish != "" && !k.publishes(publish) {
 			continue
 		}
 		ls := labels(k)
@@ -467,122 +492,4 @@ func (c call) exec(args []string) (int, error) {
 		return max(ee.ExitCode(), 1), nil
 	}
 	return 0, nil
-}
-
-// compose answers `config --services` and `[-p project] up -d [--wait [--wait-timeout s]] [service...]` for the
-// compose file of the working folder.
-func (c call) compose(args []string) error {
-	wd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	project := dockerx.ProjectName(wd)
-	if len(args) > 1 && args[0] == "-p" {
-		project, args = args[1], args[2:]
-	}
-	known, err := services(wd)
-	if err != nil {
-		return err
-	}
-	if slices.Equal(args, []string{"config", "--services"}) {
-		fmt.Fprintln(c.out, strings.Join(known, "\n"))
-		return nil
-	}
-	if len(args) < 2 || args[0] != "up" || args[1] != "-d" {
-		return errUnknown
-	}
-	var names []string
-	wait, limit := false, time.Duration(0)
-	for i := 2; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "--wait":
-			wait = true
-		case a == "--wait-timeout" && i+1 < len(args):
-			i++
-			secs, err := strconv.Atoi(args[i])
-			if err != nil {
-				return err
-			}
-			limit = time.Duration(secs) * time.Second
-		case strings.HasPrefix(a, "-"):
-			return errUnknown
-		case !slices.Contains(known, a):
-			return fmt.Errorf("no such service: %s", a)
-		default:
-			names = append(names, a)
-		}
-	}
-	if names == nil {
-		names = known
-	}
-	if err := c.start(project, wd, names); err != nil || !wait {
-		return err
-	}
-	return c.wait(project, names, limit)
-}
-
-// services is the services of the compose file in dir.
-func services(dir string) ([]string, error) {
-	for _, f := range dockerx.ComposeFiles {
-		if b, err := os.ReadFile(filepath.Join(dir, f)); err == nil {
-			return dockerx.ParseComposeServices(b), nil
-		}
-	}
-	return nil, errors.New("no configuration file provided: not found")
-}
-
-// start makes and starts the containers of the services that do not run.
-func (c call) start(project, dir string, names []string) error {
-	return Update(c.dir, func(s *State) error {
-		for _, n := range names {
-			name := project + "-" + n + "-1"
-			k := s.find(name)
-			if k == nil {
-				s.Made++
-				s.Containers = append(s.Containers, Container{ID: fmt.Sprintf("%012x%052d", 0xd0c000000000+s.Made, 0),
-					Name: name, Project: project, Service: n, Workdir: dir})
-				k = &s.Containers[len(s.Containers)-1]
-				if err := os.MkdirAll(c.data(k.ID), 0o755); err != nil {
-					return err
-				}
-			}
-			if !k.Running {
-				k.Running, k.Started = true, time.Now()
-				k.Starts++
-				s.change("start", *k)
-			}
-			fmt.Fprintf(c.err, " Container %s  Started\n", name)
-		}
-		return nil
-	})
-}
-
-// wait waits until the services are healthy, at most limit (0: without one).
-func (c call) wait(project string, names []string, limit time.Duration) error {
-	for begun := time.Now(); ; time.Sleep(poll) {
-		s, err := Read(c.dir)
-		if err != nil {
-			return err
-		}
-		ready := 0
-		for _, n := range names {
-			name := project + "-" + n + "-1"
-			k := s.find(name)
-			if k == nil || !k.Running {
-				return fmt.Errorf("container %s exited (0)", name)
-			}
-			switch s.health(*k) {
-			case "healthy":
-				ready++
-			case "unhealthy":
-				return fmt.Errorf("container %s is unhealthy", name)
-			}
-		}
-		if ready == len(names) {
-			return nil
-		}
-		if limit > 0 && time.Since(begun) >= limit {
-			return fmt.Errorf("application not healthy after %s", limit)
-		}
-	}
 }

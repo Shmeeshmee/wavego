@@ -721,6 +721,11 @@ type fakeDocker struct {
 	down       []string        // the worktrees StopServices was called for
 	downErr    error           // what StopServices answers
 	stackBytes int64           // what ServicesBytes answers
+	version    string          // what ComposeVersion answers
+	config     string          // what ComposeConfig answers
+	ups        []string        // the projects UpProject was called for
+	gone       []string        // the projects RemoveProject removed
+	goneErr    error           // what RemoveProject answers
 }
 
 func (d *fakeDocker) Available() bool                                           { d.mu.Lock(); defer d.mu.Unlock(); return !d.off }
@@ -844,4 +849,23 @@ func (d *fakeDocker) Logs(id string, _ int) ([]byte, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.logs[id], nil
+}
+
+// The Docker calls of v2.35, for shared services.
+func (d *fakeDocker) ComposeConfig(string) ([]byte, error) { return []byte(d.config), nil }
+func (d *fakeDocker) ComposeVersion() (string, error)      { return d.version, nil }
+func (d *fakeDocker) UpProject(_ context.Context, _, project, _ string, _ []string, _ time.Duration) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ups = append(d.ups, project)
+	return nil
+}
+func (d *fakeDocker) Port(_, _ string, port int) (int, error) { return 40000 + port, nil }
+func (d *fakeDocker) RemoveProject(project string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.goneErr == nil {
+		d.gone = append(d.gone, project)
+	}
+	return d.goneErr
 }

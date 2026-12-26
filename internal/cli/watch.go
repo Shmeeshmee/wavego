@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -583,7 +584,11 @@ func queueLines(q watchQueueState, now time.Time, width int, color bool) []strin
 			if why == "" {
 				why = "waits its turn"
 			}
-			line := fmt.Sprintf("  %s %s of run %s: %s", orDash(l.Project), l.Pkg, l.RunID, why)
+			pkg := cmp.Or(string(l.Pkg), "shared services")
+			if l.Pkg == queue.SharedPkg {
+				pkg = "shared services"
+			}
+			line := fmt.Sprintf("  %s %s of run %s: %s", orDash(l.Project), pkg, l.RunID, why)
 			if !l.EnqueuedAt.IsZero() && now.After(l.EnqueuedAt) {
 				line += " (for " + report.Dur(now.Sub(l.EnqueuedAt)) + ")"
 			}

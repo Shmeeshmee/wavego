@@ -1,7 +1,9 @@
 package sched
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,7 +14,9 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/scaffold"
 	"github.com/Shmeeshmee/wavego/internal/session"
+	sharedsvc "github.com/Shmeeshmee/wavego/internal/shared"
 	"github.com/Shmeeshmee/wavego/internal/startorder"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
@@ -43,6 +47,7 @@ func (r *runner) dryRun() error {
 	}
 	reserve := r.d.Cfg.Memory.Reserve
 	estimates, _ := r.d.Queue.Estimates()
+	sh, hint := r.dryRunShared(estimates, project)
 	below := r.below(config.UsePackage)
 	defModel := r.plan.ResolveFrom("", below).Model // the plan's "# model:", else the setting
 	var pins []string
@@ -84,7 +89,7 @@ func (r *runner) dryRun() error {
 			fmt.Fprintf(w, "    memory estimate %s (%s); %s\n", config.FormatSize(est),
 				r.estimateSource(estimates, project, core.KindPackage, svc.class),
 				admission(est, avail, reserve, haveAvail, r.o.Force))
-			r.dryRunStack(estimates, project, svc)
+			r.dryRunStack(estimates, project, svc, sh)
 			wt := r.d.Repo.WorktreePath(r.plan.Prefix, id)
 			branch := r.d.Repo.WorktreeBranch(r.plan.Prefix, id)
 			fmt.Fprintf(w, "    git worktree add -b %s %s %s (or reuse it)\n", branch, wt, r.feature)
@@ -93,7 +98,7 @@ func (r *runner) dryRun() error {
 				ReportPath: filepath.Join(dir, "report.md"), BriefPath: filepath.Join(dir, "brief.md"), NotesFile: r.o.Notes[id],
 				InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
 				Source: r.src, PlanDir: r.briefPlanDir(runDir), NoProgress: r.stored(),
-				SessionContainers: r.cfg().Containers.Mode == modeSession})
+				SessionContainers: r.cfg().Containers.Mode == modeSession, Shared: sh})
 			if err != nil {
 				fmt.Fprintf(w, "    brief: %v\n", err)
 				continue
@@ -133,7 +138,7 @@ func (r *runner) dryRun() error {
 			est := r.d.Queue.Estimate(project, core.KindIntegration, svc.class, r.plan.MemEstimate)
 			fmt.Fprintf(w, "    services %s, class %s, memory estimate %s (%s)\n", servicesText(svc.names), svc.class,
 				config.FormatSize(est), r.estimateSource(estimates, project, core.KindIntegration, svc.class))
-			r.dryRunStack(estimates, project, svc)
+			r.dryRunStack(estimates, project, svc, sh)
 		}
 		if !r.o.NoPush && r.d.Repo.HasRemote() {
 			fmt.Fprintf(w, "  git push %s\n", r.feature)
@@ -166,6 +171,9 @@ func (r *runner) dryRun() error {
 	}
 	if line := r.estimateLine(histProject); line != "" {
 		fmt.Fprintln(w, line)
+	}
+	if hint != "" {
+		fmt.Fprintln(w, hint)
 	}
 	for _, msg := range tooBig {
 		fmt.Fprintf(w, "warning: %s\n", msg)
@@ -300,20 +308,186 @@ func (r *runner) estimateSource(rows []core.EstimateRow, project, kind, class st
 	return "default"
 }
 
-// dryRunStack prints how the containers of a session are counted when they have leases of their own (v2.34 SPEC C4).
-func (r *runner) dryRunStack(rows []core.EstimateRow, project string, svc services) {
+// dryRunStack prints how the containers of a session are counted when they have leases of their own (v2.34 SPEC C4),
+// and which of its services are the run's shared ones, which are counted once (v2.35 SPEC H4).
+func (r *runner) dryRunStack(rows []core.EstimateRow, project string, svc services, sh *sharedsvc.File) {
 	if svc.stack == svc.class {
 		return
 	}
-	est := r.d.Queue.Estimate(project, core.KindContainers, svc.stack, 0)
-	source := "default"
+	class := svc.stack
+	if sh != nil {
+		if together, own := sh.Uses(svc.names); len(together) > 0 {
+			fmt.Fprintf(r.d.Out, "    shared with the run's other packages: %s\n", strings.Join(together, ", "))
+			if class = core.ServiceClass(own, true); class == core.ClassBare {
+				return
+			}
+		}
+	}
+	est, source := r.containersEstimate(rows, project, class)
+	fmt.Fprintf(r.d.Out, "    containers only while a check needs them: class %s, memory estimate %s (%s)\n", class,
+		config.FormatSize(est), source)
+}
+
+// containersEstimate is the memory estimate of the containers of a class, and whether it is learned.
+func (r *runner) containersEstimate(rows []core.EstimateRow, project, class string) (est int64, source string) {
+	source = "default"
 	for _, e := range rows {
-		if e.Project == project && e.Kind == core.KindContainers && e.Class == svc.stack && e.Source == core.EstimateLearned {
+		if e.Project == project && e.Kind == core.KindContainers && e.Class == class && e.Source == core.EstimateLearned {
 			source = "learned"
 		}
 	}
-	fmt.Fprintf(r.d.Out, "    containers only while a check needs them: class %s, memory estimate %s (%s)\n", svc.stack,
-		config.FormatSize(est), source)
+	return r.d.Queue.Estimate(project, core.KindContainers, class, 0), source
+}
+
+// dryRunShared reads the repository's services.conf, prints what the run would share and warns about what stops it.
+// It returns the file when services are shared, else nil; and, for a repository without the file, the line that says
+// what sharing would save, "" when it would save nothing (v2.35 SPEC H5).
+func (r *runner) dryRunShared(rows []core.EstimateRow, project string) (sh *sharedsvc.File, hint string) {
+	if !r.countedApart() || r.d.Docker == nil {
+		return nil, ""
+	}
+	w := r.d.Out
+	var ids []core.PackageID
+	for _, b := range r.batches {
+		ids = append(ids, b...)
+	}
+	dir := r.root // or the run checkout, as in checkServiceNames
+	if p := r.d.Repo.RunCheckoutPath(r.plan.Prefix); r.d.Repo.IsWorktree(p) {
+		dir = p
+	}
+	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(sharedsvc.Path)))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(w, "warning: %s cannot be read: %v\n", sharedsvc.Path, err)
+		return nil, ""
+	}
+	if err != nil {
+		for _, msg := range brief.OwnWarnings(r.plan, nil, ids) {
+			fmt.Fprintf(w, "warning: %s\n", msg)
+		}
+		return nil, r.sharingHint(rows, project, dir)
+	}
+	known, err := r.d.Docker.ComposeServices(dir)
+	if err == nil && known == nil {
+		known = []string{} // no compose file: no service that the file could name
+	}
+	f, err := sharedsvc.Parse(data, known)
+	if err != nil {
+		fmt.Fprintf(w, "warning: %s: %v; fix it before the run (`wavego doctor` checks it)\n", sharedsvc.Path, err)
+		return nil, ""
+	}
+	for _, msg := range brief.OwnWarnings(r.plan, f, ids) {
+		fmt.Fprintf(w, "warning: %s\n", msg)
+	}
+	var names []string
+	users := 0
+	for _, id := range ids {
+		svc := r.pkgServices(id)
+		if !svc.set {
+			continue
+		}
+		if together, _ := f.Uses(svc.names); len(together) > 0 {
+			users++
+			names = append(names, together...)
+		}
+	}
+	if svc := r.integrationServices(); svc.set {
+		together, _ := f.Uses(svc.names)
+		names = append(names, together...)
+	}
+	if len(names) == 0 {
+		return f, ""
+	}
+	if err := r.trySharing(f, dir, project); err != nil {
+		if errors.Is(err, sharedsvc.ErrOldCompose) {
+			fmt.Fprintf(w, "warning: %v; every package gets its own services\n", err)
+		} else {
+			fmt.Fprintf(w, "warning: the services of %s cannot be shared: %v\n", sharedsvc.Path, err)
+		}
+		return nil, ""
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	est, source := r.containersEstimate(rows, project, core.ServiceClass(f.Shared, true))
+	fmt.Fprintf(w, "shared services: %s, one server for %d package(s), memory estimate %s (%s)\n", strings.Join(names, ", "),
+		users, config.FormatSize(est), source)
+	return f, ""
+}
+
+// trySharing makes the override file of the shared services in a temporary folder: everything that can stop them
+// short of starting them.
+func (r *runner) trySharing(f *sharedsvc.File, dir, project string) error {
+	tmp, err := os.MkdirTemp("", "wavego-dry-run-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	_, err = sharedsvc.Prepare(r.d.Docker, f, dir, tmp, sharedsvc.ServerProject(project, r.plan.Prefix))
+	return err
+}
+
+// sharingHint says what sharing the databases of dir's compose file would save this run: the servers that could be
+// up at once, but for one. "" when at most one package at a time uses one, or the compose file has none.
+func (r *runner) sharingHint(rows []core.EstimateRow, project, dir string) string {
+	uses := false
+	for _, b := range r.batches {
+		for _, id := range b {
+			svc := r.pkgServices(id)
+			uses = uses || svc.set && svc.stack != core.ClassBare
+		}
+	}
+	if !uses {
+		return ""
+	}
+	conf, err := r.d.Docker.ComposeConfig(dir)
+	if err != nil {
+		return ""
+	}
+	found, err := scaffold.FindShareable(conf)
+	if err != nil || !slices.ContainsFunc(found, func(s scaffold.Shareable) bool { return s.Database }) {
+		return ""
+	}
+	all := &sharedsvc.File{}
+	for _, s := range found {
+		all.Shared = append(all.Shared, s.Name)
+	}
+	lanes := r.max
+	if m := r.d.Cfg.Memory.MaxSessions; m > 0 {
+		lanes = min(lanes, m)
+	}
+	best, bestServers := int64(0), 0
+	var names []string
+	for _, b := range r.batches {
+		var sizes []int64
+		for _, id := range b {
+			svc := r.pkgServices(id)
+			if !svc.set {
+				continue
+			}
+			if together, _ := all.Uses(svc.names); len(together) > 0 {
+				names = append(names, together...)
+				est, _ := r.containersEstimate(rows, project, core.ServiceClass(together, true))
+				sizes = append(sizes, est)
+			}
+		}
+		slices.Sort(sizes)
+		slices.Reverse(sizes)
+		sizes = sizes[:min(len(sizes), max(lanes, 0))]
+		saved := int64(0)
+		for i, n := range sizes {
+			if i > 0 { // the first stays: it is the shared one
+				saved += n
+			}
+		}
+		if saved > best {
+			best, bestServers = saved, len(sizes)
+		}
+	}
+	if best == 0 {
+		return ""
+	}
+	slices.Sort(names)
+	return fmt.Sprintf("note: up to %d packages at once start their own %s; sharing would save up to %s of memory. "+
+		"`wavego init --services` writes a first %s", bestServers, strings.Join(slices.Compact(names), ", "), config.FormatSize(best), sharedsvc.Path)
 }
 
 // admission says whether a session of estimate est would be admitted now by memory.

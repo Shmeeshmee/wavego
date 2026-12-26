@@ -1,0 +1,65 @@
+# Run report: s1-20261123-090000
+
+- Status: **running**
+- Project: alpha (/seed/alpha)
+- Plan: docs/s1, prefix s1, feature branch feat/s1
+- Started: 2026-11-23 09:00:00Z, running for 18m00s
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 0
+- Pull request: none
+
+## Packages
+
+| Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.1 | - | done | c0ffee | claude-opus-5-5 | medium | 15m00s | - | 1.0k | 100 | 10.0k | 1.0k | $1.00 | - | - |
+| 1 | 1.2 | - | running | - | claude-opus-5-5 | medium | 18m00s | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 1 | 1.3 | - | running | - | claude-opus-5-5 | medium | 18m00s | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 1 | 1.4 | - | running | - | claude-opus-5-5 | medium | 18m00s | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+| 1 | integration | - | not started | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+
+## Shared services
+
+- Services: cache, db
+- Up: 16m00s
+- Databases made: 3, for 2 packages
+- Failed for 1.2: exit status 1 role app does not exist
+
+## Totals per model
+
+| Model | Tokens in | Tokens out | Cache read | Cache write | Cost |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | 1.0k | 100 | 10.0k | 1.0k | $1.00 |
+| **all** | 1.0k | 100 | 10.0k | 1.0k | $1.00 |
+
+## Reports
+
+### 1.1 (batch 1, done)
+
+(no report)
+
+### 1.2 (batch 1, running)
+
+(no report)
+
+### 1.3 (batch 1, running)
+
+(no report)
+
+### 1.4 (batch 1, running)
+
+(no report)
+
+## Warnings
+
+None.
+
+## Left to do
+
+- the run is still going (1.2, 1.3, 1.4 open); follow it with `wavego status s1-20261123-090000 --watch`

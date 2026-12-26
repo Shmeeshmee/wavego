@@ -28,6 +28,12 @@ const (
 	StackStopLimit = time.Minute
 )
 
+// SharedPkg is the Pkg of the lease that a run's shared services hold (v2.35 SPEC H4). It is no package id, so no
+// package has it. The lease is in use from its admission to its release, whatever SetIdle said: it is never named
+// for stopping, neither for its time nor for another request nor by the memory guard. Its owner stops the services
+// and releases it when no package that may use them is left.
+const SharedPkg = core.PackageID("(shared)")
+
 // ErrStopping is wrapped by SetIdle's error when the stack is being stopped: ask for a new lease.
 var ErrStopping = errors.New("the containers are being stopped")
 
@@ -57,9 +63,9 @@ func (r entry) untouched(now time.Time) bool {
 	return isStack(r.Lease) && r.State == StateQueued && !r.Touched.IsZero() && now.Sub(r.Touched) >= TouchLimit
 }
 
-// spare says whether r is a stack that may be stopped: up, idle and not held.
+// spare says whether r is a stack that may be stopped: up, idle, not held and not the shared services of a run.
 func (r entry) spare(now time.Time) bool {
-	return isStack(r.Lease) && r.State == StateRunning && !r.Idle.IsZero() && !now.Before(r.HoldUntil)
+	return isStack(r.Lease) && r.Pkg != SharedPkg && r.State == StateRunning && !r.Idle.IsZero() && !now.Before(r.HoldUntil)
 }
 
 // stopping says whether IdleToStop named r less than limit ago.

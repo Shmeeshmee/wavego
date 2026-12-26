@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
+	sharedsvc "github.com/Shmeeshmee/wavego/internal/shared"
 	"github.com/Shmeeshmee/wavego/internal/startorder"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
@@ -75,7 +77,8 @@ type PlanHistory struct {
 // not (a package section that makes its brief bigger than the size warning, a package off the plan's own model or effort,
 // a model pinned to a version).
 // Given a PlanHistory, it also warns about every package whose turn budget is over run.turn_too_big, and
-// about every Reads entry inlined and never used in the project's last three runs that inlined it.
+// about every Reads entry inlined and never used in the project's last three runs that inlined it, and about every
+// "own:" service that the repository does not share.
 func CheckPlan(src core.PlanSource, h ...PlanHistory) (problems []planstore.Problem, warnings []string) {
 	var hp *PlanHistory
 	if len(h) > 0 {
@@ -131,9 +134,30 @@ func checkPlan(src core.PlanSource, h *PlanHistory) (problems []planstore.Proble
 	warnings = append(warnings, pinnedModels(p)...)
 	warnings = append(warnings, plan.Warnings(p)...)
 	if h != nil {
+		warnings = append(warnings, ownServices(p, h.Repo)...)
 		warnings = append(warnings, budget.UnusedWarnings(src, p, h.Project, h.Runs)...)
 	}
 	return problems, warnings, turns
+}
+
+// ownServices warns about each "own:" of p that changes nothing in the repository at repo (v2.35 SPEC H3). A
+// services.conf that cannot be read says nothing here: doctor and the dry run name its error.
+func ownServices(p *core.Plan, repo string) []string {
+	if !filepath.IsAbs(repo) {
+		return nil
+	}
+	if _, err := os.Stat(repo); err != nil {
+		return nil
+	}
+	var f *sharedsvc.File
+	data, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(sharedsvc.Path)))
+	if err == nil {
+		f, err = sharedsvc.Parse(data, nil)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return brief.OwnWarnings(p, f, nil)
 }
 
 // pinnedModels warns about the full model versions p names in its header, its integrate-model and its rows: one

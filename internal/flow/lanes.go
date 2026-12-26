@@ -261,7 +261,7 @@ func planServices(p *core.Plan) []string {
 	var out []string
 	for _, l := range lists {
 		for _, s := range l {
-			s = strings.TrimSpace(s)
+			s, _ = core.OwnService(strings.TrimSpace(s))
 			switch {
 			case strings.EqualFold(s, core.ServicesAll):
 				return []string{core.ServicesAll}

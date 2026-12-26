@@ -27,9 +27,10 @@ func newCheckCmd() *cobra.Command {
 		memCap string
 		svcs   string
 		hold   time.Duration
+		fresh  bool
 	)
 	cmd := &cobra.Command{
-		Use:   "check [--name N] [--tail N] [--no-slot] [--mem SIZE] [--services A,B [--hold D]] -- <command>...",
+		Use:   "check [--name N] [--tail N] [--no-slot] [--mem SIZE] [--services A,B [--hold D] [--fresh]] -- <command>...",
 		Short: "Run a command quietly: one line when it passes",
 		Long: "check runs a command with its output captured to a log: checks/<n>-<slug>.log in the package\n" +
 			"folder ($WAVEGO_PKG_DIR) inside a session, a temporary folder outside one. It prints one line\n" +
@@ -47,7 +48,10 @@ func newCheckCmd() *cobra.Command {
 			"the check prints one line and exits with status 75: run the same command again, its place in the\n" +
 			"queue is kept for 5 minutes. Inside a session the services stay up for the next check until they\n" +
 			"are idle for containers.idle, or for --hold; outside one they are stopped at the end, unless they\n" +
-			"ran before.",
+			"ran before.\n\n" +
+			"Services that .wavego/services.conf names as shared run once for a whole run: a check inside its\n" +
+			"session gets the package's own part of them, such as a database, made at its first use and kept for\n" +
+			"the later checks, and the variables of the file. --fresh drops that part and makes it again first.",
 		Args: usageArgs(1, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o := check.Options{
@@ -66,14 +70,16 @@ func newCheckCmd() *cobra.Command {
 				o.Mem = v
 			}
 			ctx := cmd.Context()
-			if cmd.Flags().Changed("services") || cmd.Flags().Changed("hold") {
+			if cmd.Flags().Changed("services") || cmd.Flags().Changed("hold") || fresh {
 				var err error
-				if !cmd.Flags().Changed("services") {
+				if fresh && !cmd.Flags().Changed("services") {
+					err = errors.New("--fresh needs --services: it makes the package's part of the shared ones again")
+				} else if !cmd.Flags().Changed("services") {
 					err = errors.New("--hold needs --services: it keeps the services of the check up")
 				} else if cmd.Flags().Changed("hold") && hold <= 0 {
 					err = fmt.Errorf("--hold %s: give a time above 0, up to 30m", hold)
-				} else {
-					o.Services, err = check.ServicesFor(svcs, hold, cfg, checkDocker())
+				} else if o.Services, err = check.ServicesFor(svcs, hold, cfg, checkDocker()); err == nil {
+					o.Services.Fresh = fresh
 				}
 				if err != nil {
 					fmt.Fprintf(cmd.OutOrStdout(), "FAIL wavego check: %v\n", err)
@@ -98,6 +104,7 @@ func newCheckCmd() *cobra.Command {
 	cmd.Flags().StringVar(&memCap, "mem", "", "the memory cap of the command, such as 4G or 512M; 0 or off: none (default: $WAVEGO_CHECK_MEM, else check.memory)")
 	cmd.Flags().StringVar(&svcs, "services", "", "the compose services the command needs, such as db,cache, or all; started when they do not run")
 	cmd.Flags().DurationVar(&hold, "hold", 0, "keep the services up this long after the command, for work by hand, at most 30m (inside a session)")
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "drop the package's part of the shared services, such as its database, and make it again first")
 	return cmd
 }
 

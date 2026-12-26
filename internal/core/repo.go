@@ -72,6 +72,16 @@ type Docker interface {
 	Up(ctx context.Context, worktree string, services []string, wait time.Duration) error
 	StopServices(worktree, mainCheckout string) error  // stops the running containers, never removes
 	ServicesBytes(worktree, mainCheckout string) int64 // memory in use by the running containers; 0 when unknown
+	// ComposeConfig returns the resolved compose model of dir as JSON, the services of every profile included.
+	ComposeConfig(dir string) ([]byte, error)
+	ComposeVersion() (string, error) // such as "2.24.6"
+	// UpProject is Up for a run's shared services: a compose project with a name of its own, from the compose files
+	// of dir with the override file (dockerx.SharedOverride) on top.
+	UpProject(ctx context.Context, dir, project, override string, services []string, wait time.Duration) error
+	Port(project, service string, port int) (int, error) // the port on this machine of a service's TCP port
+	// RemoveProject removes the containers, networks and volumes of a project UpProject started; it refuses a
+	// project with a container that was started otherwise. Nothing left to remove is no error.
+	RemoveProject(project string) error
 }
 
 // Publisher opens pull requests.
