@@ -1,0 +1,10 @@
+{
+  "state": "up",
+  "since": "2026-11-23T09:02:00Z",
+  "services": [
+    "cache",
+    "db"
+  ],
+  "databases": 3,
+  "up_ms": 960000
+}

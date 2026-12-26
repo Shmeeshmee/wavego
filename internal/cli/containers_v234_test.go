@@ -42,17 +42,17 @@ func TestQueueContainersGolden(t *testing.T) {
 	cfg := config.Default()
 	probe := doctorProbe{total: 32 << 30, avail: 12 << 30}
 	var with, without bytes.Buffer
-	if err := printQueue(&with, cfg, probe, all, core.ContainerUse{Stacks: 2, Bytes: 5 << 30, Waiting: 2}, now); err != nil {
+	if err := printQueue(&with, cfg, probe, all, core.ContainerUse{Stacks: 2, Bytes: 5 << 30, Waiting: 2}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "queue-containers.golden", with.String())
-	if err := printQueue(&without, cfg, probe, []core.Lease{all[0], all[5]}, core.ContainerUse{}, now); err != nil {
+	if err := printQueue(&without, cfg, probe, []core.Lease{all[0], all[5]}, core.ContainerUse{}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "queue-sessions.golden", without.String())
 	cfg.Containers.Max = 4
 	with.Reset()
-	if err := printQueue(&with, cfg, probe, all[1:2], containerUse(nil, all[1:2]), now); err != nil {
+	if err := printQueue(&with, cfg, probe, all[1:2], containerUse(nil, all[1:2]), nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(with.String(), "containers: 1 stack of 4 at most, 2G, 0 waiting\n") {
