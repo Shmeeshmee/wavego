@@ -286,7 +286,11 @@ func TestE2EV222StackedParts(t *testing.T) {
 		t.Errorf("warnings about marks %q, want none", w)
 	}
 
-	approved := []map[string]any{{"author": Reviewer, "state": "APPROVED", "at": time.Now().UTC().Add(time.Minute)}}
+	// The run asked Copilot for a review: without one among these, the land waits for it.
+	approved := []map[string]any{
+		{"author": Reviewer, "state": "APPROVED", "at": time.Now().UTC().Add(time.Minute)},
+		{"author": "copilot-pull-request-reviewer[bot]", "bot": true, "state": "COMMENTED", "at": time.Now().UTC()},
+	}
 	checks := []map[string]any{{"name": "test", "state": "pass"}}
 	for n := 1; n <= 2; n++ {
 		patchPR(t, f, n, func(m map[string]any) { m["reviews"], m["checks"] = approved, checks })

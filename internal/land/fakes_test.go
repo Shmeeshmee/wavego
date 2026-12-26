@@ -183,7 +183,8 @@ func (w *world) deps() Deps {
 		Leaser: w.leaser, Mem: w.mem}
 }
 
-// land runs a land to its end, moving the fake clock while it runs.
+// land runs a land to its end. The fake clock moves only while something waits on it: moving it while the land
+// works would add to the waits it measures on a busy machine.
 func (w *world) land(o Options) (string, error) {
 	w.t.Helper()
 	type res struct {
@@ -208,7 +209,9 @@ func (w *world) land(o Options) (string, error) {
 		if time.Now().After(deadline) {
 			w.t.Fatalf("the land did not end; output:\n%s", w.out.String())
 		}
-		w.clock.Advance(10 * time.Second)
+		if w.clock.Waiters() > 0 {
+			w.clock.Advance(10 * time.Second)
+		}
 	}
 }
 
@@ -569,14 +572,15 @@ func (r *fakeRepo) RemoveWorktree(path string) error {
 	})
 	return nil
 }
-func (r *fakeRepo) WaveWorktrees() ([]string, error)     { return nil, nil }
-func (r *fakeRepo) MergeInProgress() bool                { return false }
-func (r *fakeRepo) AbortMerge() error                    { return nil }
-func (r *fakeRepo) ResetHard(string) error               { r.switched++; return nil }
-func (r *fakeRepo) Log(string, string) ([]string, error) { return nil, nil }
-func (r *fakeRepo) HasRemote() bool                      { return !r.noRemote }
-func (r *fakeRepo) Contains(string, string) bool         { return false }
-func (r *fakeRepo) SetBranch(string, string) error       { return nil }
+func (r *fakeRepo) WaveWorktrees() ([]string, error)        { return nil, nil }
+func (r *fakeRepo) MergeInProgress() bool                   { return false }
+func (r *fakeRepo) AbortMerge() error                       { return nil }
+func (r *fakeRepo) ResetHard(string) error                  { r.switched++; return nil }
+func (r *fakeRepo) Log(string, string) ([]string, error)    { return nil, nil }
+func (r *fakeRepo) HasRemote() bool                         { return !r.noRemote }
+func (r *fakeRepo) RemoteHead(string) (string, bool, error) { return "", false, nil }
+func (r *fakeRepo) Contains(string, string) bool            { return false }
+func (r *fakeRepo) SetBranch(string, string) error          { return nil }
 func (r *fakeRepo) Push(branch string) error {
 	r.inMain(func() {
 		r.mu.Lock()

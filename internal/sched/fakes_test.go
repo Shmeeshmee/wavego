@@ -258,6 +258,9 @@ func (f *fakeRepo) Branch() (string, error)          { f.mu.Lock(); defer f.mu.U
 func (f *fakeRepo) WaveWorktrees() ([]string, error) { return nil, nil }
 func (f *fakeRepo) MergeInProgress() bool            { f.mu.Lock(); defer f.mu.Unlock(); return f.merging }
 func (f *fakeRepo) HasRemote() bool                  { return f.remote }
+
+// RemoteHead: the fake's remote never has a branch; remote_v232_test.go uses a real one.
+func (f *fakeRepo) RemoteHead(string) (string, bool, error) { return "", false, nil }
 func (f *fakeRepo) Switch(b string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

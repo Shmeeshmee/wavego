@@ -87,7 +87,7 @@ func TestSettingsListsEveryKeyInItsGroup(t *testing.T) {
 			t.Errorf("%s: default %q value %q, want %q", k, s.Default, s.Value, want)
 		}
 	}
-	if s := byKey["memory.max_sessions"]; s.Kind != "int" || s.Min != "1" || s.Max != "16" {
+	if s := byKey["memory.max_sessions"]; s.Kind != "int" || s.Min != "1" || s.Max != "64" {
 		t.Errorf("max_sessions %+v", s)
 	}
 	if s := byKey["land.merge"]; s.Kind != "choice" || len(s.Choices) != 3 {
@@ -106,11 +106,12 @@ func TestValidateBounds(t *testing.T) {
 		says       string
 	}{
 		{"memory.max_sessions", "1", true, ""},
-		{"memory.max_sessions", "16", true, ""},
-		{"memory.max_sessions", "0", false, "from 1 to 16"},
-		{"memory.max_sessions", "17", false, "from 1 to 16"},
+		{"memory.max_sessions", "64", true, ""},
+		{"memory.max_sessions", "0", false, "from 1 to 64"},
+		{"memory.max_sessions", "65", false, "from 1 to 64"},
 		{"memory.max_sessions", "two", false, "whole number"},
-		{"run.max", "16", true, ""},
+		{"run.max", "64", true, ""},
+		{"run.max", "65", false, "from 1 to 64"},
 		{"land.rounds", "11", false, "from 1 to 10"},
 		{"memory.reserve", "256M", true, ""},
 		{"memory.reserve", "255M", false, "at least 256M"},

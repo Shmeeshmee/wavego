@@ -253,11 +253,16 @@ func (f *Fake) Reviews(number int) ([]core.Review, error) {
 	return append([]core.Review(nil), f.ReviewsOf[number]...), nil
 }
 
-// RequestedReviewers returns RequestedOf[number], nil when it has none.
+// RequestedReviewers returns RequestedOf[number], nil when it has none; a *core.PartialReviewersError set in
+// Errs comes with the logins, as from the real forge (v2.32).
 func (f *Fake) RequestedReviewers(number int) ([]string, error) {
 	f.Lock()
 	defer f.Unlock()
 	if err := f.call("RequestedReviewers", number, number); err != nil {
+		var partial *core.PartialReviewersError
+		if errors.As(err, &partial) {
+			return append([]string(nil), f.RequestedOf[number]...), err
+		}
 		return nil, err
 	}
 	return append([]string(nil), f.RequestedOf[number]...), nil

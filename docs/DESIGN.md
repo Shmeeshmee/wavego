@@ -68,6 +68,7 @@ $WAVEGO_HOME                      default ~/.local/share/wavego (tests always se
       mem.jsonl                   memory samples
       checks/<n>-<slug>.log       full output of every `wavego check`
       containers/                 a package that did not end done: containers.json and <service>.log
+      config.toml                 the session's own copy of the settings
     batches/<n>/
       prompt.md  report.md  stream.jsonl  stderr.log  pre-head
     strays/                       files a session left in the run checkout
@@ -184,6 +185,9 @@ Above it wavego puts a header with the absolute report paths and, per package, a
 `integration:` and `wiring:` lines and its questions for a person. Before it starts, the feature branch's commit
 is written to `batches/<n>/pre-head`, which `rollback` returns to. It succeeded only if the session ended
 without error, the batch report says `STATUS: done`, and the run checkout is on the feature branch and clean.
+The session resolves a conflict only when both changes are independent lines or the packages' reports or notes say
+what the result must be; otherwise it aborts the merge and writes `STOPPED FOR: <one sentence>`, which becomes the
+run's reason.
 The purge commit of a repository plan is made there too, and its compose projects are those of the run checkout's
 own folder.
 
@@ -204,6 +208,10 @@ Only with a remote `origin`, and never with `--no-push`: the feature branch is p
 `pr/<prefix>/batch-<n>` to the feature branch after batch n and opens a stacked pull request per batch. Every
 pull request gets a Copilot review request; a failed request is a warning. An open pull request is updated, not
 duplicated. wavego never merges and never pushes to the base.
+
+A push that fails opens and updates no pull request: the run ends `stopped` with the reason, and a resume pushes
+again. Before a start, in the dry run and at `wavego flow create`, a remote branch `feat/<prefix>` with commits
+the run would not push is refused; a remote that cannot be read is only a warning.
 
 ### The run report
 
@@ -258,7 +266,9 @@ their PATH.
   effort when set, a session id wavego chose, the run's package folder as an extra allowed folder, and with
   `mcp: none` the flag that ignores the configured MCP servers.
 - Environment: `WAVEGO_RUN_ID`, `WAVEGO_PKG` (the package id or `batch-<n>`), `WAVEGO_PKG_DIR`,
-  `WAVEGO_REPORT`, `WAVEGO_HOME`.
+  `WAVEGO_REPORT`, `WAVEGO_HOME`, and `WAVEGO_CONFIG`: a copy of the owner's config file in the session's own
+  folder, made at every start (empty when the owner has none). `wavego check` in the session reads the copy, so
+  nothing a session runs can change the owner's settings; the supervisor keeps reading the owner's file.
 - Every output line goes to `stream.jsonl` as it arrives and is parsed into events: the session start, each tool
   call (a subagent's calls under the call that started it), token use, the final result. The recorded command
   line leaves out the prompt.
@@ -300,6 +310,9 @@ their PATH.
 - Leases of dead owners are released by whoever looks next.
 - With systemd user scopes each session runs in one with `MemoryMax = max(1.5 × estimate, 8 GB)` and swap off.
   `--force` skips the memory test, never the cap.
+- Every start gets a scope name of its own: the asked name, a dash and a random part before `.scope`. A name stays
+  taken while any process in the scope lives, so a resumed session cannot reuse its first one. `session.started`
+  carries the real name.
 - Scopes work whoever started wavego: before it starts a scope, and when it probes whether scopes work, wavego
   sets `XDG_RUNTIME_DIR=/run/user/<uid>` and `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/<uid>/bus` when they
   are missing and that socket exists. The probe runs in each supervisor; nothing remembers its answer across
@@ -536,7 +549,8 @@ When a run finishes with every batch integrated:
 
 1. With `purge.plan = "finish"` (and no `# purge: keep`), the plan folder is copied to `plan/` in the run folder
    and removed from the feature branch in one commit, `<prefix>(purge): remove <plan folder>`, before the final
-   push and pull request. A plan folder that is not committed is not purged.
+   push and pull request. A plan folder that is not committed is not purged. When the final push fails, the
+   removal is reverted, so that the resume finds the plan.
 2. With `purge.branches = true`, every `wt/<prefix>/<pkg>` branch the feature branch contains is deleted, and
    `git worktree prune` runs.
 3. In the run folder: `stream.jsonl`, `stderr.log`, `brief.md`, `prompt.txt`, `mem.jsonl` and the logs of passed

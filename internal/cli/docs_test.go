@@ -234,7 +234,8 @@ func copyTree(t *testing.T, src, dst string) {
 			}
 			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
 		}
-		if !d.Type().IsRegular() {
+		// In a worktree .git is a file that names the real git folder: with it, git in the copy would write there.
+		if !d.Type().IsRegular() || d.Name() == ".git" {
 			return nil
 		}
 		info, err := d.Info()

@@ -148,7 +148,11 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 		return fail(stage, why, verdict == core.VerdictInterrupted)
 	}
 	if brief.Status(text) != "done" {
-		return fail(core.StageReport, "the batch report has no STATUS: done line", false)
+		why := brief.StoppedFor(text)
+		if why == "" {
+			why = "the batch report has no STATUS: done line"
+		}
+		return fail(core.StageReport, why, false)
 	}
 	branch, err := repo.Branch()
 	if err != nil {
@@ -192,34 +196,73 @@ func (r *runner) integrationSettings() core.Sourced {
 // pushing reports whether this run pushes: a remote exists and --no-push was not given.
 func (r *runner) pushing() bool { return !r.o.NoPush && r.d.Repo.HasRemote() }
 
-// publishBatch pushes the feature branch after batch n's integration and, in batch mode, opens its PR.
-func (r *runner) publishBatch(n int) {
+// publishBatch pushes the feature branch after batch n's integration and, in batch mode, opens its PR. After a
+// push that failed it opens none and returns why the run stops; a resume publishes the batch again (v2.32 SPEC S7).
+func (r *runner) publishBatch(n int) (stop string) {
 	if !r.pushing() {
-		return
+		return ""
 	}
 	head, _ := r.d.Repo.Head(r.feature)
 	if err := r.d.Repo.Push(r.feature); err != nil {
-		r.warn(n, "", fmt.Sprintf("push of %s failed: %v", r.feature, err))
-		return
+		return r.pushFailed(n, r.feature, err)
 	}
 	r.emitData(core.EvPushDone, n, "", core.PushDoneData{Branch: r.feature, Head: head})
 	if r.pr != core.PRBatch {
-		return
+		r.published(n)
+		return ""
 	}
 	branch := batchBranch(r.plan.Prefix, n)
 	if err := r.d.Repo.SetBranch(branch, head); err != nil {
 		r.warn(n, "", err.Error())
-		return
+		return ""
 	}
 	if err := r.d.Repo.Push(branch); err != nil {
-		r.warn(n, "", fmt.Sprintf("push of %s failed: %v", branch, err))
-		return
+		return r.pushFailed(n, branch, err)
 	}
+	r.published(n)
 	base := r.plan.Base
 	if n > 1 {
 		base = batchBranch(r.plan.Prefix, n-1)
 	}
 	r.openPR(n, core.PRBatch, branch, base, fmt.Sprintf("%s (batch %d)", r.title(), n))
+	return ""
+}
+
+// unpushedFile, in a batch's folder, marks a batch whose push failed: a resume publishes it first.
+const unpushedFile = "unpushed"
+
+// pushFailed marks batch n as not pushed and returns the reason the run stops with: what failed and what to do.
+func (r *runner) pushFailed(n int, branch string, err error) string {
+	why := strings.Join(strings.Fields(err.Error()), " ") // git's message has several lines
+	if werr := os.WriteFile(filepath.Join(r.run.BatchDir(n), unpushedFile), []byte(why+"\n"), 0o644); werr != nil {
+		r.warn(n, "", fmt.Sprintf("marking batch %d as not pushed failed: %v; push %s by hand before the resume", n, werr, branch))
+	}
+	none := ""
+	if r.pr != core.PRNone {
+		none = ", so no pull request was opened or updated"
+	}
+	return fmt.Sprintf("the push of %s failed%s: %s; fix the cause, then resume the run: it pushes again", branch, none, why)
+}
+
+// published takes the mark of a failed push off batch n.
+func (r *runner) published(n int) {
+	if err := os.Remove(filepath.Join(r.run.BatchDir(n), unpushedFile)); err != nil && !os.IsNotExist(err) {
+		r.log.Warn("remove the mark of a failed push failed", "batch", n, "err", err)
+	}
+}
+
+// publishLeft publishes, in a resumed run, the batches before first whose push failed, and returns why the run
+// stops when one fails again. The last batch is left to complete, which publishes it anyway.
+func (r *runner) publishLeft(first int) (stop string) {
+	for n := 1; n < first && n < len(r.batches); n++ {
+		if _, err := os.Stat(filepath.Join(r.run.BatchDir(n), unpushedFile)); err != nil {
+			continue
+		}
+		if stop := r.publishBatch(n); stop != "" {
+			return stop
+		}
+	}
+	return ""
 }
 
 // openPlanPR opens the one PR of plan mode after the last batch.

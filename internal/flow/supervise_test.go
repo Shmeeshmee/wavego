@@ -360,10 +360,14 @@ type fakeRepo struct {
 	remote bool
 }
 
-func (r fakeRepo) Root() string      { return r.root }
-func (r fakeRepo) Name() string      { return filepath.Base(r.root) }
-func (r fakeRepo) HasRemote() bool   { return r.remote }
-func (r fakeRepo) CommonDir() string { return filepath.Join(r.root, ".git") }
+func (r fakeRepo) Root() string    { return r.root }
+func (r fakeRepo) Name() string    { return filepath.Base(r.root) }
+func (r fakeRepo) HasRemote() bool { return r.remote }
+func (r fakeRepo) RemoteHead(string) (string, bool, error) {
+	return "", false, nil // the remote has no feature branch
+}
+func (r fakeRepo) BranchExists(string) bool { return false }
+func (r fakeRepo) CommonDir() string        { return filepath.Join(r.root, ".git") }
 
 // create makes a flow with Create and returns its id.
 func (h *harness) create(in CreateIn) string {
