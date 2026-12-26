@@ -33,7 +33,7 @@
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{if .Choices}}<ol class="flow-plans flow-fresh">
 {{range .Fresh}}{{template "flow-choice" .}}{{end}}</ol>
-{{with .Ran}}<details class="fold flow-ran" id="flow-ran-{{$i}}"><summary class="btn btn-small">Show plans that already ran ({{len .}})</summary>
+{{with .Ran}}<details class="fold flow-ran" id="flow-ran-{{$i}}"><summary class="btn btn-small">Show plans that already ran <span class="tally">{{len .}}</span></summary>
 <ol class="flow-plans">
 {{range .}}{{template "flow-choice" .}}{{end}}</ol></details>
 {{end}}{{else}}<p class="empty">{{$.NoFreePlans}}</p>

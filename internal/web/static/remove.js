@@ -119,6 +119,8 @@
         undo().then(function () {
           if (line.parentNode) { line.parentNode.removeChild(line); }
           row.hidden = false;
+          var again = row.querySelector('[data-remove]');
+          if (again) { again.disabled = false; again.focus({ preventScroll: true }); }
         }, function (err) {
           b.disabled = false;
           words.textContent = why(err) + ' ';
@@ -132,7 +134,9 @@
     return line;
   }
 
-  function hide(items) {
+  // hide removes items. held says that the focus was on what asked for it; it then goes to the first Undo, as a
+  // button that is disabled or gone loses it.
+  function hide(items, held) {
     return send('hide', items).then(function (a) {
       a.done.forEach(function (it) {
         var key = keyOf(it);
@@ -140,14 +144,14 @@
         delete picked[key];
         rowsOf(document, key, ['data-remove', 'data-pick']).forEach(function (row) {
           if (row.hidden) { return; }
-          var held = row.contains(document.activeElement);
+          held = held || row.contains(document.activeElement);
           var line = fold(row, 'Removed.', function () {
             return send('restore', [it]).then(function () {
               delete gone[key];
               each(row.querySelectorAll('[data-pick]'), function (c) { c.checked = false; });
             });
           });
-          if (held) { line.undoButton.focus(); }
+          if (held) { line.undoButton.focus(); held = false; }
         });
       });
       a.refused.forEach(function (it) {
@@ -165,8 +169,9 @@
   function removeOne(btn) {
     var row = rowOf(btn);
     say(row, btn, '');
+    var held = document.activeElement === btn;
     btn.disabled = true;
-    hide([itemOf(btn, 'data-remove')]).then(function () { btn.disabled = false; }, function (err) {
+    hide([itemOf(btn, 'data-remove')], held).then(function () { btn.disabled = false; }, function (err) {
       btn.disabled = false;
       say(row, btn, why(err));
     });
@@ -194,8 +199,9 @@
     bar.words = words;
     bar.go = button('Remove', 'btn btn-primary', function () {
       var items = Object.keys(picked).map(function (k) { return picked[k]; });
+      var held = document.activeElement === bar.go;
       bar.go.disabled = true;
-      hide(items).then(function () { bar.go.disabled = false; }, function (err) {
+      hide(items, held).then(function () { bar.go.disabled = false; }, function (err) {
         bar.go.disabled = false;
         trouble = why(err);
         drawBar();
