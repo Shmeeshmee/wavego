@@ -226,7 +226,7 @@ func (b *removedBoard) plansOf(project string) removedPlans {
 		for _, in := range infos {
 			p.infos[in.Name] = in
 		}
-		p.active = b.s.lastStoredRuns(project, slices.DeleteFunc(slices.Clone(runs), func(r core.RunSummary) bool { return !hidden.RunActive(r.Status) }))
+		p.active, _ = b.s.lastStoredRuns(project, slices.DeleteFunc(slices.Clone(runs), func(r core.RunSummary) bool { return !hidden.RunActive(r.Status) }))
 	}
 	if b.plans == nil {
 		b.plans = map[string]removedPlans{}

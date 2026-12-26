@@ -117,8 +117,8 @@ func TestStoredPlansAfterGC(t *testing.T) {
 	}
 }
 
-// hiddenServer is the fixture's page with a hidden store, and with stored plans.
-func hiddenServer(t *testing.T, f *fixture, plans planLister) hidden.Store {
+// queueHiddenServer is the fixture's page with a hidden store, and with stored plans.
+func queueHiddenServer(t *testing.T, f *fixture, plans planLister) hidden.Store {
 	t.Helper()
 	h := hidden.Store{Home: t.TempDir()}
 	s, err := New(Options{Store: f.st, Queue: f.q, Clock: f.clk, Hidden: h})
@@ -165,7 +165,7 @@ func TestQueueSectionOrder(t *testing.T) {
 func TestQueueRemovedRuns(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
-	h := hiddenServer(t, f, nil)
+	h := queueHiddenServer(t, f, nil)
 	cost := func() float64 {
 		var o struct {
 			Totals core.Cards `json:"totals"`
@@ -206,7 +206,7 @@ func TestQueueRemovedPlans(t *testing.T) {
 	plans := fakePlans{storetest.ProjectA: {{Project: storetest.ProjectA, Name: "one", PutAt: put},
 		{Project: storetest.ProjectA, Name: "demo", PutAt: put}}}
 	setRunSource(t, f.planRun(t, "sp", "demo", nil, []core.PackageID{"1.1"}), core.PlanStore, "demo")
-	h := hiddenServer(t, f, plans)
+	h := queueHiddenServer(t, f, plans)
 	hide(t, h, f.clk.Now(), hidden.Item{Kind: hidden.Plan, Project: storetest.ProjectA, ID: "one"},
 		hidden.Item{Kind: hidden.Plan, Project: storetest.ProjectA, ID: "demo"})
 	names := func() string {
