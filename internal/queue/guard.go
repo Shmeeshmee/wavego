@@ -23,12 +23,14 @@ const StopExpiry = 30 * time.Second
 // ErrStopPending is what RequestStop answers while another stop request is open on this machine.
 var ErrStopPending = errors.New("queue: another stop request is open on this machine")
 
-// Admitted is a running session of any run on this machine as the machine-wide memory guard sees it (v2.1).
+// Admitted is a running session, or an idle stack of containers (v2.34 SPEC C5), of any run on this machine as
+// the machine-wide memory guard sees it (v2.1).
 type Admitted struct {
 	Lease, Run, Pkg, Kind string
 	Owner                 int // pid of the wavego process that holds the lease
 	Since                 time.Time
-	Estimate              int64 // bytes
+	Estimate              int64     // bytes
+	Idle                  time.Time // of an idle stack of containers (v2.34): since when; zero for a session
 }
 
 // stopReq is a stop request on a lease, kept in its entry in queue.json.
@@ -71,16 +73,16 @@ func (q *Queue) stops(fn func(st *state, now time.Time) (bool, error)) error {
 }
 
 // Admitted returns the running leases of live owners, of every run on this machine, that the guard may still
-// choose: those with a stop request, open, taken or expired, are left out.
+// choose: those with a stop request, open, taken or expired, are left out, and so are containers in use or held.
 func (q *Queue) Admitted() ([]Admitted, error) {
 	out := []Admitted{}
-	err := q.stops(func(st *state, _ time.Time) (bool, error) {
+	err := q.stops(func(st *state, now time.Time) (bool, error) {
 		for _, l := range st.Leases {
-			if l.State != StateRunning || l.Stop != nil {
+			if l.State != StateRunning || l.Stop != nil || (isStack(l.Lease) && !l.spare(now)) {
 				continue
 			}
 			out = append(out, Admitted{Lease: l.ID, Run: l.RunID, Pkg: string(l.Pkg), Kind: l.Kind, Owner: l.OwnerPID,
-				Since: l.StartedAt, Estimate: l.Estimate})
+				Since: l.StartedAt, Estimate: l.Estimate, Idle: l.Idle})
 		}
 		return false, nil
 	})
@@ -92,17 +94,20 @@ func (q *Queue) Admitted() ([]Admitted, error) {
 
 // RequestStop asks the owner of lease to stop its session; by names the run or land that asks. It answers
 // ErrStopPending while another request is open on this machine, so two guards under pressure at once make
-// one request.
+// one request, and while an idle stack is being stopped, whose memory is about to come back.
 func (q *Queue) RequestStop(lease, by string) error {
 	return q.stops(func(st *state, now time.Time) (bool, error) {
 		for _, l := range st.Leases {
-			if l.Stop.open(now) {
+			if l.Stop.open(now) || l.stopping(now, StopExpiry) {
 				return false, ErrStopPending
 			}
 		}
 		i := st.find(lease)
 		if i < 0 || st.Leases[i].State != StateRunning {
 			return false, fmt.Errorf("queue: no running lease %s; it ended or its owner died", lease)
+		}
+		if isStack(st.Leases[i].Lease) && !st.Leases[i].spare(now) {
+			return false, errStackInUse // a check took it since the guard looked
 		}
 		if st.Leases[i].Stop != nil {
 			return false, fmt.Errorf("queue: lease %s was asked to stop before", lease)
@@ -168,11 +173,23 @@ func kindRank(kind string) int {
 	return 1
 }
 
-// Youngest returns the session the guard stops: the one admitted last, never an integration; of the same age,
-// a package before a land (SPEC §6). ok false: nothing may be chosen.
+// Youngest returns what the guard stops: the stack of containers that is idle longest, when there is one (v2.34
+// SPEC C5), else the session admitted last, never an integration; of the same age, a package before a land
+// (SPEC §6). ok false: nothing may be chosen.
 func Youngest(adm []Admitted) (Admitted, bool) {
 	best := -1
 	for i, a := range adm {
+		if a.Kind == kindContainers && !a.Idle.IsZero() && (best < 0 || a.Idle.Before(adm[best].Idle)) {
+			best = i
+		}
+	}
+	if best >= 0 {
+		return adm[best], true
+	}
+	for i, a := range adm {
+		if a.Kind == kindContainers {
+			continue // in use
+		}
 		if a.Kind == core.KindIntegration {
 			continue
 		}
@@ -191,9 +208,9 @@ func Youngest(adm []Admitted) (Admitted, bool) {
 	return adm[best], true
 }
 
-// Pick is one guard acting under pressure: it chooses the youngest session on the machine and writes a stop
-// request for it, by naming the run or land that asks. ok false: nothing could be chosen, or another
-// request is open (another guard acts).
+// Pick is one guard acting under pressure: it chooses with Youngest and writes a stop request for the choice, by
+// naming the run or land that asks. ok false: nothing could be chosen, or another request is open (another
+// guard acts).
 func Pick(s Stopper, by string) (Admitted, bool, error) {
 	adm, err := s.Admitted()
 	if err != nil {
@@ -204,7 +221,7 @@ func Pick(s Stopper, by string) (Admitted, bool, error) {
 		return Admitted{}, false, nil
 	}
 	if err := s.RequestStop(a.Lease, by); err != nil {
-		if errors.Is(err, ErrStopPending) {
+		if errors.Is(err, ErrStopPending) || errors.Is(err, errStackInUse) {
 			return Admitted{}, false, nil
 		}
 		return Admitted{}, false, err
