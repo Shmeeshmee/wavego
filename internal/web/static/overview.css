@@ -14,6 +14,20 @@
 .dot.p10 { --c: var(--p10); }
 .dot.p11 { --c: var(--p11); }
 .dot.po { --c: #8a8f98; }
+/* s0 to s5 are the colours of models and types (seriesColors of overview.go), c- a colour by its meaning */
+.dot.s0 { --c: #338ced; }
+.dot.s1 { --c: #e76624; }
+.dot.s2 { --c: #00a888; }
+.dot.s3 { --c: #d28e05; }
+.dot.s4 { --c: #e24d8b; }
+.dot.s5 { --c: #9887ef; }
+.dot.c-done { --c: var(--done); }
+.dot.c-failed { --c: var(--failed); }
+.dot.c-accent { --c: var(--accent); }
+.dot.c-muted { --c: var(--muted); }
+
+/* the quiet way to the progress reports, above the cards */
+.ov-more { display: flex; justify-content: flex-end; margin: 0 0 var(--space-2); font-size: var(--text-sm); color: var(--muted); }
 
 /* the Insights: a heading under the existing charts, then their cards and charts in the same grid */
 #ov-insights { margin-top: 2em; }
@@ -34,7 +48,7 @@
 .ov-cards .card-label { color: var(--muted); font-size: var(--text-sm); }
 .ov-cards .card-value { font-size: var(--text-xl); line-height: 1.15; }
 .ov-cards .card-pill { align-self: flex-start; }
-/* the pill is coloured by what the change means: red when worse, green when better, grey with no direction */
+/* the pill is grey; on a card whose change is judged it is red when worse and green when better */
 .ov-cards .card-pill.bad { color: var(--failed); background: var(--failed-bg); }
 .ov-cards .card-pill.good { color: var(--done); background: var(--done-bg); }
 .ov-cards .card-pill.flat { color: var(--muted); background: var(--muted-bg); }

@@ -112,9 +112,9 @@
 {{range .Runs.Rows}}<tr>
 <td><a href="{{.Link}}">{{.ID}}</a></td>
 <td><a href="{{.ProjectLink}}"><span class="dot {{dotClass .Color}}"></span> {{.Project}}</a></td>
-<td>{{.Plan}}</td>
+<td>{{.Name.Title}}</td>
 <td><span class="badge {{.Badge}}">{{.Status}}</span></td>
-<td>{{.Started}}</td>
+<td>{{.Started.Exact}}</td>
 <td class="num">{{.Duration}}</td>
 <td class="num">{{.Packages}}</td>
 <td class="num">{{.Cost}}</td>

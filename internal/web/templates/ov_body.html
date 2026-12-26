@@ -3,14 +3,14 @@
 {{define "total"}}{{with .}}<tfoot><tr><td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}><strong>{{.Label}}</strong>{{with .Page}} <span class="why">({{.}})</span>{{end}}</td>{{range .Cells}}<td{{if gt .Span 1}} colspan="{{.Span}}"{{end}}{{if .Num}} class="num"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{with .Text}}<strong>{{.}}</strong>{{end}}</td>{{end}}</tr></tfoot>{{end}}{{end}}
 
 {{/* ovcard: the label, the value large, the change as a pill and the details in the card's title, shown on
-hover (and kept as text for a screen reader). The pill points up or down with the number and says whether that
-is better or worse: growing is better only for the runs, the packages finished, the speed-up and the cache
-share; it is grey with no direction, and grey without an arrow ("new in this range") when the period before has
+hover (and kept as text for a screen reader). The pill points up or down with the number. It is grey, but on a
+card whose change is judged (Judged: the failure rate, the cost per merged pull request, the queue wait, the
+memory peak), where less is better and the pill says so. It is grey without an arrow ("new in this range") when the period before has
 nothing to compare against. A large count is short (994.5M) with the exact figure as its title. */}}
 {{define "ovcard"}}<div class="card" id="card-{{.ID}}"{{if or .Note .Delta}} title="{{.Note}}{{if and .Note .Delta}}; {{end}}{{.Delta}}"{{end}}>
 <div class="card-label">{{.Label}}</div>
 <div class="card-value"{{with .Exact}} title="{{.}}"{{end}}>{{.Value}}</div>
-{{if .Delta}}{{$n := len .Delta}}{{$cut := and (gt $n 26) (eq (slice .Delta (add $n -26)) " against the period before")}}{{$grows := or (eq .ID "runs") (eq .ID "packages") (eq .ID "speedup") (eq .ID "cache")}}{{$dir := or (eq .Trend "up") (eq .Trend "down")}}{{$new := eq .Trend "new"}}{{$good := or (and (eq .Trend "up") $grows) (and (eq .Trend "down") (not $grows))}}<div class="card-pill card-delta {{.Trend}}{{if $new}}{{else if not $dir}} flat{{else if $good}} good{{else}} bad{{end}}" aria-hidden="true">{{if eq .Trend "up"}}▲ {{else if eq .Trend "down"}}▼ {{end}}{{if $cut}}{{slice .Delta 0 (add $n -26)}}{{if $dir}} {{if $good}}better{{else}}worse{{end}}{{end}}{{else}}{{.Delta}}{{end}}</div>{{end}}
+{{if .Delta}}{{$n := len .Delta}}{{$cut := and (gt $n 26) (eq (slice .Delta (add $n -26)) " against the period before")}}{{$dir := or (eq .Trend "up") (eq .Trend "down")}}{{$new := eq .Trend "new"}}{{$judged := and $dir .Judged}}{{$good := eq .Trend "down"}}<div class="card-pill card-delta {{.Trend}}{{if $new}}{{else if not $judged}} flat{{else if $good}} good{{else}} bad{{end}}" aria-hidden="true">{{if eq .Trend "up"}}▲ {{else if eq .Trend "down"}}▼ {{end}}{{if $cut}}{{slice .Delta 0 (add $n -26)}}{{if $judged}} {{if $good}}better{{else}}worse{{end}}{{end}}{{else}}{{.Delta}}{{end}}</div>{{end}}
 {{if or .Note .Delta}}<div class="ov-sr">{{.Note}}{{if and .Note .Delta}}; {{end}}{{.Delta}}</div>{{end}}
 </div>
 {{end}}
@@ -46,6 +46,7 @@ the table is the details under the chart, as before; the script turns it into th
 {{end}}
 
 {{define "ov_body"}}<div class="ov-main">
+<nav class="ov-more" aria-label="More"><a href="/reports">Progress reports</a></nav>
 {{if .Empty}}<p class="empty" id="ov-empty">{{.Empty}}</p>{{end}}
 <div class="grid-cards ov-cards">
 {{range .Cards}}{{template "ovcard" .}}{{end}}</div>
@@ -78,11 +79,10 @@ the table is the details under the chart, as before; the script turns it into th
 <thead><tr>{{range .Runs.Head}}<th>{{if .Link}}<a href="{{.Link}}"{{if .Here}} class="here"{{end}}>{{.Label}}</a>{{else}}{{.Label}}{{end}}</th>{{end}}</tr></thead>
 <tbody>
 {{range .Runs.Rows}}<tr>
-<td><a href="{{.Link}}">{{.ID}}</a></td>
+<td>{{template "heading" .Name}}</td>
 <td><a href="{{.ProjectLink}}"><span class="dot {{dotClass .Color}}"></span> {{.Project}}</a></td>
-<td>{{.Plan}}</td>
 <td><span class="badge {{.Badge}}">{{.Status}}</span></td>
-<td>{{.Started}}</td>
+<td>{{template "ago" .Started}}</td>
 <td class="num">{{.Duration}}</td>
 <td class="num">{{.Packages}}</td>
 <td class="num">{{.Cost}}</td>
