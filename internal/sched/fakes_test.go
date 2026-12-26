@@ -718,13 +718,25 @@ type fakeDocker struct {
 	logs       map[string][]byte
 	off        bool            // Docker is not available
 	onStop     func(wt string) // called at each Stop, before it is recorded
+	down       []string        // the worktrees StopServices was called for
+	downErr    error           // what StopServices answers
+	stackBytes int64           // what ServicesBytes answers
 }
 
 func (d *fakeDocker) Available() bool                                           { d.mu.Lock(); defer d.mu.Unlock(); return !d.off }
 func (d *fakeDocker) Projects(string, string) []string                          { return nil }
 func (d *fakeDocker) Up(context.Context, string, []string, time.Duration) error { return nil }
-func (d *fakeDocker) StopServices(string, string) error                         { return nil }
-func (d *fakeDocker) ServicesBytes(string, string) int64                        { return 0 }
+func (d *fakeDocker) ServicesBytes(string, string) int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stackBytes
+}
+func (d *fakeDocker) StopServices(wt, _ string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.down = append(d.down, filepath.Base(wt))
+	return d.downErr
+}
 func (d *fakeDocker) Stop(wt, _ string) (int, error) {
 	d.mu.Lock()
 	hook := d.onStop

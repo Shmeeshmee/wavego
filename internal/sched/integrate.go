@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -146,13 +147,15 @@ func (r *runner) inCheckout(s checkoutSession) *sessionStop {
 		}
 		return fail(core.StageQueue, why, false)
 	}
+	defer r.endStacks(s.pkg, s.span, nil)
 	set := r.integrationSettings()
 	spec := core.SessionSpec{
 		Kind: core.KindIntegration, Name: "wavego-" + r.plan.Prefix + "-" + s.name, Dir: r.work,
 		Prompt: s.prompt, Settings: set.Settings, ModelFrom: set.ModelFrom, EffortFrom: set.EffortFrom, SessionID: newUUID(),
 		AddDirs: []string{r.run.Dir()}, StrictMCP: r.strictMCP(),
-		Env: append([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(s.pkg), "WAVEGO_PKG_DIR=" + s.dir,
-			"WAVEGO_REPORT=" + s.report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, session.CheckMemEnv(r.plan.CheckMem)...),
+		Env: slices.Concat([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(s.pkg), "WAVEGO_PKG_DIR=" + s.dir,
+			"WAVEGO_REPORT=" + s.report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, r.stackEnv(r.integrationServices()),
+			session.CheckMemEnv(r.plan.CheckMem)),
 		StreamPath: filepath.Join(s.dir, "stream.jsonl"), StderrPath: filepath.Join(s.dir, "stderr.log"),
 		Timeout: r.timeout(), IdleTimeout: r.idleTimeout(), Scope: scopeName(r.id, s.name),
 	}
