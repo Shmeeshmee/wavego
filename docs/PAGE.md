@@ -66,8 +66,9 @@ address and both periods on its `page` line. Nothing is loaded from another host
   and run the same `wavego stop` and `wavego resume --detach` as the chat tools. Besides these and answering
   questions, the page starts nothing: it never offers a
   rollback, a land, a start of a plan or a change of the allow list.
-- **Timeline**, on the run page above the packages (an idle stretch longer than 10 minutes and than a tenth of the
-  wall time is cut out of the axis, drawn as a hatched break with its length): one row per package and integration in batch order, with
+- **Timeline**, on the run page above the packages (a stretch in which nothing works, such as queued,
+  paused or stopped time, longer than 10 minutes and than a tenth of the wall time, is cut out of the axis and drawn
+  as a hatched break): one row per package and integration in batch order, with
   bars for queued, running, checking (each `wavego check` with its slot wait, over the running bar; a failed
   check in the failed colour) and paused time; each bar's title gives its state, start and duration. Above it:
   wall time, session time, the speed-up (session time over wall time) and the most sessions at once. Drawn by
