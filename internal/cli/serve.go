@@ -21,6 +21,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/dockerx"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/mem"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
 	"github.com/Shmeeshmee/wavego/internal/questions"
@@ -81,7 +82,7 @@ func newServeCmd() *cobra.Command {
 			probe := mem.NewProbe()
 			opt := web.Options{Store: st, Token: token, ConfigPath: config.Path(),
 				RefreshLive: cfg.Serve.RefreshLive, RefreshIdle: cfg.Serve.RefreshIdle, Docker: dockerx.New(),
-				Plans: planstore.Open(cfg.Home), Build: buildinfo.Get()}
+				Plans: planstore.Open(cfg.Home), Build: buildinfo.Get(), Hidden: hidden.Store{Home: cfg.Home}}
 			self, err := os.Executable()
 			if err != nil {
 				self = "wavego"
