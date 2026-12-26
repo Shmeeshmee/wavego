@@ -204,15 +204,15 @@ func TestCancelledTake(t *testing.T) {
 	}
 }
 
-// TestSelectorAddsTheStyle: with a Selector the browser gets the page with the style in its head, other files
-// as they are, and the page server sees its own Host.
+// TestSelectorAddsTheStyle: with a Selector the browser gets the page with the style in its head, the parts
+// its script fetches as they are, and the page server sees its own Host.
 func TestSelectorAddsTheStyle(t *testing.T) {
 	var host string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host = r.Host
-		if r.URL.Path == "/a.js" {
-			w.Header().Set("Content-Type", "text/javascript")
-			fmt.Fprint(w, "'</head>'")
+		if r.URL.Path == "/runs/r1/plan" {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, "<p>a part, </head></p>")
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -225,8 +225,8 @@ func TestSelectorAddsTheStyle(t *testing.T) {
 		if got := get(t, addr); got != "<html><head>"+onlyStyle("timeline", []string{"side"})+"</head><body><p id=\"timeline\"></p></body></html>" {
 			t.Errorf("page = %s", got)
 		}
-		if got := get(t, strings.Replace(addr, "/runs/r1", "/a.js", 1)); got != "'</head>'" {
-			t.Errorf("script = %s", got)
+		if got := get(t, strings.Replace(addr, "/runs/r1", "/runs/r1/plan", 1)); got != "<p>a part, </head></p>" {
+			t.Errorf("part = %s", got)
 		}
 		return os.WriteFile(screenshot(t, args), picture(t, 10, 10, 5), 0o600)
 	}}

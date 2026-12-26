@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"cmp"
+
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/flow"
 	"github.com/Shmeeshmee/wavego/internal/plan"
@@ -10,21 +12,22 @@ import (
 // The titles of the answers (v2.28 SPEC S3): what a person would call a run, a plan or a flow. The project is
 // not in them; a sentence writes "example-app: ..." with named.
 
-// runTitle is the title of a run of the history.
-func runTitle(r core.RunSummary) string { return title.Plan(r.Project, r.Plan, "") }
+// runTitle is the title of a run: the store's, else the name of its plan, else what else names it.
+func runTitle(r core.RunSummary) string {
+	return cmp.Or(r.Title, title.Plan(r.Project, r.Plan, ""), r.Prefix, r.ID)
+}
 
-// titleOfRun is the title of the run id, "" when the history does not have it.
-func (s *server) titleOfRun(id, repo string) string {
-	runs, err := s.d.Store.Runs(core.RunFilter{Repo: repo})
+// runTitles are the titles of every run of the history, by run id.
+func (s *server) runTitles() map[string]string {
+	out := map[string]string{}
+	runs, err := s.d.Store.Runs(core.RunFilter{})
 	if err != nil {
-		return ""
+		return out
 	}
 	for _, r := range runs {
-		if r.ID == id {
-			return runTitle(r)
-		}
+		out[r.ID] = runTitle(r)
 	}
-	return ""
+	return out
 }
 
 // planTitle is the title of a stored plan; one that is gone or does not read is called by its name.

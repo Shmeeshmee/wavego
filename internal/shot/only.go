@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync/atomic"
 )
 
@@ -33,7 +32,7 @@ func onlyStyle(id string, leave []string) string {
 	return "<style>" + s + "{display:none!important}</style>"
 }
 
-// relay serves base with the style of p in every page. It returns its address, whether a page without the
+// relay serves base with the style of p in its page. It returns its address, whether a page without the
 // element was asked for, and its end. Such a page is not passed on: it may show what nobody asked to see.
 func relay(base string, p Page) (addr string, missing func() bool, stop func(), err error) {
 	id := p.Selector
@@ -41,6 +40,10 @@ func relay(base string, p Page) (addr string, missing func() bool, stop func(), 
 		if !elementID.MatchString(e) {
 			return "", nil, nil, fmt.Errorf("%q is not the id of an element", e)
 		}
+	}
+	page, err := url.Parse(p.Path)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("%q is not the path of a page", p.Path)
 	}
 	var miss atomic.Bool
 	u, err := url.Parse(base)
@@ -58,8 +61,8 @@ func relay(base string, p Page) (addr string, missing func() bool, stop func(), 
 		},
 		ErrorLog: log.New(io.Discard, "", 0),
 		ModifyResponse: func(r *http.Response) error {
-			if !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
-				return nil
+			if r.Request.URL.Path != page.Path {
+				return nil // a file, or a part of the page its script fetches
 			}
 			b, err := io.ReadAll(r.Body)
 			r.Body.Close()

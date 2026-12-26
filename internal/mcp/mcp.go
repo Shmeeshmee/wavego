@@ -1,5 +1,6 @@
-// Package mcp is the MCP server on stdio (SPEC §12): ten small tools to store plans, start, follow, read and stop runs,
-// to land reviewed pull requests and to create, list, show and poll tickets (wave_tickets),
+// Package mcp is the MCP server on stdio (SPEC §12): small tools to store plans, start, follow, read and stop runs,
+// to land reviewed pull requests, to create, list, show and poll tickets (wave_tickets), to see a page
+// (wave_look) and to tidy the board (wave_tidy),
 // in the repositories of mcp.allow_repos and those directly inside a folder of mcp.allow_parents. It reads
 // the allow list again at the start of every tool call, so a change needs no restart. It starts runs only by executing its own binary with --detach, and
 // never waits for a run.
@@ -975,10 +976,10 @@ func (s *server) status(_ context.Context, in StatusIn) (string, error) {
 		}
 	}
 	pos := s.queuePositions()
-	outs := make([]runOut, len(states))
+	outs, titles := make([]runOut, len(states)), s.runTitles()
 	for i, st := range states {
 		outs[i] = statusOut(st, pos, s.d.Now())
-		outs[i].Title = s.titleOfRun(st.ID, st.Repo)
+		outs[i].Title = titles[st.ID]
 		s.forecast(&outs[i], st)
 	}
 	var v any = &outs[0]

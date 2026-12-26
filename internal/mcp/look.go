@@ -115,7 +115,7 @@ func (s *server) lookPage(in LookIn) (shot.Page, string, error) {
 			return none, "", fmt.Errorf("run %s is a run of %s, not of %s", id, st.Repo, in.Repo)
 		}
 	}
-	what := fmt.Sprintf("the run %s (%s), %s", named(st.Project, s.titleOfRun(st.ID, st.Repo)), st.ID, st.Status)
+	what := fmt.Sprintf("the run %s (%s), %s", named(st.Project, s.runTitles()[st.ID]), st.ID, st.Status)
 	path := "/runs/" + url.PathEscape(st.ID)
 	switch in.Page {
 	case "timeline":

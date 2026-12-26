@@ -229,6 +229,28 @@ func (b *board) allRuns() ([]core.RunSummary, error) {
 	return b.runs, nil
 }
 
+// planRuns are the newest run of a stored plan, "" when it never ran, and one that is active, "" without. A run
+// is the plan's when it names it or has its prefix.
+func (b *board) planRuns(name string) (last core.RunSummary, active string, err error) {
+	runs, err := b.allRuns()
+	if err != nil {
+		return last, "", err
+	}
+	prefix := b.s.prefixOf(b.project, name)
+	for _, r := range runs {
+		if r.Plan != name && r.Plan != StorePrefix+name && (prefix == "" || r.Prefix != prefix) {
+			continue
+		}
+		if hidden.RunActive(r.Status) {
+			active = r.ID
+		}
+		if last.ID == "" || r.Started.After(last.Started) {
+			last = r
+		}
+	}
+	return last, active, nil
+}
+
 func (b *board) item(kind hidden.Kind, id string) hidden.Item {
 	return hidden.Item{Kind: kind, Project: b.project, ID: id}
 }
@@ -271,7 +293,11 @@ func (b *board) removable(kind hidden.Kind, id string) (hidden.Entry, error) {
 			return none, storeErr(err, b.project, id)
 		}
 		e.Title = b.s.planTitle(b.project, id)
-		return e, hidden.PlanRule(b.s.activeOfStored(b.repo, b.project, id))
+		_, active, err := b.planRuns(id)
+		if err != nil {
+			return none, err
+		}
+		return e, hidden.PlanRule(active)
 	case hidden.Ticket:
 		cfg, err := loadConfig()
 		if err != nil {
@@ -398,10 +424,12 @@ func (b *board) finished(action string) ([]hidden.Entry, error) {
 		return nil, err
 	}
 	for _, p := range plans {
-		active := b.s.activeOfStored(b.repo, b.project, p.Name)
-		last, ran := b.s.lastRunOf(b.repo, b.project, p.Name)
+		last, active, err := b.planRuns(p.Name)
+		if err != nil {
+			return nil, err
+		}
 		// A plan put again after its last run has not run as it is now.
-		if !ran || p.PutAt.After(last.Started) || hidden.PlanRule(active) != nil || b.set.HidesPlan(b.project, p.Name, active, p.PutAt) {
+		if last.ID == "" || p.PutAt.After(last.Started) || hidden.PlanRule(active) != nil || b.set.HidesPlan(b.project, p.Name, active, p.PutAt) {
 			continue
 		}
 		out = append(out, hidden.Entry{Item: b.item(hidden.Plan, p.Name), Title: b.s.planTitle(b.project, p.Name)})
