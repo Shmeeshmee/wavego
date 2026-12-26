@@ -66,6 +66,9 @@ nice = 10                     # niceness of a check's command; 0: unchanged
 procs = 0                     # cores of a check's Go commands; 0: half the machine's, at least 2
 memory = "4G"                 # memory cap of a check's command, in its own systemd scope; "off": none
 
+[progress]
+story = true                  # one read-only session writes the story of a progress report; false: numbers and charts only
+
 [models]
 by_repo = []                  # "<repository path>:<use>=<model>[/<effort>]" per project and use; see "Models by project"
 

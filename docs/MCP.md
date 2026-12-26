@@ -1,7 +1,8 @@
 # The MCP server
 
 `wavego mcp` speaks the Model Context Protocol on stdin and stdout (newline-delimited JSON-RPC 2.0). It lets a
-chat assistant list, start, stop, resume and read runs and pass on the owner's answers to their questions, only in the repositories the config allows. The
+chat assistant list, start, stop, resume and read runs, pass on the owner's answers to their questions, look at the
+page, tidy the board and report on a project, only in the repositories the config allows. The
 [skill](../skills/wavego/SKILL.md) tells an assistant how to use it.
 
 ## Setup
@@ -33,7 +34,7 @@ Code and Claude Desktop, and installs the skill. Every step, its flags and doing
    }
    ```
 
-   Restart the client. The eleven tools appear under the `wavego` server.
+   Restart the client. The seventeen tools appear under the `wavego` server.
 
 The server reads the config at the start of every tool call, so a change to the allow list applies at once,
 without a restart.
@@ -49,7 +50,8 @@ With `wave_land` it lands pull requests after a person reviewed them, or with `r
 chat that they did. With `wave_flow` it runs several stored plans one after another, with `wave_test` it tests the app by its `.wavego/TESTS.md`, and with `wave_sync` it brings the owner's main
 folder up to the remote once they merged, instead of asking them to check out main. With `wave_tickets` it opens an issue as a ticket (`create`, signed in as you, so the label
 counts), lists and shows the tickets, and starts a poll now (`poll`). With `wave_answer` it lists what waits on the
-owner and answers a question in the owner's words.
+owner and answers a question in the owner's words. With `wave_look` it shows a picture of a page, with `wave_tidy` it
+removes things from the board on the owner's word, and with `wave_progress` it says how a project is going.
 
 [skills/wavego/SKILL.md](../skills/wavego/SKILL.md) is a skill for chat assistants with the server connected: when to
 use wavego, how to write a plan whose packages can run at the same time, which tool to call when, and what never to
@@ -79,6 +81,9 @@ survives the chat application closing ([Detached runs](DESIGN.md#detached-runs))
 | `wave_test` | `repo`; optional `where` (`local` or `staging`), `areas` | starts a detached test run of the repository's `.wavego/TESTS.md` (`wavego test --detach`): one session per area, findings filed as issues. Returns the run id; follow it with `wave_status` and `wave_report`. See [Tests](TESTS.md). |
 | `wave_sync` | `repo`; optional `branch` | brings the main folder up to the remote (`wavego sync`): switches to the branch (default the remote's default branch), fetches and fast-forwards. Answers with the branch it left, the commits before and after and how many it pulled. It refuses and changes nothing when it finds changes (the paths, up to 20), a merge, rebase or cherry-pick in progress, local commits not on the remote (named), a run or land working in the main folder, or no remote. It never stashes, discards, resets or forces. |
 | `wave_answer` | `action` (`list` or `answer`); for `answer`: `id`, `text`, `verdict` | the owner's questions ([Commands](COMMANDS.md#questions)). `list` gives the open questions of the allowed repositories (kinds `package`, `ticket`, `stopped`, `default` and `flow`): `id`, `kind`, `blocking`, `project`, `run` or `issue` (with `url`), `pkg`, `asked`, `text`, `default`, and for a stopped run `cause` and `next_step`, with `count` and `waiting_on_you`. `answer` answers one, recorded as by `chat`: `verdict` is `answer` (the default; package, ticket, stopped), or `confirm` or `overrule` for a default; the result's `did` says what happened. An unknown or closed id, a missing text and a question of a repository that is not allowed are refused. A chat answers only with the owner's own words or decision from the conversation. |
+| `wave_look` | `page` (`overview`, `flow`, `run`, `timeline` or `test`); `id` (all but `overview`); optional `repo`, and for `overview` `range` (`24h`, `7d` by default, `30d`, `90d`, `all`) | answers a picture of that page and a line saying what it shows. Read only. The Overview shows only the allowed repositories' projects (or `repo`'s), without its filter panel; a flow only its own card; `timeline` the run's timeline; `test` a test run. The picture comes from a page server of its own on a free loopback port that refuses every write, and shows removed things too. It needs Google Chrome, Chromium or Microsoft Edge on PATH. |
+| `wave_tidy` | `action` (`remove`, `restore` or `list`), `repo`; `items` (`{kind, id}`, kind `run`, `flow`, `plan`, `ticket` or `question`; at most 500) or `finished` | removes things from the board, restores them or lists what is removed ([Removing](PAGE.md#removing)). Nothing is deleted and every number still counts it. `finished: true` removes every finished flow, ended run and stored plan that ran since it was last put; with `restore`, every removed flow, run and plan. What is active, and a question a package or a flow waits on, is refused, each with its reason. A list answers at most 50 lines and how many more there are. For `remove` and `restore` only on the owner's word. |
+| `wave_progress` | `repo`; optional `days` (default 7) or `from` and `to` (days such as `2026-12-01`), `story` (false: no session), or `report` (an id, alone with `repo`) | without `report` makes a progress report from wavego's history and answers its numbers and id at once, while one read-only session writes the story in the background (the setting `progress.story`); with `report` answers that report and, once the story is settled and a browser is there, a picture of it. The page lists the reports under `/reports`; the last 20 of a project are kept. A project with no run is refused. |
 
 `wave_status` shows a package that asked as `question`, and an active run with such packages says "waiting on you";
 when the run waits only on answers, the reason for no forecast says so. The summary of `wave_report` lists the open

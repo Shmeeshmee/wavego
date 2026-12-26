@@ -89,9 +89,11 @@ file is a warning in the run's report, never a failure of the run.
 
 ## The Tests tab
 
-`Tests` in the page's navigation (between Flows and Settings) opens `/tests`: recent test runs, newest first, with
-when, where, the commit, the areas and their results, the number of findings, and links to the deploy, land, flow
-or plan run it followed. `/tests/<run>` shows its areas with each session's report, and the findings with their
+`Tests` in the page's navigation (between Tickets and Overview) opens `/tests`: recent test runs, newest first, with
+what each tested, the run it followed (deploy, land, flow or plan), the commit, the result in words ("2 findings,
+all filed", "stopped after 4 min"), the areas and when. An ended test run can be [removed from the
+board](PAGE.md#removing). `/tests/<run>` shows all findings first, the worst severity first, then each area with its
+session's report; the findings have their
 evidence: screenshots inline, logs as text, served from the run folder at `/tests/<run>/files/<area>/<path>`, and
 the issue or ticket each became. `/api/tests` and `/api/tests/<run>` give the same as JSON.
 
