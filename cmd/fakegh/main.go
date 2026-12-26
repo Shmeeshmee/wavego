@@ -696,8 +696,8 @@ func (f *fake) updateBranch(args []string) (int, error) {
 
 // edit answers `gh pr edit N` with --base B (it points the pull request at B), --title, --body-file and
 // --add-reviewer (each login, or several split by commas, is recorded as a change request_review; as the REST
-// request does, it leaves "requested" alone, which a test sets itself), and prints the pull request's URL as
-// gh does.
+// request does, it leaves "requested" alone, which a test sets itself; Copilot reviews at once, see
+// copilotAnswers), and prints the pull request's URL as gh does.
 func (f *fake) edit(args []string) (int, error) {
 	base, hasBase := flagValue(args, "--base")
 	title, hasTitle := flagValue(args, "--title")
@@ -729,6 +729,7 @@ func (f *fake) edit(args []string) (int, error) {
 	}
 	for _, r := range reviewers {
 		f.change(Change{Op: "request_review", Number: p.Number, Login: r})
+		p.copilotAnswers(r)
 	}
 	if err := f.savePR(p); err != nil {
 		return 1, err
@@ -956,7 +957,7 @@ func (f *fake) api(args []string, u User) (int, error) {
 	return 1, fmt.Errorf("fakegh: unknown api call %s %s", c.method, c.endpoint)
 }
 
-// graphql answers the GraphQL documents of internal/forge: the review threads, a reply, a resolve, the viewed
+// graphql answers the GraphQL documents of internal/forge: the review threads, the review requests, a reply, a resolve, the viewed
 // state of a pull request's files and markFileAsViewed (viewed.go).
 func (f *fake) graphql(c apiCall) (int, error) {
 	q := c.fields["query"]
@@ -988,6 +989,8 @@ func (f *fake) graphql(c apiCall) (int, error) {
 			return 1, err
 		}
 		return 0, f.print(map[string]any{"data": map[string]any{"resolveReviewThread": map[string]any{"thread": map[string]any{"isResolved": true}}}})
+	case strings.Contains(q, "reviewRequests"):
+		return f.reviewRequests(c)
 	case strings.Contains(q, "reviewThreads"):
 		p, err := f.pr(c.fields["number"])
 		if err != nil {

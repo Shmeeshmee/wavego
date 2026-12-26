@@ -27,6 +27,20 @@ func isCopilot(login string) bool {
 	return false
 }
 
+// copilotAnswers adds Copilot's review, without a comment, when login asks for Copilot: a land waits for a review
+// that a run requested, so it has to come. A test that sets Copilot or names Copilot in Requested keeps its own.
+func (p *PR) copilotAnswers(login string) {
+	if !isCopilot(strings.TrimPrefix(login, "@")) || p.Copilot != nil {
+		return
+	}
+	for _, l := range p.Requested {
+		if isCopilot(l) {
+			return
+		}
+	}
+	p.Reviews = append(p.Reviews, Review{Author: CopilotLogin, Bot: true, State: "COMMENTED", At: time.Now().UTC()})
+}
+
 // requested answers GET pulls/<n>/requested_reviewers, bringing a Copilot review that is due.
 func (f *fake) requested(arg string) (int, error) {
 	p, err := f.pr(arg)
@@ -74,4 +88,19 @@ func (f *fake) requested(arg string) (int, error) {
 		users = append(users, ruser(l, isCopilot(l)))
 	}
 	return 0, f.print(map[string]any{"users": users, "teams": []any{}})
+}
+
+// reviewRequests answers the GraphQL query of a pull request's pending review requests with Requested, as the
+// REST list does, without counting as a read of it: internal/forge asks for both each time.
+func (f *fake) reviewRequests(c apiCall) (int, error) {
+	p, err := f.pr(c.fields["number"])
+	if err != nil {
+		return 1, err
+	}
+	nodes := []any{}
+	for _, l := range p.Requested {
+		nodes = append(nodes, map[string]any{"requestedReviewer": map[string]any{"login": l}})
+	}
+	return 0, f.print(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
+		"reviewRequests": map[string]any{"nodes": nodes}}}}})
 }

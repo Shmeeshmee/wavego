@@ -97,7 +97,9 @@ type Forge interface {
 	// ByHead returns the newest pull request of that head branch, in any state; found is false when there
 	// is none.
 	ByHead(branch string) (pr PullRequest, found bool, err error)
-	// RequestedReviewers returns the logins still requested to review the pull request (v2.14 SPEC C1).
+	// RequestedReviewers returns the logins still requested to review the pull request (v2.14 SPEC C1): those of
+	// GitHub's REST list and of GraphQL's reviewRequests together. When only GraphQL could not be read, it returns
+	// the REST logins with a *PartialReviewersError (v2.32 SPEC S1).
 	RequestedReviewers(number int) ([]string, error)
 	// PRFiles lists the files a pull request changes, every page, with whether the signed-in user marked each
 	// viewed and it has not changed since (v2.22 SPEC V1).
@@ -113,6 +115,16 @@ type Forge interface {
 	// is not an ancestor of the head), with the base's head commit (v2.25 SPEC L1).
 	Behind(number int) (behind bool, baseHead string, err error)
 }
+
+// PartialReviewersError comes with the logins RequestedReviewers could read when GraphQL's pending review
+// requests could not be read: the logins count, and the caller may say what is missing (v2.32 SPEC S1).
+type PartialReviewersError struct{ Err error }
+
+func (e *PartialReviewersError) Error() string {
+	return "the pending review requests could not be read, only the requested reviewers: " + e.Err.Error()
+}
+
+func (e *PartialReviewersError) Unwrap() error { return e.Err }
 
 // PRFile is one file a pull request changes.
 type PRFile struct {
