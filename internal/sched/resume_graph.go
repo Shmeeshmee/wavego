@@ -142,9 +142,10 @@ func (r *runner) keepGraphPlan() error {
 
 // graphEvents is what a graph run's events say of its merges, those a rollback undid left out.
 type graphEvents struct {
-	base   string                    // the commit before the run: the base of the first batch.started
-	merged map[core.PackageID]string // the commit each merged package was merged with
-	joins  map[int]string            // the join sessions that finished well, with the head they left
+	base    string                    // the commit before the run: the base of the first batch.started
+	checked string                    // the feature branch after the last merge round that ended well; "" before the first
+	merged  map[core.PackageID]string // the commit each merged package was merged with
+	joins   map[int]string            // the join sessions that finished well, with the head they left
 	// join and finish say who worked in the run checkout when the run ended: a join session (its number) or
 	// the finishing session, still running then or failed.
 	join   int
@@ -167,6 +168,7 @@ func readGraphEvents(events []core.Event) graphEvents {
 			var d core.PkgMergedData
 			if e.Decode(&d) == nil {
 				g.merged[e.Pkg] = d.Commit
+				g.checked = d.Head
 			}
 		case core.EvPkgWorktree:
 			delete(g.merged, e.Pkg) // started again: --trust-git
@@ -178,7 +180,7 @@ func readGraphEvents(events []core.Event) graphEvents {
 		case core.EvJoinFinished:
 			var d core.JoinFinishedData
 			if e.Decode(&d) == nil && d.OK {
-				g.joins[d.K], g.join = d.Head, 0
+				g.joins[d.K], g.join, g.checked = d.Head, 0, d.Head
 			}
 		case core.EvIntegrationStarted:
 			g.finish = true
@@ -190,12 +192,14 @@ func readGraphEvents(events []core.Event) graphEvents {
 		case core.EvRunRolledBack:
 			clear(g.merged)
 			clear(g.joins)
+			g.checked = ""
 			g.join, g.finish = 0, false
 		case core.EvWarning: // a rollback before run.rolledback was written
 			var d core.WarningData
 			if e.Decode(&d) == nil && strings.HasPrefix(d.Text, rolledBack) {
 				clear(g.merged)
 				clear(g.joins)
+				g.checked = ""
 				g.join, g.finish = 0, false
 			}
 		}

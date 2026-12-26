@@ -165,7 +165,7 @@ Inside, a graph run is one batch, number 1, with every package in it, so events,
 keep working (`internal/sched/graph.go`, `join.go`, `resume_graph.go`; the graph itself is `internal/graph`).
 
 **Starting.** A package is ready when everything in its `after` is merged. Its worktree is made from the feature
-branch at that moment; that commit is its base (`pkg.worktree` has `base`), and its verdict is judged against it. Among
+branch at that moment, as the last checked merge left it; that commit is its base (`pkg.worktree` has `base`), and its verdict is judged against it. Among
 the ready packages the one with the highest score starts first:
 
 - Score = the package's own estimated time plus the longest sum of estimates along what waits on it: time, never the
@@ -199,7 +199,7 @@ check slot and the memory cap of `wavego check`. Green: each gets `pkg.merged`, 
 It takes all of that at once: the merges that are left, the log of the failed check and every open note. It ends with
 the merge check green and at most one commit beside the merges, and does not run the full check set. Its prompt is
 built in and resolves conflicts by the rule of [Integration](#integration). Meanwhile running packages go on, others
-that are ready start from the feature branch as it is then, and those that finish wait for it. A join that stops or fails ends the run with its `STOPPED
+that are ready start from the last checked commit, not from merges whose check is open, and those that finish wait for it. A join that stops or fails ends the run with its `STOPPED
 FOR:` sentence: nothing more starts, and the run waits for the sessions that are running.
 
 **The finish.** When every package is merged and no note is open, wavego runs the plan's full check set itself. Green:

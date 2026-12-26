@@ -89,6 +89,7 @@ func (m *fakeMerger) merge(ids ...core.PackageID) {
 		m.w.repo.mu.Lock()
 		m.w.repo.head = "m-" + string(id)
 		m.w.repo.mu.Unlock()
+		m.r.setCheckedHead("m-" + string(id))
 		m.r.emitData(core.EvPkgMerged, 1, id, core.PkgMergedData{Commit: "c" + string(id), Head: "m-" + string(id), By: core.MergedByCode})
 	}
 	m.groups <- ids

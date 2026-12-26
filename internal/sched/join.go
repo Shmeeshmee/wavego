@@ -232,8 +232,11 @@ const mergeConflicts = "conflicts (merge aborted)"
 // the join session that merged a package; without one wavego merged it.
 func (m *merger) publish(ids []core.PackageID, by map[core.PackageID]string) {
 	r := m.r
+	head, err := r.workRepo().Head(r.feature)
+	if err == nil {
+		r.setCheckedHead(head)
+	}
 	if len(ids) > 0 {
-		head, _ := r.workRepo().Head(r.feature)
 		for _, id := range ids {
 			who := by[id]
 			if who == "" {

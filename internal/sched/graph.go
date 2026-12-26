@@ -38,10 +38,11 @@ var (
 
 // graphShared is what a graph run's loop shares with the sessions it starts and with scores.
 type graphShared struct {
-	mu     sync.Mutex
-	merged map[core.PackageID]bool
-	past   []store.HistoryLine // the history, read once
-	read   bool
+	mu      sync.Mutex
+	merged  map[core.PackageID]bool
+	checked string              // see checkedHead
+	past    []store.HistoryLine // the history, read once
+	read    bool
 }
 
 // graphPhase is where a package of a graph run is.
@@ -133,6 +134,7 @@ func (gr *graphRun) begin(rp *resumePlan) {
 		run = append(run, id)
 	}
 	r.setGraphMerged(merged)
+	r.setCheckedHead(r.startHead(rp, gr.base))
 	r.emitData(core.EvBatchStarted, 1, "", core.BatchStartedData{Packages: run, BaseHead: gr.base, Held: held})
 	r.setBase(1, gr.base)
 	if len(held) > 0 {
@@ -579,6 +581,44 @@ func (r *runner) setGraphMerged(ids []core.PackageID) {
 	for _, id := range ids {
 		r.gr.merged[id] = true
 	}
+}
+
+// checkedHead is the commit of the feature branch a package starts from: the one after the last merge round that ended
+// well. The branch itself may be further: with merges whose check is not over, or that a join session still repairs.
+func (r *runner) checkedHead() (string, error) {
+	r.gr.mu.Lock()
+	head := r.gr.checked
+	r.gr.mu.Unlock()
+	if head != "" {
+		return head, nil
+	}
+	return r.d.Repo.Head(r.feature)
+}
+
+func (r *runner) setCheckedHead(head string) {
+	r.gr.mu.Lock()
+	defer r.gr.mu.Unlock()
+	r.gr.checked = head
+}
+
+// startHead is the checked commit when the graph starts or is resumed: the feature branch's head, with what the owner
+// may have committed there. Only when a wavego that was killed left a merge in the branch that was never checked is it
+// the head after the last round that was, else base, the commit before the run.
+func (r *runner) startHead(rp *resumePlan, base string) string {
+	unchecked := slices.ContainsFunc(rp.toMerge, func(id core.PackageID) bool {
+		commit := r.commitOf(id)
+		return commit != "" && r.d.Repo.Contains(r.feature, commit)
+	})
+	if !unchecked {
+		head, _ := r.d.Repo.Head(r.feature)
+		return head
+	}
+	if events, err := r.run.Events(); err == nil {
+		if head := readGraphEvents(events).checked; head != "" {
+			return head
+		}
+	}
+	return base
 }
 
 // graphBase is the commit package id of a graph run started from: the one its worktree was made from, else

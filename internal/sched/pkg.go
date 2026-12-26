@@ -465,9 +465,9 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	release := func() { _ = r.d.Queue.Release(lease, 0) }
 	from, hadBranch, err := r.feature, false, error(nil)
 	if r.plan.Graph {
-		// The commit, not the branch: a merge may move the branch before the worktree is made.
+		// The last checked commit, not the branch: a merge round may be at work on that.
 		hadBranch = r.d.Repo.BranchExists(branch)
-		from, err = r.d.Repo.Head(r.feature)
+		from, err = r.checkedHead()
 	}
 	created := false
 	if err == nil {

@@ -332,3 +332,58 @@ func TestRealGraphBriefHasWhatWasMerged(t *testing.T) {
 		}
 	}
 }
+
+// A package that starts while a merge is being checked starts from the last checked commit: the merge may be repaired or
+// given up (v2.33 SPEC G2, G3).
+func TestRealGraphStartsFromTheLastCheckedCommit(t *testing.T) {
+	rows := []string{"1.1\tA\t-", "1.2\tB\t-", "1.3\tC\t-", "1.4\tD\t1.1"}
+	w := newRealGraph(t, rows...)
+	in, out := filepath.Join(w.dir, "in"), filepath.Join(w.dir, "out")
+	w.mergeCheck("touch "+in+"; while ! test -e "+out+"; do sleep 0.01; done", rows...)
+	w.hold["1.2"], w.hold["1.3"] = make(chan struct{}), make(chan struct{})
+	o := w.opts()
+	o.Max = 1
+	ch := w.start(o)
+	w.created()
+	until(t, "the merge check", func() bool { _, err := os.Stat(in); return err == nil })
+	close(w.hold["1.2"])
+	until(t, "1.3", func() bool { st := w.runState(); return st.Pkg("1.3").Base != "" })
+	unchecked := git(t, w.root, "rev-parse", feature)
+	close(w.hold["1.3"])
+	writeFile(t, out, "")
+	if err := w.wait(ch); err != nil {
+		t.Fatalf("run: %v\n%s", err, w.out.String())
+	}
+	w.inBranch("1.1", "1.2", "1.3", "1.4")
+	st := w.runState()
+	first, third, last := st.Pkg("1.1").Base, st.Pkg("1.3").Base, st.Pkg("1.4").Base
+	if !w.repo.Contains(unchecked, st.Pkg("1.1").Commit) {
+		t.Fatal("1.1 was not in the branch when 1.3 started: the test shows nothing")
+	}
+	if third != first {
+		t.Errorf("1.3 started from %s, want %s; the branch was at %s, not checked", third, first, unchecked)
+	}
+	if !w.repo.Contains(last, st.Pkg("1.1").Commit) {
+		t.Errorf("1.4 started from %s, which does not have 1.1", last)
+	}
+}
+
+// After a wavego that was killed during a merge check, the branch's head is not taken for a checked one; a commit the
+// owner made there before the resume is.
+func TestStartHeadAfterAResume(t *testing.T) {
+	w := newResumeGraphWorld(t)
+	w.done("1.1")
+	w.merge("1.1")
+	checked := w.head(feature)
+	w.done("1.2")
+	if got := w.r.startHead(&resumePlan{toMerge: ids("1.2")}, w.base); got != checked {
+		t.Errorf("1.2 not in the branch: %s, want its head %s", got, checked)
+	}
+	git(t, w.r.work, "merge", "--quiet", "--no-ff", "-m", "cut off", w.repo.WorktreeBranch(prefix, "1.2"))
+	if got := w.r.startHead(&resumePlan{toMerge: ids("1.2")}, w.base); got != checked {
+		t.Errorf("1.2 merged and not checked: %s, want %s", got, checked)
+	}
+	if got := w.r.startHead(&resumePlan{}, w.base); got != w.head(feature) {
+		t.Errorf("nothing unchecked: %s, want the branch's head %s", got, w.head(feature))
+	}
+}
