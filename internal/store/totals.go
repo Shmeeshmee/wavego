@@ -19,7 +19,7 @@ import (
 func addPkg(t *core.Totals, p *HistoryPkg) {
 	t.Session += p.Duration
 	t.PeakMax = max(t.PeakMax, p.Peak)
-	if isIntegration(p.ID) {
+	if p.session() {
 		return
 	}
 	switch {

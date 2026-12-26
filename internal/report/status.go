@@ -48,15 +48,24 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 	if v.PR != nil {
 		fmt.Fprintf(w, "pull request %s\n", v.PR.URL)
 	}
+	if m := MergedText(s); m != "" {
+		fmt.Fprintln(w, m)
+	}
 	fmt.Fprintln(w)
 	if v.IsLand() {
 		return v.writeLandStatus(w)
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "BATCH\tPACKAGE\tSTATUS\tMODEL\tEFFORT\tTIME\tWAIT\tTOKENS\tCOST\tPEAK\tNOTE")
+	holds := HoldsUp(s)
 	for _, b := range s.Batches {
 		for _, p := range b.Packages {
 			note := v.pkgNote(p)
+			if g := GraphNote(s, p, holds); g != "" && note != "" {
+				note = g + ", " + note
+			} else if g != "" {
+				note = g
+			}
 			wait := "-"
 			if d, ok := v.Waits[p.ID]; ok {
 				wait = Dur(d)
@@ -71,6 +80,17 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 		if v.IsTest() {
 			continue // a test run never integrates (v2.24 X3)
 		}
+		for _, j := range b.Joins {
+			note, ss := JoinWhy(j.Why), j.Session
+			if f := joinFailed(j); f != "" {
+				note += "; failed: " + f
+			} else if j.Head != "" {
+				note += ", " + short(j.Head)
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, joinName(j.K), JoinResult(j, v.Active()), dash(ss.Model),
+				dash(ss.Effort), Dur(ss.Total(now)), Tokens(ss.Usage.Total()), UsageCost(ss.Usage), Bytes(ss.PeakBytes), note)
+		}
+		name := SessionName(s, core.IntegrationPkg(b.N))
 		status, note := v.integrationResult(b), ""
 		if f, ok := v.IntFail[b.N]; ok {
 			note = failedAt(f.Stage, f.Reason)
@@ -78,11 +98,11 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 			note = short(b.Head)
 		}
 		if b.Integration == nil {
-			fmt.Fprintf(tw, "%d\t%s\t%s\t-\t-\t-\t-\t-\t-\t-\t%s\n", b.N, core.IntegrationPkg(b.N), status, dash(note))
+			fmt.Fprintf(tw, "%d\t%s\t%s\t-\t-\t-\t-\t-\t-\t-\t%s\n", b.N, name, status, dash(note))
 			continue
 		}
 		in := b.Integration
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, core.IntegrationPkg(b.N), status, dash(in.Model),
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, name, status, dash(in.Model),
 			dash(in.Effort), Dur(in.Duration), Tokens(in.Usage.Total()), UsageCost(in.Usage), Bytes(in.PeakBytes), dash(note))
 	}
 	return tw.Flush()
@@ -226,6 +246,7 @@ type BatchDoc struct {
 	Head        string      `json:"head,omitempty"`
 	Packages    []PkgDoc    `json:"packages"`
 	Integration *SessionDoc `json:"integration,omitempty"`
+	Joins       []JoinDoc   `json:"joins,omitempty"` // a graph run's join sessions (v2.33)
 }
 
 // PkgDoc is one package in a StatusDoc.
@@ -245,6 +266,12 @@ type PkgDoc struct {
 	Uncapped bool `json:"uncapped,omitempty"`
 	// Question is what a package in question asked, with its id in the owner's inbox (v2.12 SPEC Q11).
 	Question *QuestionDoc `json:"question,omitempty"`
+	// A graph run's package (v2.33 SPEC G5): what it still waits on, how many wait on it, directly or not, and
+	// whether and when it was merged.
+	WaitsOn  []core.PackageID `json:"waits_on,omitempty"`
+	HoldsUp  int              `json:"holds_up,omitempty"`
+	Merged   bool             `json:"merged,omitempty"`
+	MergedAt *time.Time       `json:"merged_at,omitempty"`
 }
 
 // QuestionDoc is the open question of a package in a PkgDoc.
@@ -293,12 +320,18 @@ func (v *View) Doc(now time.Time) StatusDoc {
 		t := v.Test()
 		d.Kind, d.Test = core.RunKindTest, &t
 	}
+	holds := HoldsUp(s)
 	for _, b := range s.Batches {
 		bd := BatchDoc{N: b.N, Status: b.Status, PreHead: b.PreHead, Head: b.Head, Packages: []PkgDoc{}}
 		for _, p := range b.Packages {
 			pd := PkgDoc{ID: p.ID, Status: p.Status, Stage: p.Stage, Reason: p.Reason,
 				Commit: p.Commit, WaitedMS: v.Waits[p.ID].Milliseconds(), TookMS: pkgTime(p, now).Milliseconds(),
-				Session: sessionDoc(p.Session), RateLimited: p.RateLimited, Resumes: v.Resumes[p.ID], Uncapped: v.Uncapped[p.ID]}
+				Session: sessionDoc(p.Session), RateLimited: p.RateLimited, Resumes: v.Resumes[p.ID], Uncapped: v.Uncapped[p.ID],
+				WaitsOn: WaitsOn(s, p), HoldsUp: holds[p.ID], Merged: p.Merged}
+			if !p.MergedAt.IsZero() {
+				at := p.MergedAt
+				pd.MergedAt = &at
+			}
 			if p.Status == core.PkgQuestion && p.Question != nil {
 				pd.Question = &QuestionDoc{ID: QuestionID(v.ID, p.ID), Questions: p.Question.Questions, Default: p.Question.Default}
 			}
@@ -308,6 +341,7 @@ func (v *View) Doc(now time.Time) StatusDoc {
 			sd := sessionDoc(*b.Integration)
 			bd.Integration = &sd
 		}
+		bd.Joins = v.joinDocs(b.Joins)
 		d.Batches = append(d.Batches, bd)
 	}
 	return d
@@ -463,7 +497,7 @@ func ActiveTotalsLine(t core.Totals, running int, questions ...int) string {
 	return line
 }
 
-// Running is how many sessions of a run are running now: its packages running and its integrations under way.
+// Running is how many sessions of a run are running now: its packages running and its integrations and joins under way.
 func Running(s core.RunState) int {
 	n := 0
 	for _, b := range s.Batches {
@@ -474,6 +508,11 @@ func Running(s core.RunState) int {
 		}
 		if b.Status == core.BatchIntegrating {
 			n++
+		}
+		for _, j := range b.Joins {
+			if j.Status == core.JoinRunning {
+				n++
+			}
 		}
 	}
 	return n

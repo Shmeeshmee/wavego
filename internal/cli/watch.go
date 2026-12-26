@@ -319,10 +319,13 @@ func runLines(r watchRun, now time.Time, width int, color bool) []string {
 	return append(lines, packageTable(v, now, width, color)...)
 }
 
-// batchOf is "batch 2 of 3": the first batch not done, of all.
+// batchOf is "batch 2 of 3": the first batch not done, of all; for a graph run "2 of 6 packages merged".
 func batchOf(s core.RunState) string {
 	if len(s.Batches) == 0 {
 		return "no batch yet"
+	}
+	if m := report.MergedText(s); m != "" {
+		return m
 	}
 	n := s.Batches[len(s.Batches)-1].N
 	for _, b := range s.Batches {
@@ -407,20 +410,33 @@ const (
 )
 
 // packageTable is one row per package (and per integration under way): batch, package, state, time, current
-// tool, tokens and peak memory.
+// tool, tokens and peak memory. In a graph run the tool column of a package without a session says what it waits
+// on or that it waits for its merge, and how many it holds up; that of a join says why it started.
 func packageTable(v *report.View, now time.Time, width int, color bool) []string {
 	tools := currentTools(v.Events)
 	head := []string{"BATCH", "PACKAGE", "STATE", "TIME", "TOOL", "TOKENS", "MEMORY"}
 	const toolCol, stateCol = 4, 2
 	var rows [][]string
+	holds := report.HoldsUp(v.State)
 	for _, b := range v.State.Batches {
 		for _, p := range b.Packages {
 			tool := "-"
 			if p.Status == core.PkgRunning && tools[p.ID] != "" {
 				tool = tools[p.ID]
+			} else if note := report.GraphNote(v.State, p, holds); note != "" {
+				tool = note
 			}
 			rows = append(rows, []string{fmt.Sprint(b.N), string(p.ID), p.Status, report.Dur(pkgTime(p, now)), tool,
 				report.Tokens(p.Session.Usage.Total()), report.Bytes(p.Session.PeakBytes)})
+		}
+		for _, j := range b.Joins {
+			id, state := core.JoinPkg(j.K), report.JoinResult(j, v.Active())
+			tool := report.JoinWhy(j.Why)
+			if state == core.PkgRunning && tools[id] != "" {
+				tool = tools[id]
+			}
+			rows = append(rows, []string{fmt.Sprint(b.N), report.SessionName(v.State, id), state, report.Dur(j.Session.Total(now)), tool,
+				report.Tokens(j.Session.Usage.Total()), report.Bytes(j.Session.PeakBytes)})
 		}
 		if b.Status == "integrating" || b.Integration != nil {
 			in, state, took := core.SessionState{}, core.PkgRunning, "-"
@@ -435,7 +451,7 @@ func packageTable(v *report.View, now time.Time, width int, color bool) []string
 			if state == core.PkgRunning && tools[id] != "" {
 				tool = tools[id]
 			}
-			rows = append(rows, []string{fmt.Sprint(b.N), string(id), state, took, tool,
+			rows = append(rows, []string{fmt.Sprint(b.N), report.SessionName(v.State, id), state, took, tool,
 				report.Tokens(in.Usage.Total()), report.Bytes(in.PeakBytes)})
 		}
 	}
