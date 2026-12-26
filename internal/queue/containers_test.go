@@ -478,3 +478,33 @@ func TestQueueFileBeforeContainers(t *testing.T) {
 		}
 	}
 }
+
+// The lease of a run's shared services is in use until its release: no time, no waiting request and no guard makes it
+// a spare stack, whatever SetIdle said. It counts as one of the stacks at once.
+func TestSharedServicesAreNeverSpare(t *testing.T) {
+	e := newEnv(t, 40*G, 64*G)
+	q := e.open(t, 100)
+	q.SetContainers(1, time.Minute)
+	id := admitted(t, e, q, "run-a", string(SharedPkg))
+	setIdle(t, q, id, e.clock.Now(), time.Time{})
+	wait := enqStack(t, e, q, "run-b", "2.1", 2*G, 0)
+	e.clock.Advance(2 * time.Minute)
+	if ok, why, err := q.TryAdmit(wait); ok || err != nil || !strings.Contains(why, "containers.max") {
+		t.Fatalf("admitted %v: %s %v", ok, why, err)
+	}
+	if got := toStop(t, q, 100); got != "" {
+		t.Fatalf("named for stopping: %s", got)
+	}
+	if adm, err := q.Admitted(); err != nil || len(adm) != 0 {
+		t.Fatalf("the guard may choose %+v, %v", adm, err)
+	}
+	if err := q.RequestStop(id, "run-b"); err == nil {
+		t.Fatal("the guard could ask for its stop")
+	}
+	if err := q.Release(id, 0); err != nil {
+		t.Fatal(err)
+	}
+	if ok, why, err := q.TryAdmit(wait); !ok || err != nil {
+		t.Fatalf("still waits after the release: %s %v", why, err)
+	}
+}
