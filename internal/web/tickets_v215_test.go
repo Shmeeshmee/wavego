@@ -42,22 +42,20 @@ func TestTicketsPageJiraKeyNextToGitHub(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	seedMixedTickets(t, f)
-	body := f.page(t, "/tickets", "<th>Source</th>",
-		`<a href="https://example.atlassian.net/browse/APP-12">APP-12</a>`,
-		`<a href="https://github.com/acme/lib/issues/7">#7</a>`)
-	jira := rowOf(t, body, "APP-12</a>")
-	if !strings.Contains(jira, `<td class="source">Jira</td>`) || strings.Contains(jira, "#10042") {
+	body := f.page(t, "/tickets", `<a class="heading-title" href="https://example.atlassian.net/browse/APP-12">Fix the export</a>`)
+	jira := rowOf(t, body, "browse/APP-12")
+	if !strings.Contains(jira, `<span class="heading-sub">APP-12 · Jira</span>`) || strings.Contains(jira, "#10042") {
 		t.Errorf("the Jira row: %s", jira)
 	}
 	// a Jira issue's address is not GitHub's: the pull request is shown without a guessed link
 	if !strings.Contains(jira, "<td>#40</td>") {
 		t.Errorf("the Jira row's pull request: %s", jira)
 	}
-	gh := rowOf(t, body, "#7</a>")
-	if !strings.Contains(gh, `<td class="source">GitHub</td>`) || !strings.Contains(gh, `<a href="https://github.com/acme/lib/pull/9">#9</a>`) {
+	gh := rowOf(t, f.page(t, "/tickets?tab=closed", `<a class="heading-title" href="https://github.com/acme/lib/issues/7">Speed up parsing</a>`), "issues/7")
+	if !strings.Contains(gh, `<span class="heading-sub">#7 · GitHub</span>`) || !strings.Contains(gh, `<a href="https://github.com/acme/lib/pull/9">#9</a>`) {
 		t.Errorf("the GitHub row: %s", gh)
 	}
-	if !strings.Contains(body, `colspan="8"`) {
+	if !strings.Contains(body, `colspan="5"`) {
 		t.Error("the totals row does not span the columns before the cost")
 	}
 

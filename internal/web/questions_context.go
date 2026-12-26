@@ -84,7 +84,7 @@ func (c *questionContext) hidden(q core.Question) (own, out bool) {
 	}
 	if q.Kind == core.QuestionTicket {
 		if t, ok := c.ticket(q.Project, q.Issue); ok {
-			return false, c.set.Has(hidden.Item{Kind: hidden.Ticket, Project: q.Project, ID: hidden.TicketID(t.Source, t.Number, t.Key)})
+			return false, c.set.HidesTicket(q.Project, hidden.TicketID(t.Source, t.Number, t.Key), string(t.State))
 		}
 	}
 	return false, false

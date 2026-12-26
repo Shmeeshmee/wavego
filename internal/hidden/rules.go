@@ -56,6 +56,14 @@ func QuestionRule(kind string) error {
 	return fmt.Errorf("a question of kind %q cannot be removed", kind)
 }
 
+// TicketRule is nil when a ticket in this state (core.TicketState) may be removed, else says why not.
+func TicketRule(state string) error {
+	if state == "running" || state == "merging" {
+		return fmt.Errorf("the ticket is %s; it can be removed once that has ended", state)
+	}
+	return nil
+}
+
 // TicketID is the Item.ID of a ticket: "github:19", or "jira:APP-12" with its key. Without a source a key
 // says Jira, as in a ticket written before the source was kept, and a number GitHub.
 func TicketID(source string, number int, key string) string {
@@ -80,6 +88,11 @@ func (s Set) HidesRun(id, status string) bool {
 // HidesFlow reports whether the flow is left out of the board: removed, and not active.
 func (s Set) HidesFlow(id, status string) bool {
 	return !FlowActive(status) && s.Has(Item{Kind: Flow, ID: id})
+}
+
+// HidesTicket reports whether the ticket (id: TicketID) is left out of the board: removed, and not worked on now.
+func (s Set) HidesTicket(project, id, state string) bool {
+	return TicketRule(state) == nil && s.Has(Item{Kind: Ticket, Project: project, ID: id})
 }
 
 // HidesPlan reports whether a stored plan is left out of the board: removed, with no active run (run, as in

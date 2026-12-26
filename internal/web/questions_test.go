@@ -168,15 +168,12 @@ func TestQuestionsBadge(t *testing.T) {
 	}
 }
 
-// TestQuestionsSections: the run page (above its report) and the Tickets page hold the questions part the
-// script fills, of that run and of tickets.
+// TestQuestionsSections: the run page holds, above its report, the questions part the script fills.
 func TestQuestionsSections(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	f.page(t, "/runs/"+f.ids[0], `<section id="run-questions" class="questions-part" data-questions="run" data-run="`+f.ids[0]+`" hidden></section>
 <section id="report">`,
-		`<link rel="stylesheet" href="/static/questions.css">`)
-	f.page(t, "/tickets", `<div class="questions-part" id="ticket-questions" data-questions="kind" data-kind="ticket" hidden></div>`,
 		`<link rel="stylesheet" href="/static/questions.css">`)
 }
 

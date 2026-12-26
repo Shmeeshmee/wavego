@@ -66,8 +66,8 @@ func seedTestRun(t *testing.T, f *fixture) (string, string) {
 	return r.ID(), r.Dir()
 }
 
-// TestTestsPageList: /tests lists the test runs newest first with where, the commit, the areas and their
-// results, the findings count and the links to the runs it follows; plan runs are not on it.
+// TestTestsPageList: /tests lists the test runs newest first with what they tested and where, the commit,
+// the areas, the result in words and what they followed; plan runs are not on it.
 func TestTestsPageList(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -76,16 +76,13 @@ func TestTestsPageList(t *testing.T) {
 	f.clk.Advance(time.Hour)
 	newer, _ := seedTestRun(t, f)
 	body := f.page(t, "/tests", "<h1>Tests</h1>",
-		`<a href="/tests/`+newer+`">`+newer+`</a>`, `<a href="/tests/`+older+`">`+older+`</a>`,
-		"<td>staging</td>", `<code title="abcdef0123456789">abcdef0</code>`,
-		`auth <span class="badge badge-done">done</span>, checkout <span class="badge badge-done">done</span>`,
-		`<td class="num">2</td>`,
-		`deploy <a href="/runs/deploy-20261220-100000">deploy-20261220-100000</a>`,
-		`land <a href="/runs/land-20261220-090000">land-20261220-090000</a>`,
-		`flow <a href="/flows">flow-7</a>`,
-		`plan run <a href="/runs/wgo34-20261219-080000">wgo34-20261219-080000</a>`,
+		`<a class="heading-title" href="/tests/`+newer+`">Tested auth and checkout, staging</a>`, `href="/tests/`+older+`"`,
+		`<code title="abcdef0123456789">abcdef0</code>`,
+		`<span class="badge badge-done" title="done">auth</span><span class="badge badge-done" title="done">checkout</span>`,
+		`>2 findings, all filed</span>`,
+		`after flow <a class="link" href="/flows?flow=flow-7" title="flow-7">flow-7</a>`,
 		`<a href="/tests" class="here" aria-current="page">Tests</a>`)
-	if strings.Index(body, newer+"</a>") > strings.Index(body, older+"</a>") {
+	if strings.Index(body, "/tests/"+newer) > strings.Index(body, "/tests/"+older) {
 		t.Error("the test runs are not newest first")
 	}
 	if strings.Contains(body, f.ids[0]) {
@@ -111,13 +108,14 @@ func TestTestRunPage(t *testing.T) {
 	f := setup(t)
 	id, _ := seedTestRun(t, f)
 	files := "/tests/" + id + "/files/auth/"
-	body := f.page(t, "/tests/"+id, "Test run "+id, "AUTH-REPORT", "Login fails on submit", "<li>open /login</li>",
+	body := f.page(t, "/tests/"+id, `<h1><span class="heading">`, "Tested auth and checkout, staging", `<span class="heading-sub">`+id+`</span>`, "AUTH-REPORT", "Login fails on submit", "<li>open /login</li>",
 		"the dashboard", "a 500 page", `<img src="`+files+`shots/login.png" alt="shots/login.png"`,
 		`<a href="`+files+`logs/server.log">logs/server.log</a>`, "SERVER-LOG-LINE",
 		`filed: <a href="https://github.com/acme/app/issues/30">`,
 		`seen again: <a href="https://github.com/acme/app/issues/31">`,
 		"missing.png: not in the run's folder", "no findings",
-		`deploy <a href="/runs/deploy-20261220-100000">`, `<a href="/tests" class="here" aria-current="page">Tests</a>`)
+		`deploy <a class="link" href="/runs/deploy-20261220-100000"`, `land <a class="link" href="/runs/land-20261220-090000"`,
+		`flow <a class="link" href="/flows?flow=flow-7"`, `plan run <a class="link" href="/runs/wgo34-20261219-080000"`, `<a href="/tests" class="here" aria-current="page">Tests</a>`)
 	// the first finding's issue is #30, the second's #31
 	if i, j := strings.Index(body, "Login fails on submit"), strings.Index(body, "issues/30"); i < 0 || j < i ||
 		j > strings.Index(body, "Slow profile") {

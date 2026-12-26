@@ -36,26 +36,21 @@ func TestTicketsPageRows(t *testing.T) {
 	f := setup(t)
 	seedTickets(t, f)
 	body := f.page(t, "/tickets",
-		`<a href="https://github.com/acme/example-app/issues/12">#12</a>`, "Fix the login page",
-		`<td title="/src/example-app">example-app</td>`, "review",
+		`<a class="heading-title" href="https://github.com/acme/example-app/issues/12">Fix the login page</a>`,
+		`<td title="/src/example-app">`, ">review</span>", `<span class="heading-sub">#12 · GitHub</span>`,
 		`<a href="/runs/issue-12-run">issue-12-run</a>`, `<a href="https://github.com/acme/example-app/pull/40">#40</a>`,
-		"$1.25", "question", "waits for an answer", `<a href="https://github.com/acme/other-lib/pull/9">#9</a>`,
-		"Total of 3 tickets", "$3.75", `<h1>Tickets</h1>`)
-	// newest update first: #12, #7, #3
-	i12, i7, i3 := strings.Index(body, "#12</a>"), strings.Index(body, "#7</a>"), strings.Index(body, "#3</a>")
-	if i12 < 0 || i7 < 0 || i3 < 0 || i12 > i7 || i7 > i3 {
-		t.Errorf("rows not newest first: %d %d %d", i12, i7, i3)
+		"$1.25", ">question</span>", "waits for an answer", "Total of 2 tickets", `<h1>Tickets</h1>`)
+	f.page(t, "/tickets?tab=closed", `<a href="https://github.com/acme/other-lib/pull/9">#9</a>`, "Total of 1 ticket<", "$2.50")
+	// newest update first: #12, #3
+	if i12, i3 := strings.Index(body, "issues/12"), strings.Index(body, "issues/3"); i12 < 0 || i3 < i12 {
+		t.Errorf("rows not newest first: %d %d", i12, i3)
 	}
-	// merge label yes for #12, no for the others; no pull request is a dash
-	row3 := body[i3:]
-	row3 = row3[:strings.Index(row3, "</tr>")]
-	if !strings.Contains(row3, "<td>no</td>") || !strings.Contains(row3, "<td>-</td>") {
-		t.Errorf("row of #3: %s", row3)
+	// merge label yes for #12, no for #3; a cell with nothing is empty
+	if row := rowOf(t, body, "issues/3"); !strings.Contains(row, "<td>no</td>") || !strings.Contains(row, "<td></td>") {
+		t.Errorf("row of #3: %s", row)
 	}
-	row12 := body[i12:]
-	row12 = row12[:strings.Index(row12, "</tr>")]
-	if !strings.Contains(row12, "<td>yes</td>") {
-		t.Errorf("row of #12: %s", row12)
+	if row := rowOf(t, body, "issues/12"); !strings.Contains(row, "<td>yes</td>") {
+		t.Errorf("row of #12: %s", row)
 	}
 }
 
