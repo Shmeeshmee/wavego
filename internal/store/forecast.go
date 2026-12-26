@@ -126,7 +126,7 @@ func endedSamples(lines []*HistoryLine, self string, at time.Time, kind string, 
 
 // graphOf is what each package of a graph run waits on (v2.33); nil for a run with batches.
 func graphOf(l *HistoryLine) map[core.PackageID][]core.PackageID {
-	g := l.Graph()
+	g := l.Graph
 	if g == nil {
 		return nil
 	}
@@ -465,6 +465,19 @@ func graphItems(l *HistoryLine, after map[core.PackageID][]core.PackageID, st *c
 		items = append(items, finish)
 	}
 	return items, waiting
+}
+
+// History is every line of the history, in the order of the file.
+func (s *Store) History() ([]HistoryLine, error) {
+	h, err := s.readHistory()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HistoryLine, 0, len(h.order))
+	for _, id := range h.order {
+		out = append(out, h.byID[id])
+	}
+	return out, nil
 }
 
 // historyLines is every line of h, in the order of the file.

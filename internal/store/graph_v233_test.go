@@ -44,6 +44,12 @@ func joinsPast(t *testing.T) HistoryLine {
 		map[string][]string{"1": {}})
 }
 
+// withGraph makes l the line of a graph run.
+func withGraph(l HistoryLine, g map[string][]string) HistoryLine {
+	l.Graph = g
+	return l
+}
+
 func graphStore(t *testing.T, lines ...HistoryLine) (*Store, *core.FakeClock) {
 	t.Helper()
 	home := t.TempDir()
@@ -138,7 +144,6 @@ func newGraphRun(t *testing.T, st *Store, clk *core.FakeClock) *graphRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withGraph(HistoryLine{RunSummary: core.RunSummary{ID: r.ID()}}, map[string][]string{"1": {}, "2": {"1"}, "3": {"1"}, "4": {"2", "3"}})
 	g := &graphRun{t, st, clk, r}
 	ids := []core.PackageID{"1", "2", "3", "4"}
 	g.at(0, core.EvRunStarted, 0, "", core.RunStartedData{Project: "example-app", Prefix: "g", Max: 2, Batches: [][]core.PackageID{ids},

@@ -1049,7 +1049,7 @@ func (s *server) queuePositions() map[string]int {
 	return pos
 }
 
-// leases returns the queue's leases, running first, then waiting in the order they were enqueued.
+// leases returns the queue's leases, running first, then waiting in the order the queue serves them.
 func (s *server) leases() ([]core.Lease, error) {
 	q, err := s.openQueue()
 	if err != nil {
@@ -1071,17 +1071,14 @@ func (s *server) openQueue() (core.Queue, error) {
 	return q, nil
 }
 
-// snapshot reads the leases of q, running first, then waiting in the order they were enqueued.
+// snapshot reads the leases of q, running first, then waiting in the order the queue serves them.
 func snapshot(q core.Queue) ([]core.Lease, error) {
 	ls, err := q.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("read the queue: %w", err)
 	}
 	sort.SliceStable(ls, func(i, j int) bool {
-		if (ls[i].State == "queued") != (ls[j].State == "queued") {
-			return ls[j].State == "queued"
-		}
-		return ls[i].EnqueuedAt.Before(ls[j].EnqueuedAt)
+		return ls[i].State != "queued" && ls[j].State == "queued"
 	})
 	return ls, nil
 }

@@ -36,7 +36,7 @@ func TestDryRunGraph(t *testing.T) {
 			"longest chain: 0.1 > 1.1 > 2.1, 30m\n" +
 			"at most 2 package(s) can run at once\n" +
 			"time with 2 session(s) at once: 30m, without the merges\n" +
-			"too few past packages to estimate from: every package counts as 10m\n",
+			"no past packages to estimate from: every package counts as 10m\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dry run lacks %q:\n%s", want, out)

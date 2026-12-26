@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 )
@@ -21,8 +20,8 @@ import (
 // are undone.
 const rolledBack = "rolled back:"
 
-// graphRun reports whether a run was started as a graph: its run.started says so, else its copy of the plan.
-func graphRun(run core.Run, st *core.RunState) bool {
+// isGraphRun reports whether a run was started as a graph: its run.started says so, else its copy of the plan.
+func isGraphRun(run core.Run, st *core.RunState) bool {
 	if st.Graph != nil {
 		return true
 	}
@@ -39,7 +38,7 @@ func copiedPlan(run core.Run) (*core.Plan, error) {
 // be the ones they started with (SPEC D4), and sets the run's one batch.
 func (r *runner) graphPlan(st *core.RunState, run core.Run, events []core.Event) error {
 	switch {
-	case !graphRun(run, st):
+	case !isGraphRun(run, st):
 		return core.UsageErr(fmt.Errorf("RUN.tsv has an after column now, but run %s was started with batches; take the column out, then resume, "+
 			"or start a new run with `wavego run %s --replace`", r.id, r.plan.Dir))
 	case !r.plan.Graph:
@@ -270,7 +269,13 @@ func (r *runner) resumeGraph(st *core.RunState, run core.Run, events []core.Even
 		rp.first = 2 // the finishing session is done too: only the push and the pull request are left
 		return rp, nil
 	}
-	rp.openNotes = r.openNotes(run, g, rp)
+	var done []core.PackageID
+	for _, id := range ids {
+		if rp.modes[id].skip {
+			done = append(done, id)
+		}
+	}
+	rp.openNotes = r.openNotesOf(run, g, nil, done)
 	r.resumeExtra().asked = asked
 	return rp, nil
 }
@@ -354,129 +359,6 @@ func (r *runner) abortHalfMerge() error {
 	r.resumeExtra().halfMerge = ""
 	r.notes = append(r.notes, fmt.Sprintf("the merge of %s was cut off when the run ended; it was aborted and is made again", id))
 	return wr.checkClean("")
-}
-
-// openNotes are the integration notes of the done packages that no join session which finished well, and is still
-// in the feature branch, has in its notes.txt.
-func (r *runner) openNotes(run core.Run, g graphEvents, rp *resumePlan) []string {
-	ids := r.batches[0]
-	applied := map[resumeNoteKey]bool{}
-	for k, head := range g.joins {
-		if head != "" && !r.d.Repo.Contains(r.feature, head) {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(core.JoinDir(run.Dir(), k), "notes.txt"))
-		if err != nil {
-			if !os.IsNotExist(err) {
-				r.notes = append(r.notes, fmt.Sprintf("the notes %s applied cannot be read, so they count as open: %v", core.JoinPkg(k), err))
-			}
-			continue
-		}
-		for _, n := range parseResumeNotes(string(b), ids) {
-			applied[n] = true
-		}
-	}
-	var open []string
-	for _, id := range ids {
-		if !rp.modes[id].skip {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(run.Dir(), "packages", string(id), "report.md"))
-		if err != nil {
-			continue
-		}
-		for _, n := range reportResumeNotes(id, string(b)) {
-			if !applied[n] {
-				open = append(open, n.String())
-			}
-		}
-	}
-	return open
-}
-
-// resumeNoteKey is one integration note of a package, its text on one line with single spaces.
-type resumeNoteKey struct {
-	id   core.PackageID
-	text string
-}
-
-// String is the note as wiring notes are written too: "<pkg>: integration: <text>".
-func (n resumeNoteKey) String() string { return string(n.id) + ": integration: " + n.text }
-
-const integrationKey = "integration:"
-
-// cutIntegration drops "integration:" from the start of s, in any case.
-func cutIntegration(s string) (string, bool) {
-	if len(s) >= len(integrationKey) && strings.EqualFold(s[:len(integrationKey)], integrationKey) {
-		return strings.TrimSpace(s[len(integrationKey):]), true
-	}
-	return s, false
-}
-
-// reportResumeNotes returns the integration notes of a package's report, each with its indented continuation
-// lines; one that says only "none" is left out.
-func reportResumeNotes(id core.PackageID, report string) []resumeNoteKey {
-	var notes []resumeNoteKey
-	in := false
-	for _, l := range strings.Split(brief.Digest(report), "\n") {
-		if l == "" {
-			continue
-		}
-		if l[0] == ' ' || l[0] == '\t' {
-			if in {
-				notes[len(notes)-1].text += " " + l
-			}
-			continue
-		}
-		text, ok := cutIntegration(l)
-		if in = ok; ok {
-			notes = append(notes, resumeNoteKey{id, text})
-		}
-	}
-	return tidyResumeNotes(notes)
-}
-
-// parseResumeNotes reads a join's notes.txt: "<pkg>: integration: <text>" per note, where a list mark before it, a
-// missing "integration:" and lines that continue a note are accepted.
-func parseResumeNotes(text string, ids []core.PackageID) []resumeNoteKey {
-	var notes []resumeNoteKey
-	var cur core.PackageID
-	for _, l := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "-* "))
-		starts := false
-		for _, id := range ids {
-			if rest, ok := strings.CutPrefix(t, string(id)+":"); ok {
-				cur, t, starts = id, strings.TrimSpace(rest), true
-				break
-			}
-		}
-		if rest, ok := cutIntegration(t); ok {
-			t, starts = rest, true
-		}
-		switch {
-		case cur == "" || t == "" && !starts:
-		case starts:
-			notes = append(notes, resumeNoteKey{cur, t})
-		default:
-			notes[len(notes)-1].text += " " + t
-		}
-	}
-	return tidyResumeNotes(notes)
-}
-
-// tidyResumeNotes puts each note on one line and drops the empty ones, those that say "none" and repeated ones.
-func tidyResumeNotes(notes []resumeNoteKey) []resumeNoteKey {
-	var out []resumeNoteKey
-	seen := map[resumeNoteKey]bool{}
-	for _, n := range notes {
-		n.text = strings.Join(strings.Fields(n.text), " ")
-		if n.text == "" || strings.EqualFold(strings.TrimRight(n.text, "."), "none") || seen[n] {
-			continue
-		}
-		seen[n] = true
-		out = append(out, n)
-	}
-	return out
 }
 
 // printResumeGraph tells what a resume of a graph run would do with each package.

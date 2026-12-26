@@ -457,18 +457,27 @@ func sz(n int64) string {
 // that all have a score go by it, the highest first (v2.33 SPEC G4). A request of another run, or one without a
 // score, keeps its place: nothing that came later goes before it.
 func waiting(leases []entry) []entry {
-	var out []entry
+	return waitingOf(leases, func(e entry) core.Lease { return e.Lease })
+}
+
+// Waiting is the queued leases of the queue's file in the order they are served.
+func Waiting(leases []core.Lease) []core.Lease {
+	return waitingOf(leases, func(l core.Lease) core.Lease { return l })
+}
+
+func waitingOf[T any](leases []T, of func(T) core.Lease) []T {
+	var out []T
 	for _, e := range leases {
-		if e.State == StateQueued {
+		if of(e).State == StateQueued {
 			out = append(out, e)
 		}
 	}
 	for i := 0; i < len(out); {
 		j := i + 1
-		for out[i].Score > 0 && j < len(out) && out[j].Score > 0 && out[j].RunID == out[i].RunID {
+		for of(out[i]).Score > 0 && j < len(out) && of(out[j]).Score > 0 && of(out[j]).RunID == of(out[i]).RunID {
 			j++
 		}
-		slices.SortStableFunc(out[i:j], func(a, b entry) int { return cmp.Compare(b.Score, a.Score) })
+		slices.SortStableFunc(out[i:j], func(a, b T) int { return cmp.Compare(of(b).Score, of(a).Score) })
 		i = j
 	}
 	return out

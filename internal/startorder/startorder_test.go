@@ -101,11 +101,11 @@ func TestEstimates(t *testing.T) {
 	if !reflect.DeepEqual(o.Est, want) || o.Sampled["3"] {
 		t.Errorf("estimates %v, sampled %v", o.Est, o.Sampled)
 	}
-	if got := o.Lines(3); got[len(got)-1] != "1 of 3 packages have too few past packages: they count as the median of the others" {
+	if got := o.Lines(3); got[len(got)-1] != "1 of 3 packages have no past packages: they count as the median of the others" {
 		t.Errorf("lines %q", got)
 	}
 	o = of(t, p, nil)
-	if got := o.Lines(3); o.Est["1"] != Default || got[len(got)-1] != "too few past packages to estimate from: every package counts as 10m" {
+	if got := o.Lines(3); o.Est["1"] != Default || got[len(got)-1] != "no past packages to estimate from: every package counts as 10m" {
 		t.Errorf("no history: %v, %q", o.Est, got)
 	}
 }

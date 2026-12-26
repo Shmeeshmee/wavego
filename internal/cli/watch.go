@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -235,12 +234,7 @@ func readWatchQueue(now time.Time) watchQueueState {
 	if f.Pause != nil && f.Pause.Until.After(now) {
 		q.Paused, q.Until, q.PauseReason = true, f.Pause.Until, f.Pause.Reason
 	}
-	for _, l := range f.Leases {
-		if l.State == queue.StateQueued {
-			q.Waiting = append(q.Waiting, l)
-		}
-	}
-	sort.SliceStable(q.Waiting, func(i, j int) bool { return q.Waiting[i].EnqueuedAt.Before(q.Waiting[j].EnqueuedAt) })
+	q.Waiting = queue.Waiting(f.Leases)
 	return q
 }
 

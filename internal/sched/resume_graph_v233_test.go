@@ -2,7 +2,6 @@ package sched
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -604,24 +603,5 @@ func TestResumeGraphUnhold(t *testing.T) {
 	w.standIn(r, rp)
 	if st := w.runState(); w.sessions() != "1.1 1.2" || !st.Pkg("1.1").Unheld {
 		t.Errorf("sessions %q", w.sessions())
-	}
-}
-
-func TestResumeGraphNotes(t *testing.T) {
-	ids := []core.PackageID{"1.1", "1.10"}
-	report := "STATUS: done\n- integration: add  a\n   to b\nwiring: x\n  not this\nINTEGRATION: None.\nintegration: add a\nintegration: add a\n"
-	got := fmt.Sprint(reportResumeNotes("1.1", report))
-	if want := "[1.1: integration: add a to b 1.1: integration: add a]"; got != want {
-		t.Errorf("report notes %s", got)
-	}
-	for text, want := range map[string]string{
-		"1.1: integration: add a\n   to b\n1.10: integration: c\n": "[1.1: integration: add a to b 1.10: integration: c]",
-		"- 1.10: add a\n* 1.1: none\n":                             "[1.10: integration: add a]",
-		"1.1:\n- integration: a\n- integration: b\n":               "[1.1: integration: a 1.1: integration: b]",
-		"some text\n": "[]",
-	} {
-		if got := fmt.Sprint(parseResumeNotes(text, ids)); got != want {
-			t.Errorf("%q: %s, want %s", text, got, want)
-		}
 	}
 }

@@ -51,6 +51,11 @@ it. `resume` takes `--max`, `--detach`, `--dry-run`, `--no-push`, `--timeout`, `
 `--trust-git`, `--reload-plan`, `--unhold`, `--budget` and `--note <text>` (a note for the sessions of this resume, see
 "Questions"). `resume`, `rollback` and `run --after` also work when wavego is started from a linked worktree.
 
+In a run of a graph plan (RUN.tsv with an `after` column), `rollback` goes back to the commit before the run and refuses
+`--batch 2` or higher: single joins cannot be undone. The next `resume` merges the finished packages again without
+running them. A `resume` refuses when the row of a package that has started is changed or gone in RUN.tsv; rows of
+packages that have not started may change.
+
 What `--detach` starts (`run`, `resume`, `land`) runs in a systemd user service of its own and the start message names
 it, `(unit wavego-<run-id>)`; without a user manager it starts as a plain background process, the message gives its
 `(pid N)` and a warning says that it stops if the starter's unit stops. See [Detached runs](DESIGN.md#detached-runs).

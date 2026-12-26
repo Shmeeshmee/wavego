@@ -99,3 +99,18 @@ func TestScoreOvertaking(t *testing.T) {
 	e.clock.Advance(OvertakeLimit)
 	mustWait(t, q, small2, "longest chain first: behind "+head+" (r1 head), which has waited 10m0s for memory; nothing passes it now")
 }
+
+// Waiting gives a reader of the queue's file the order the queue serves.
+func TestWaitingOrder(t *testing.T) {
+	l := func(id, run, state string, score int64) core.Lease {
+		return core.Lease{ID: id, State: state, LeaseRequest: core.LeaseRequest{RunID: run, Score: score}}
+	}
+	got := ""
+	for _, w := range Waiting([]core.Lease{l("a", "r1", StateQueued, 10), l("b", "r1", StateRunning, 90), l("c", "r1", StateQueued, 30),
+		l("d", "r2", StateQueued, 0), l("e", "r1", StateQueued, 99)}) {
+		got += w.ID
+	}
+	if got != "cade" {
+		t.Errorf("order %q, want cade", got)
+	}
+}

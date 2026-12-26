@@ -18,15 +18,16 @@ func TestPlanPutGraph(t *testing.T) {
 		}
 		return out
 	}
+	// The fixture's past packages took a minute each.
 	head := "# prefix: demo\n# merge-check: make check\n# package\ttitle\tafter\n1.1\tA\t-\n1.2\tB\t1.1\n"
 	const implied = "package 1.3 is after 1.1, which 1.2 already waits on"
 	out := put(head + "1.3\tC\t1.1\n")
-	if !strings.Contains(out, `"graph":{"longest_chain":["1.1","1.2"],"longest_time":"20m","at_once":2}`) ||
+	if !strings.Contains(out, `"graph":{"longest_chain":["1.1","1.2"],"longest_time":"2m","at_once":2}`) ||
 		strings.Contains(out, "merge-check") || strings.Contains(out, "already waits on") {
 		t.Errorf("answer %s", out)
 	}
 	if out := put(strings.Replace(head, "# merge-check: make check\n", "", 1) + "1.3\tC\t1.1 1.2\n"); !strings.Contains(out, implied) ||
-		!strings.Contains(out, "merge-check") || !strings.Contains(out, `"longest_time":"30m","at_once":1`) {
+		!strings.Contains(out, "merge-check") || !strings.Contains(out, `"longest_time":"3m","at_once":1`) {
 		t.Errorf("answer %s", out)
 	}
 	if out := put("# prefix: demo\n# batch: 1.1 1.2 1.3\n# package\ttitle\n1.1\tA\n1.2\tB\n1.3\tC\n"); strings.Contains(out, `"graph"`) {

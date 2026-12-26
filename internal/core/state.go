@@ -915,7 +915,7 @@ func (s *RunState) apply(e Event) {
 // landOf decodes a land.* event into d and returns the land state of its pull request, made on first use;
 // nil when the data does not decode or the event names no package.
 // heldBeforeStart reports whether a running batch was stopped by a hold before any of its packages ran: it
-// holds a package, and every other package is still pending.
+// holds a package, and every other package is still pending, or merged in a graph run (v2.33).
 func heldBeforeStart(b *BatchState) bool {
 	if b.Status != BatchRunning {
 		return false
@@ -925,7 +925,7 @@ func heldBeforeStart(b *BatchState) bool {
 		switch {
 		case p.Status == PkgHeld:
 			held = true
-		case p.Status != PkgPending:
+		case p.Status != PkgPending && !p.Merged:
 			return false
 		}
 	}

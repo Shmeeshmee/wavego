@@ -3,6 +3,7 @@ package report
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -294,4 +295,35 @@ func (v *View) joinDocs(js []core.JoinState) []JoinDoc {
 			PreHead: j.PreHead, Head: j.Head, Session: sessionDoc(j.Session)})
 	}
 	return out
+}
+
+// graphGoesOn reports whether a graph run has work besides its questions: a question holds up only what waits on it
+// (v2.33 SPEC G2), so a join session, a package waiting for its merge and one that is ready go on.
+func graphGoesOn(st core.RunState) bool {
+	if st.Graph == nil {
+		return false
+	}
+	for _, b := range st.Batches {
+		for _, j := range b.Joins {
+			if j.Status == core.JoinRunning {
+				return true
+			}
+		}
+		for _, p := range b.Packages {
+			switch p.Status {
+			case core.PkgDone:
+				if !p.Merged {
+					return true
+				}
+			case core.PkgPending:
+				if st.Status == core.RunRunning && !slices.ContainsFunc(p.After, func(id core.PackageID) bool {
+					a := st.Pkg(id)
+					return a == nil || !a.Merged
+				}) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

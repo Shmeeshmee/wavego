@@ -10,7 +10,8 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/graph"
-	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/startorder"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // The graph of a run whose packages wait on each other (v2.33 SPEC G5), drawn above its timeline: a box per
@@ -21,8 +22,7 @@ const (
 	rgBoxW      = 180 // a box without a title, px
 	rgColGap    = 40
 	rgRowGap    = 12
-	rgName      = 11               // the longest id shown whole in a small box that holds others up
-	rgEstimate  = 10 * time.Minute // what a package takes when no package of the plan has a past to go by
+	rgName      = 11 // the longest id shown whole in a small box that holds others up
 )
 
 // The looks of a box: the class of its colours and its word, which its pill and the legend say.
@@ -215,69 +215,36 @@ func rgTip(p core.PkgState, title string, look LegendKey, merged map[core.Packag
 	return tip
 }
 
-// chainEstimates is what each package of a graph run that is not merged is expected to take, from the past
-// packages an estimate of a plan rests on; one with none takes the median of the others, else rgEstimate.
+// chainEstimates is what each package of a graph run is expected to take, as the scheduler has it when it scores them
+// (startorder.Of), so that the chain on the page is the one the run follows.
 func (s *Server) chainEstimates(st core.RunState, pl *core.Plan) map[core.PackageID]time.Duration {
-	est := map[core.PackageID]time.Duration{}
 	if st.Graph == nil {
-		return est
+		return nil
 	}
-	of := map[core.PackageID]core.EstimateItem{}
-	var kinds []core.EstimateItem
-	var shapes []core.PlanShape
+	var ids []core.PackageID
+	bare := &core.Plan{Graph: true} // for a run folder without its plan: every package counts the same
 	for _, b := range st.Batches {
 		for _, p := range b.Packages {
-			if p.Merged {
-				continue
-			}
-			it := core.EstimateItem{Model: p.Session.Model, Effort: p.Session.Effort}
-			if pl != nil {
-				set := pl.Resolve(p.ID, core.Settings{})
-				it.Model, it.Effort, it.Type = cmp.Or(it.Model, set.Model), cmp.Or(it.Effort, set.Effort), plan.TypeOf(pl, p.ID)
-			}
-			of[p.ID] = it
-			if !slices.ContainsFunc(kinds, func(k core.EstimateItem) bool { return rgKind(k) == rgKind(it) }) {
-				kinds = append(kinds, it)
-				// One such package, and two one after the other: the difference is the package alone, without the
-				// integration an estimate adds to every batch.
-				one := core.PlanShape{Project: st.Project, Items: []core.EstimateItem{it}, Batches: 1, Lanes: 1}
-				two := one
-				two.Items = []core.EstimateItem{it, it}
-				shapes = append(shapes, one, two)
-			}
+			ids = append(ids, p.ID)
+			bare.Packages = append(bare.Packages, core.Package{ID: p.ID, After: p.After})
 		}
 	}
-	took := map[[3]string]time.Duration{}
-	if e, ok := s.st.(core.Estimator); ok && len(shapes) > 0 {
-		per, _ := e.EstimateFlow(shapes, nil, s.clk.Now())
-		for i, k := range kinds {
-			if one, two := per[2*i], per[2*i+1]; one.None == "" && two.None == "" {
-				took[rgKind(k)] = two.Wall[1] - one.Wall[1]
-			}
-		}
+	if pl == nil {
+		pl = bare
 	}
-	var known []time.Duration
-	for id, it := range of {
-		if d, ok := took[rgKind(it)]; ok {
-			est[id] = d
-			known = append(known, d)
-		}
+	var runs []store.HistoryLine
+	if h, ok := s.st.(interface {
+		History() ([]store.HistoryLine, error)
+	}); ok {
+		runs, _ = h.History() // without it the packages count as those without a past
 	}
-	rest := rgEstimate
-	if n := len(known); n > 0 {
-		slices.Sort(known)
-		rest = (known[(n-1)/2] + known[n/2]) / 2
+	now := s.clk.Now()
+	o, err := startorder.Of(pl, ids, st.Project, startorder.WithRun(runs, st, pl, st.Project, now), now)
+	if err != nil {
+		return nil
 	}
-	for id := range of {
-		if _, ok := est[id]; !ok {
-			est[id] = rest
-		}
-	}
-	return est
+	return o.Est
 }
-
-// rgKind is what of a package its estimate depends on.
-func rgKind(it core.EstimateItem) [3]string { return [3]string{it.Model, it.Effort, it.Type} }
 
 // noteGraph fills a row of a graph run: what its package waits on and whether it is merged.
 func (r *PkgRow) noteGraph(p core.PkgState, merged map[core.PackageID]bool) {

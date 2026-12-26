@@ -286,7 +286,7 @@ func TestGraphHold(t *testing.T) {
 	if !strings.HasPrefix(d.Reason, "on hold: b (holds up 1 package); release it with `wavego resume ") || !strings.Contains(d.Reason, "--unhold b") {
 		t.Errorf("reason %q", d.Reason)
 	}
-	if st := w.runState(); st.Pkg("b").Status != core.PkgHeld || !st.Pkg("d").Merged || w.has(core.EvBatchFinished) || len(*calls) != 0 {
+	if st := w.runState(); st.Pkg("b").Status != core.PkgHeld || !st.Pkg("d").Merged || st.Batches[0].Status != core.BatchHeld || w.has(core.EvBatchFinished) || len(*calls) != 0 {
 		t.Errorf("b %+v, events %v, triage %v", st.Pkg("b"), w.types(), *calls)
 	}
 	w = newGraph(t, "a", "b! a")
@@ -514,11 +514,11 @@ func TestGraphNotes(t *testing.T) {
 	r := w.m.r
 	r.emitData(core.EvJoinStarted, 1, core.JoinPkg(1), core.JoinStartedData{K: 1, Why: core.JoinNotes})
 	writeFile(t, filepath.Join(core.JoinDir(r.run.Dir(), 1), "notes.txt"), "a: integration: add a to list.go and sort it\n")
-	if got := r.graphOpenNotes(); len(got) != 1 {
+	if got := r.openNotes(nil, r.batches[0]); len(got) != 1 {
 		t.Errorf("open while the join runs %q", got)
 	}
 	r.emitData(core.EvJoinFinished, 1, core.JoinPkg(1), core.JoinFinishedData{K: 1, OK: true})
-	if got := r.graphOpenNotes(); len(got) != 0 {
+	if got := r.openNotes(nil, r.batches[0]); len(got) != 0 {
 		t.Errorf("open after the join %q", got)
 	}
 }

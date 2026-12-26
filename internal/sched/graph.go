@@ -9,19 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/budget"
-	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/graph"
-	"github.com/Shmeeshmee/wavego/internal/models"
-	"github.com/Shmeeshmee/wavego/internal/plan"
-)
-
-// The estimates behind the scores (v2.33 SPEC G4).
-const (
-	graphNoEstimate = 10 * time.Minute    // a package's time when nothing is known of any package of the plan
-	graphHistory    = 90 * 24 * time.Hour // how far back the history counts, as for a forecast
+	"github.com/Shmeeshmee/wavego/internal/startorder"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // graphMerger is what runGraph needs of the merger (join.go); tests put their own in its place.
@@ -48,7 +40,7 @@ var (
 type graphShared struct {
 	mu     sync.Mutex
 	merged map[core.PackageID]bool
-	past   []graphSample // the history before the run, read once
+	past   []store.HistoryLine // the history, read once
 	read   bool
 }
 
@@ -147,7 +139,11 @@ func (gr *graphRun) begin(rp *resumePlan) {
 		r.say("on hold: %s; they and what waits on them do not start", joinIDs(held))
 	}
 
-	gr.m = openMerger(r, rp.openNotes)
+	// The notes of a package that is handed over come with its merge.
+	gr.m = openMerger(r, slices.DeleteFunc(slices.Clone(rp.openNotes), func(note string) bool {
+		id, known := r.noteOwner(note)
+		return known && gr.phase[id] == graphDone
+	}))
 	gr.groups = gr.m.merged()
 	// Merged in the order they ended, which the resume knows; any other done package after them.
 	for _, id := range rp.toMerge {
@@ -197,7 +193,10 @@ func (gr *graphRun) loop() {
 		}
 		gr.startReady()
 		if !gr.busy() {
-			return
+			// An answer picked up a moment ago is still waited for; from here on none is.
+			if r.closeAsks(); r.askedNow(continuing) == 0 {
+				return
+			}
 		}
 		gr.sayWaiting()
 		select {
@@ -406,8 +405,10 @@ func (gr *graphRun) sayWaiting() {
 	if k == 0 || k == gr.said || gr.closing() || gr.running > 0 || gr.r.askedNow(continuing) > 0 {
 		return
 	}
-	if gr.count(graphDone) > 0 {
-		return
+	for _, id := range gr.ids {
+		if p := gr.phase[id]; p == graphDone || p == graphWaiting && gr.noted[id] {
+			return // a merge or a join session goes on
+		}
 	}
 	gr.said = k
 	gr.r.say("waiting on you: %d question(s); answer with `wavego questions` and `wavego answer`", k)
@@ -424,13 +425,15 @@ func (gr *graphRun) end(before, mainBefore []string) (status, reason string) {
 	if r.isStopping() {
 		return stop(core.RunInterrupted, "stopped with "+gr.progress())
 	}
-	if gr.failed {
-		if gr.failedIntr {
-			return stop(core.RunInterrupted, gr.failedWhy)
-		}
+	var problems []string
+	switch {
+	case gr.failed && gr.failedIntr && r.isDraining():
+		problems = append(problems, gr.failedWhy) // the drain cut the merging off
+	case gr.failed && gr.failedIntr:
+		return stop(core.RunInterrupted, gr.failedWhy)
+	case gr.failed:
 		return stop(core.RunStopped, gr.failedWhy)
 	}
-	var problems []string
 	if changed := r.guardMain(1, before); len(changed) > 0 {
 		problems = append(problems, fmt.Sprintf("%s has changed tracked files: %s; restore or commit them, then resume", r.workName(), short(changed)))
 	}
@@ -489,7 +492,7 @@ func (gr *graphRun) end(before, mainBefore []string) (status, reason string) {
 		return stop(core.RunStopped, "nothing more can start with "+gr.progress())
 	}
 
-	ok, interrupted, why := finishMerge(r, before, r.graphOpenNotes())
+	ok, interrupted, why := finishMerge(r, before, r.openNotes(nil, gr.ids))
 	switch {
 	case ok:
 		r.emitData(core.EvBatchFinished, 1, "", core.BatchFinishedData{OK: true, Wiring: r.wiring(1)})
@@ -603,59 +606,6 @@ func (r *runner) graphWiring(id core.PackageID) []string {
 	return out
 }
 
-// graphOpenNotes is every integration: note of the run's reports that no join session which ended well lists in
-// its notes.txt, each as "<pkg>: integration: <text>" on one line.
-func (r *runner) graphOpenNotes() []string {
-	applied := map[string]bool{}
-	st := r.state()
-	if b := st.Batch(1); b != nil {
-		for _, j := range b.Joins {
-			if j.Status != core.JoinDone {
-				continue
-			}
-			text, _ := os.ReadFile(filepath.Join(core.JoinDir(r.run.Dir(), j.K), "notes.txt"))
-			for _, l := range strings.Split(string(text), "\n") {
-				applied[strings.TrimSpace(l)] = true
-			}
-		}
-	}
-	var open []string
-	for _, id := range slices.Concat(r.batches...) {
-		b, err := os.ReadFile(filepath.Join(r.run.PkgDir(id), "report.md"))
-		if err != nil {
-			continue
-		}
-		for _, note := range graphNotes(id, string(b)) {
-			if !applied[note] {
-				open = append(open, note)
-			}
-		}
-	}
-	return open
-}
-
-// graphNotes is the integration: notes of one report, each with its indented lines on one line; "none" is no note.
-func graphNotes(id core.PackageID, report string) []string {
-	const key = "integration:"
-	var out []string
-	on := false
-	for _, l := range strings.Split(brief.Digest(report), "\n") {
-		switch {
-		case len(l) >= len(key) && strings.EqualFold(l[:len(key)], key):
-			on = true
-			out = append(out, string(id)+": "+key+" "+strings.TrimSpace(l[len(key):]))
-		case on && strings.TrimLeft(l, " \t") != l:
-			out[len(out)-1] += " " + strings.TrimSpace(l)
-		default:
-			on = false
-		}
-	}
-	return slices.DeleteFunc(out, func(note string) bool {
-		text := strings.TrimSpace(strings.TrimPrefix(note, string(id)+": "+key))
-		return text == "" || strings.EqualFold(strings.TrimRight(text, "."), "none")
-	})
-}
-
 // freeSlots is how many more sessions of this run may start now.
 func (r *runner) freeSlots() int {
 	r.cfgMu.Lock()
@@ -679,12 +629,6 @@ func (r *runner) slotWaker() <-chan struct{} {
 	r.cfgMu.Lock()
 	defer r.cfgMu.Unlock()
 	return r.slotWake
-}
-
-// graphSample is one package that ended done and how long its sessions took.
-type graphSample struct {
-	project, model, effort, typ string
-	took                        time.Duration
 }
 
 // scores is the score of every package that is not merged (v2.33 SPEC G4): its own estimated time and the longest
@@ -721,120 +665,36 @@ func (r *runner) leaseScore(pkg core.PackageID, kind string) int64 {
 	return int64(d / time.Second)
 }
 
-// graphEstimates is how long each package of the run takes: the median of the past packages of the project with its
-// model, effort and type, else of every project's with its model and type; without any, the median of the plan's
-// other packages, else graphNoEstimate. This run's own packages that ended done are among the past ones.
+// graphEstimates is how long each package of the run takes, as the dry run and the run's page have it
+// (startorder.Of): from the history and from this run's own packages that ended done.
 func (r *runner) graphEstimates() map[core.PackageID]time.Duration {
 	base := r.project
 	if base == "" {
 		base = filepath.Base(r.root)
 	}
-	project := r.historyProject(base)
-	past := append(slices.Clone(r.graphPast()), r.graphOwn(project)...)
-	below := r.below(config.UsePackage)
-	est := map[core.PackageID]time.Duration{}
-	var known []time.Duration
-	ids := slices.Concat(r.batches...)
-	for _, id := range ids {
-		set, typ := r.plan.ResolveFrom(id, below), plan.TypeOf(r.plan, id)
-		var here, wide []time.Duration
-		for _, s := range past {
-			if !graphModel(set.Model, s.model) || typ != "" && typ != s.typ {
-				continue
-			}
-			wide = append(wide, s.took)
-			if s.project == project && (set.Effort == "" || set.Effort == s.effort) {
-				here = append(here, s.took)
-			}
-		}
-		if len(here) == 0 {
-			here = wide
-		}
-		if len(here) > 0 {
-			est[id] = medianTime(here)
-			known = append(known, est[id])
-		}
+	project, now := r.historyProject(base), r.d.Clock.Now()
+	runs := r.graphPast()
+	if r.run != nil { // a dry run has none
+		runs = startorder.WithRun(runs, r.state(), r.plan, project, now)
 	}
-	other := graphNoEstimate
-	if len(known) > 0 {
-		other = medianTime(known)
+	o, err := startorder.Of(r.plan, slices.Concat(r.batches...), project, runs, now)
+	if err != nil {
+		r.log.Warn("the estimates of the packages failed", "err", err)
+		return nil
 	}
-	for _, id := range ids {
-		if _, ok := est[id]; !ok {
-			est[id] = other
-		}
-	}
-	return est
+	return o.Est
 }
 
-// graphPast is the done packages of earlier plan runs, read from the history once per supervisor.
-func (r *runner) graphPast() []graphSample {
+// graphPast is the history, read once per supervisor.
+func (r *runner) graphPast() []store.HistoryLine {
 	r.gr.mu.Lock()
 	defer r.gr.mu.Unlock()
-	if r.gr.read {
-		return r.gr.past
-	}
-	r.gr.read = true
-	lines, err := budget.ReadRuns(r.d.Cfg.Home)
-	if err != nil {
-		r.log.Warn("read the history for the estimates failed", "err", err)
-	}
-	from := r.d.Clock.Now().Add(-graphHistory)
-	for _, l := range lines {
-		if l.ID == r.id || core.RunKind(l.Prefix) != core.RunKindPlan {
-			continue // this run's own packages come from its state
+	if !r.gr.read {
+		lines, err := budget.ReadRuns(r.d.Cfg.Home)
+		if err != nil {
+			r.log.Warn("read the history for the estimates failed", "err", err)
 		}
-		for _, p := range l.Packages {
-			at := p.Ended
-			if at.IsZero() {
-				at = l.Ended
-			}
-			_, join := core.JoinOf(p.ID)
-			if p.Verdict != core.PkgDone || p.Duration <= 0 || at.Before(from) || core.IntegrationBatch(p.ID) > 0 || join {
-				continue
-			}
-			r.gr.past = append(r.gr.past, graphSample{project: l.Project, model: p.Model, effort: p.Effort, typ: p.Type, took: p.Duration})
-		}
+		r.gr.past, r.gr.read = lines, true
 	}
 	return r.gr.past
-}
-
-// graphOwn is this run's own packages that ended done; none in a dry run.
-func (r *runner) graphOwn(project string) []graphSample {
-	if r.run == nil {
-		return nil
-	}
-	st := r.state()
-	b := st.Batch(1)
-	if b == nil {
-		return nil
-	}
-	var out []graphSample
-	for _, p := range b.Packages {
-		took := p.Session.Total(r.d.Clock.Now())
-		if p.Status != core.PkgDone || took <= 0 {
-			continue
-		}
-		out = append(out, graphSample{project: project, model: p.Session.Model, effort: p.Session.Effort,
-			typ: plan.TypeOf(r.plan, p.ID), took: took})
-	}
-	return out
-}
-
-// graphModel reports whether a session that ran on model ran counts for a package that asks for want: the same
-// name, or the alias of the version that ran ("opus" for "claude-opus-5-5"). An empty want matches any.
-func graphModel(want, ran string) bool {
-	if want == "" || want == ran {
-		return true
-	}
-	bare := func(name string) string { name, _, _ = strings.Cut(name, "["); return name }
-	alias, _ := models.Pinned(bare(ran))
-	return bare(want) == bare(ran) || bare(want) == alias
-}
-
-// medianTime is the median of at least one duration.
-func medianTime(ds []time.Duration) time.Duration {
-	ds = slices.Sorted(slices.Values(ds))
-	n := len(ds)
-	return (ds[(n-1)/2] + ds[n/2]) / 2
 }

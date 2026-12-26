@@ -151,7 +151,7 @@ func QuestionsText(n int) string {
 
 // WaitingOnQuestions reports whether an active plan run waits only on the owner's answers: it has packages in
 // question and nothing under way: no package running or queued and no integration running. Packages not
-// started yet wait behind the questions too.
+// started yet wait behind the questions too, except in a graph run (graphGoesOn).
 func WaitingOnQuestions(s core.RunState) bool {
 	if s.Questions == 0 || isLandState(s) || (s.Status != core.RunRunning && s.Status != core.RunDraining) {
 		return false
@@ -166,7 +166,7 @@ func WaitingOnQuestions(s core.RunState) bool {
 			}
 		}
 	}
-	return true
+	return !graphGoesOn(s)
 }
 
 // QuestionsForecast is why a run waiting only on the owner's answers has no forecast (v2.12 SPEC Q11), said

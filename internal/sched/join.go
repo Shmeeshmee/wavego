@@ -37,23 +37,18 @@ type merger struct {
 	stopped *sessionStop
 }
 
-// newMerger starts the merger of a graph run. open are integration notes not applied yet, after a resume.
+// newMerger starts the merger of a graph run. open are, after a resume, the integration notes of the merged packages
+// that are not applied yet. The state is not asked: it calls a package merged also after a rollback.
 func (r *runner) newMerger(open []string) *merger {
 	st := r.state()
-	var in []core.PackageID
 	k := 0
 	for _, b := range st.Batches {
-		for _, p := range b.Packages {
-			if p.Merged {
-				in = append(in, p.ID)
-			}
-		}
 		for _, j := range b.Joins {
 			k = max(k, j.K)
 		}
 	}
 	// A group is sent at most twice for each package: merged, and free of open notes.
-	m := &merger{r: r, open: r.openNotes(open, in), nextK: k + 1, out: make(chan []core.PackageID, 2*len(r.plan.Packages)),
+	m := &merger{r: r, open: r.openNotes(open, nil), nextK: k + 1, out: make(chan []core.PackageID, 2*len(r.plan.Packages)),
 		wake: make(chan struct{}, 1), ended: make(chan struct{})}
 	m.g, _ = graph.FromPlan(r.plan) // the plan loaded, so it is a graph
 	_, m.before, _ = r.workRepo().Dirty("")
@@ -173,7 +168,7 @@ func (m *merger) round() *sessionStop {
 	m.mu.Lock()
 	ids := m.queue
 	m.queue = nil
-	m.open = append(m.open, r.openNotes(nil, ids)...)
+	m.open = r.openNotes(m.open, ids)
 	m.mu.Unlock()
 
 	if _, err := r.graphPreHead(); err != nil {
@@ -363,24 +358,32 @@ func lines(ss []string) string {
 }
 
 // openNotes returns given and the integration notes of the reports of ids, each once as "<pkg>: integration: <text>",
-// without those a join that finished well has in its notes file.
+// without those a join session applied.
 func (r *runner) openNotes(given []string, ids []core.PackageID) []string {
+	events, err := r.run.Events()
+	if err != nil {
+		r.log.Error("read the events for the open notes failed", "err", err)
+	}
+	return r.openNotesOf(r.run, readGraphEvents(events), given, ids)
+}
+
+// openNotesOf is openNotes for a run whose events are read already. A join session applied the notes in its notes
+// file when it finished well and its commit is still in the feature branch.
+func (r *runner) openNotesOf(run core.Run, g graphEvents, given []string, ids []core.PackageID) []string {
 	seen := map[string]bool{}
-	st := r.state()
-	for _, b := range st.Batches {
-		for _, j := range b.Joins {
-			if j.Status != core.JoinDone {
-				continue
-			}
-			text, _ := os.ReadFile(filepath.Join(core.JoinDir(r.run.Dir(), j.K), joinNotesFile))
-			for _, l := range strings.Split(string(text), "\n") {
-				seen[strings.TrimSpace(l)] = true
-			}
+	for k, head := range g.joins {
+		if head != "" && !r.d.Repo.Contains(r.feature, head) {
+			continue
+		}
+		text, _ := os.ReadFile(filepath.Join(core.JoinDir(run.Dir(), k), joinNotesFile))
+		for _, l := range strings.Split(string(text), "\n") {
+			seen[strings.TrimSpace(l)] = true
 		}
 	}
 	all := slices.Clone(given)
 	for _, id := range ids {
-		text, err := os.ReadFile(filepath.Join(r.run.PkgDir(id), "report.md"))
+		// Not run.PkgDir, which makes the folder: a dry run reads this too.
+		text, err := os.ReadFile(filepath.Join(run.Dir(), "packages", string(id), "report.md"))
 		if err != nil {
 			continue
 		}

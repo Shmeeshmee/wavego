@@ -12,13 +12,13 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/graph"
+	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 const (
 	window     = 90 * 24 * time.Hour // how far back the history goes, as for forecasts
-	minSamples = 5                   // the fewest past packages an estimate rests on, as for a plan's estimate
 	largeTimes = 2                   // a package is large from this many times the median of the others
 )
 
@@ -60,8 +60,9 @@ func Of(p *core.Plan, ids []core.PackageID, project string, runs []store.History
 }
 
 // estimates is how long each package takes: the median of the project's past packages with its model, effort and
-// type (an empty one matches any); with too few of them, of every project's with its model and type; without
-// those, the median of the plan's other estimates, else Default.
+// type (an empty one matches any); without any, of every project's with its model and type; without those too, the
+// median of the plan's other estimates, else Default. One past package is enough, so that what ended in the run
+// itself can change the order of the rest.
 func estimates(p *core.Plan, project string, runs []store.HistoryLine, at time.Time) (map[core.PackageID]time.Duration, map[core.PackageID]bool) {
 	est, sampled := map[core.PackageID]time.Duration{}, map[core.PackageID]bool{}
 	same := func(want, got string) bool { return want == "" || want == got }
@@ -71,7 +72,7 @@ func estimates(p *core.Plan, project string, runs []store.HistoryLine, at time.T
 		set, typ := p.Resolve(pk.ID, core.Settings{}), plan.TypeOf(p, pk.ID)
 		var here, wide []time.Duration
 		for _, s := range past {
-			if !same(set.Model, s.Model) || !same(typ, s.Type) {
+			if !sameModel(set.Model, s.Model) || !same(typ, s.Type) {
 				continue
 			}
 			wide = append(wide, s.Duration)
@@ -79,10 +80,10 @@ func estimates(p *core.Plan, project string, runs []store.HistoryLine, at time.T
 				here = append(here, s.Duration)
 			}
 		}
-		if len(here) < minSamples {
+		if len(here) == 0 {
 			here = wide
 		}
-		if len(here) >= minSamples {
+		if len(here) > 0 {
 			est[pk.ID], sampled[pk.ID] = median(here), true
 			known = append(known, est[pk.ID])
 		}
@@ -97,6 +98,33 @@ func estimates(p *core.Plan, project string, runs []store.HistoryLine, at time.T
 		}
 	}
 	return est, sampled
+}
+
+// sameModel reports whether a session that ran on model ran counts for a package that asks for want: the same name,
+// or the alias of the version that ran ("opus" for "claude-opus-5-5"). An empty want matches any.
+func sameModel(want, ran string) bool {
+	if want == "" || want == ran {
+		return true
+	}
+	bare := func(name string) string { name, _, _ = strings.Cut(name, "["); return name }
+	alias, _ := models.Pinned(bare(ran))
+	return bare(want) == bare(ran) || bare(want) == alias
+}
+
+// WithRun is runs with the packages of the run of st, a run of plan p that goes on, that ended done until at, in the
+// place of the line its last stop may have left.
+func WithRun(runs []store.HistoryLine, st core.RunState, p *core.Plan, project string, at time.Time) []store.HistoryLine {
+	own := store.HistoryLine{RunSummary: core.RunSummary{ID: st.ID, Project: project, Prefix: p.Prefix}}
+	for _, b := range st.Batches {
+		for _, pk := range b.Packages {
+			if took := pk.Session.Total(at); pk.Status == core.PkgDone && took > 0 {
+				own.Packages = append(own.Packages, store.HistoryPkg{ID: pk.ID, Model: pk.Session.Model, Effort: pk.Session.Effort,
+					Type: plan.TypeOf(p, pk.ID), Verdict: core.PkgDone, Duration: took, Ended: at})
+			}
+		}
+	}
+	out := slices.DeleteFunc(slices.Clone(runs), func(l store.HistoryLine) bool { return l.ID == st.ID })
+	return append(out, own)
 }
 
 type pastPkg struct {
@@ -120,7 +148,7 @@ func ended(runs []store.HistoryLine, at time.Time) []pastPkg {
 			if t.IsZero() {
 				t = l.Ended
 			}
-			if !t.IsZero() && !t.Before(at.Add(-window)) && t.Before(at) {
+			if !t.IsZero() && !t.Before(at.Add(-window)) && !t.After(at) {
 				out = append(out, pastPkg{HistoryPkg: p, project: l.Project})
 			}
 		}
@@ -198,9 +226,9 @@ func (o *Order) Lines(lanes int) []string {
 		fmt.Sprintf("time with %d session(s) at once: %s, without the merges", lanes, core.EstimateDuration(total)))
 	switch n := len(o.Sampled); {
 	case n == 0:
-		out = append(out, fmt.Sprintf("too few past packages to estimate from: every package counts as %s", core.EstimateDuration(Default)))
+		out = append(out, fmt.Sprintf("no past packages to estimate from: every package counts as %s", core.EstimateDuration(Default)))
 	case n < len(o.Packages):
-		out = append(out, fmt.Sprintf("%d of %d packages have too few past packages: they count as the median of the others",
+		out = append(out, fmt.Sprintf("%d of %d packages have no past packages: they count as the median of the others",
 			len(o.Packages)-n, len(o.Packages)))
 	}
 	return out

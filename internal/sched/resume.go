@@ -183,7 +183,7 @@ func resumeChecks(d Deps, runID string, o Options, reloaded *bool) (*runner, *re
 
 	r.batches = started.Batches
 	// A graph run is one batch, resumed package by package (v2.33).
-	if p.Graph || graphRun(run, &st) {
+	if p.Graph || isGraphRun(run, &st) {
 		if err := r.graphPlan(&st, run, events); err != nil {
 			return nil, nil, err
 		}
@@ -619,7 +619,7 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 		}
 	}
 	// What the messages call the part undone, the commit it goes back to and the flag that names the part.
-	graph := graphRun(run, &st)
+	graph := isGraphRun(run, &st)
 	part, at, flag := "", "pre-head", ""
 	pre := ""
 	if graph {
