@@ -22,8 +22,22 @@ import (
 // R4). before are the untracked files of the run checkout when the batch started. The main checkout is not
 // looked at unless it is the run checkout.
 func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason string) {
+	return r.integrateWith(n, before, nil)
+}
+
+// integrateWith is integrate, or with fin the end of a graph run (v2.33 SPEC G3): the packages are merged already,
+// and no session starts when fin has no notes and the full check is green.
+func (r *runner) integrateWith(n int, before []string, fin *brief.Finishing) (ok, interrupted bool, reason string) {
 	if r.isDraining() {
+		if fin != nil {
+			return false, true, "drained when every package was merged; the finishing session did not start"
+		}
 		return false, true, fmt.Sprintf("drained before the integration of batch %d", n)
+	}
+	line, what, whole := fmt.Sprintf("batch %d: integration", n), "the integration", fmt.Sprintf("the integration of batch %d", n)
+	end := fmt.Sprintf("batch %d: integrated", n)
+	if fin != nil {
+		line, what, whole, end = "the finishing session", "the finishing session", "the end of the run", "finished"
 	}
 	pkg := core.IntegrationPkg(n)
 	span := newSpan()
@@ -32,8 +46,14 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 	fail := func(stage, why string, intr bool) (bool, bool, string) {
 		head, _ := repo.Head(r.feature)
 		ev(core.EvIntegrationFinished, core.IntegrationFinishedData{OK: false, Stage: stage, Reason: why, Head: head})
-		r.say("batch %d: integration failed (%s)", n, why)
-		return false, intr, fmt.Sprintf("the integration of batch %d failed: %s", n, why)
+		r.say("%s failed (%s)", line, why)
+		return false, intr, fmt.Sprintf("%s failed: %s", whole, why)
+	}
+	done := func() (bool, bool, string) {
+		head, _ := repo.Head(r.feature)
+		ev(core.EvIntegrationFinished, core.IntegrationFinishedData{OK: true, Head: head})
+		r.say("%s, %s is at %s", end, r.feature, head)
+		return true, false, ""
 	}
 
 	dir := r.run.BatchDir(n)
@@ -41,11 +61,29 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 	if err != nil {
 		return fail(core.StageIntegration, err.Error(), false)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "pre-head"), []byte(pre+"\n"), 0o644); err != nil {
+	if fin != nil {
+		pre, err = r.graphPreHead() // the commit before the first merge, not before this session
+	} else {
+		err = os.WriteFile(filepath.Join(dir, preHeadFile), []byte(pre+"\n"), 0o644)
+	}
+	if err != nil {
 		return fail(core.StageIntegration, "cannot write pre-head: "+err.Error(), false)
 	}
 	ev(core.EvIntegrationStarted, core.IntegrationStartedData{PreHead: pre})
 
+	report := filepath.Join(dir, "report.md")
+	if _, err := os.Stat(report); err == nil {
+		_ = os.Rename(report, filepath.Join(dir, "report.previous.md"))
+	}
+	if fin != nil && len(fin.Notes) == 0 {
+		green, stop := r.finishAlone(n, before, report, fin)
+		if stop != nil {
+			return fail(stop.stage, stop.why, stop.interrupted)
+		}
+		if green {
+			return done()
+		}
+	}
 	ids := r.batches[n-1]
 	reports := map[core.PackageID]string{}
 	digests := map[core.PackageID]string{}
@@ -55,23 +93,53 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 			digests[id] = brief.Digest(string(b))
 		}
 	}
-	report := filepath.Join(dir, "report.md")
-	if _, err := os.Stat(report); err == nil {
-		_ = os.Rename(report, filepath.Join(dir, "report.previous.md"))
-	}
 	prompt, err := integrationBrief(brief.IntegrationInput{Plan: r.plan, Batch: n, Packages: ids, RepoRoot: r.root,
 		RunDir: r.run.Dir(), ReportsDir: filepath.Join(r.run.Dir(), "packages"), ReportPath: report, Reports: reports,
 		Digests: digests, Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), NoProgress: r.stored(),
-		NoteFromOwner: r.resumeNote()})
-	if err == nil {
-		prompt = brief.WithCheckout(prompt, r.work)
-		err = os.WriteFile(filepath.Join(dir, "prompt.md"), []byte(prompt), 0o644)
-	}
+		NoteFromOwner: r.resumeNote(), Finish: fin})
 	if err != nil {
 		return fail(core.StageIntegration, err.Error(), false)
 	}
+	stop := r.inCheckout(checkoutSession{n: n, pkg: pkg, span: span, ev: ev, dir: dir, report: report,
+		prompt: brief.WithCheckout(prompt, r.work), before: before, name: fmt.Sprintf("batch-%d", n),
+		line: line, what: what, reportName: "the batch report"})
+	if stop != nil {
+		return fail(stop.stage, stop.why, stop.interrupted)
+	}
+	return done()
+}
 
-	lease, est, admitted, why := r.acquire(ev, pkg, core.KindIntegration, r.integrationServices(), nil, budget.Budget{})
+// preHeadFile, in a batch's folder, has the commit a rollback of the batch goes back to.
+const preHeadFile = "pre-head"
+
+// checkoutSession is a session wavego starts in the run checkout: a batch's integration or a graph run's join.
+type checkoutSession struct {
+	n                int
+	pkg              core.PackageID
+	span             string
+	ev               evFn
+	dir              string // its folder: prompt, stream, samples and checks
+	report, prompt   string
+	before           []string // the untracked files the run checkout had
+	name             string   // in the session's name and its scope: "batch-2"
+	line             string   // at the start of its lines: "batch 2: integration"
+	what, reportName string   // in a reason: "the integration", "the batch report"
+}
+
+// sessionStop is why a session in the run checkout, or the check beside it, did not end well.
+type sessionStop struct {
+	stage, why  string
+	interrupted bool
+}
+
+// inCheckout runs s: it waits for its lease, resumes it after a rate limit or a pressure stop as a package's, and
+// checks its report and the state it left the run checkout in; nil: all is well.
+func (r *runner) inCheckout(s checkoutSession) *sessionStop {
+	fail := func(stage, why string, intr bool) *sessionStop { return &sessionStop{stage, why, intr} }
+	if err := os.WriteFile(filepath.Join(s.dir, "prompt.md"), []byte(s.prompt), 0o644); err != nil {
+		return fail(core.StageIntegration, err.Error(), false)
+	}
+	lease, est, admitted, why := r.acquire(s.ev, s.pkg, core.KindIntegration, r.integrationServices(), nil, budget.Budget{})
 	if !admitted {
 		if why == "" {
 			return fail(core.StageQueue, "drained while queued", true)
@@ -80,29 +148,33 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 	}
 	set := r.integrationSettings()
 	spec := core.SessionSpec{
-		Kind: core.KindIntegration, Name: fmt.Sprintf("wavego-%s-batch-%d", r.plan.Prefix, n), Dir: r.work,
-		Prompt: prompt, Settings: set.Settings, ModelFrom: set.ModelFrom, EffortFrom: set.EffortFrom, SessionID: newUUID(),
+		Kind: core.KindIntegration, Name: "wavego-" + r.plan.Prefix + "-" + s.name, Dir: r.work,
+		Prompt: s.prompt, Settings: set.Settings, ModelFrom: set.ModelFrom, EffortFrom: set.EffortFrom, SessionID: newUUID(),
 		AddDirs: []string{r.run.Dir()}, StrictMCP: r.strictMCP(),
-		Env: append([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(pkg), "WAVEGO_PKG_DIR=" + dir,
-			"WAVEGO_REPORT=" + report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, session.CheckMemEnv(r.plan.CheckMem)...),
-		StreamPath: filepath.Join(dir, "stream.jsonl"), StderrPath: filepath.Join(dir, "stderr.log"),
-		Timeout: r.timeout(), IdleTimeout: r.idleTimeout(), Scope: scopeName(r.id, "batch-"+strconv.Itoa(n)),
+		Env: append([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(s.pkg), "WAVEGO_PKG_DIR=" + s.dir,
+			"WAVEGO_REPORT=" + s.report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, session.CheckMemEnv(r.plan.CheckMem)...),
+		StreamPath: filepath.Join(s.dir, "stream.jsonl"), StderrPath: filepath.Join(s.dir, "stderr.log"),
+		Timeout: r.timeout(), IdleTimeout: r.idleTimeout(), Scope: scopeName(r.id, s.name),
 	}
-	// The integration session has a lease, a cap, a scope and memory samples like a package's (v1.2 SPEC F3).
+	// The session has a lease, a cap, a scope and memory samples like a package's (v1.2 SPEC F3).
 	if r.mem().Cap {
 		spec.MemMax = session.CapFor(est)
 	}
-	r.say("batch %d: integration started", n)
-	end := r.runSession(sessionRun{n: n, pkg: pkg, span: span, spec: spec, lease: lease, est: est, dir: dir,
-		briefBytes: len(prompt)})
-	r.copyChecks(dir, n, pkg, span)
-	// Rate limits and pressure stops resume the integration session as they resume a package's.
+	r.say("%s started", s.line)
+	run := func() sessionEnd {
+		end := r.runSession(sessionRun{n: s.n, pkg: s.pkg, span: s.span, spec: spec, lease: lease, est: est, dir: s.dir,
+			briefBytes: len(s.prompt)})
+		r.copyChecks(s.dir, s.n, s.pkg, s.span)
+		return end
+	}
+	end := run()
+	// Rate limits and pressure stops resume the session as they resume a package's.
 	for {
 		var note, after string
 		switch {
 		case limitedEnd(end):
-			r.pause(n, pkg, end.res.ResetsAt)
-			if r.rateLimited(n, pkg) > 1 {
+			r.pause(s.n, s.pkg, end.res.ResetsAt)
+			if r.rateLimited(s.n, s.pkg) > 1 {
 				return fail(core.StageRateLimit, "rate limited again after resuming", false)
 			}
 			if !r.waitPause() {
@@ -110,7 +182,7 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 			}
 			note, after = RateLimitNote, "the rate limit"
 		case pressureEnd(end):
-			if k := r.pressured(n, pkg); k > core.MaxPressureRequeues {
+			if k := r.pressured(s.n, s.pkg); k > core.MaxPressureRequeues {
 				return fail(core.StageOOM, fmt.Sprintf("stopped by the memory pressure guard %d times", k), false)
 			}
 			note, after = PressureNote, "a pressure stop"
@@ -118,28 +190,26 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 		if note == "" {
 			break
 		}
-		lease, est, admitted, why = r.acquire(ev, pkg, core.KindIntegration, r.integrationServices(), nil, budget.Budget{})
+		lease, est, admitted, why = r.acquire(s.ev, s.pkg, core.KindIntegration, r.integrationServices(), nil, budget.Budget{})
 		if !admitted {
 			if why == "" {
 				return fail(core.StageQueue, "drained while queued", true)
 			}
 			return fail(core.StageQueue, why, false)
 		}
-		spec = r.keepModel(resumeSpec(spec, sessionIDOf(end.res, spec), note), n, pkg)
+		spec = r.keepModel(resumeSpec(spec, sessionIDOf(end.res, spec), note), s.n, s.pkg)
 		if r.mem().Cap {
 			spec.MemMax = session.CapFor(est)
 		}
-		r.say("batch %d: integration resumed after %s (session %s)", n, after, spec.ResumeID)
-		end = r.runSession(sessionRun{n: n, pkg: pkg, span: span, spec: spec, lease: lease, est: est, dir: dir,
-			briefBytes: len(prompt)})
-		r.copyChecks(dir, n, pkg, span)
+		r.say("%s resumed after %s (session %s)", s.line, after, spec.ResumeID)
+		end = run()
 	}
 	text := ""
-	if b, err := os.ReadFile(report); err == nil {
+	if b, err := os.ReadFile(s.report); err == nil {
 		text = string(b)
 	} else if strings.TrimSpace(end.res.FinalText) != "" {
 		text = end.res.FinalText
-		_ = os.WriteFile(report, []byte(text), 0o644)
+		_ = os.WriteFile(s.report, []byte(text), 0o644)
 	}
 	if verdict, stage, why := sessionFailure(end); verdict != "" {
 		if stage == core.StageSession {
@@ -150,41 +220,38 @@ func (r *runner) integrate(n int, before []string) (ok, interrupted bool, reason
 	if brief.Status(text) != "done" {
 		why := brief.StoppedFor(text)
 		if why == "" {
-			why = "the batch report has no STATUS: done line"
+			why = s.reportName + " has no STATUS: done line"
 		}
 		return fail(core.StageReport, why, false)
 	}
+	if why := r.checkoutProblem(s.before, s.what); why != "" {
+		return fail(core.StageVerify, why, false)
+	}
+	return nil
+}
+
+// checkoutProblem says what is wrong with the run checkout after what: another branch, files that are not
+// committed (the untracked ones of before are not counted) or a merge in progress; "" when it is as it must be.
+func (r *runner) checkoutProblem(before []string, what string) string {
+	repo := r.workRepo()
 	branch, err := repo.Branch()
 	if err != nil {
-		return fail(core.StageVerify, err.Error(), false)
+		return err.Error()
 	}
 	if branch != r.feature {
-		return fail(core.StageVerify, fmt.Sprintf("the run checkout %s is on %q, not %s", r.work, branch, r.feature), false)
+		return fmt.Sprintf("the run checkout %s is on %q, not %s", r.work, branch, r.feature)
 	}
 	tracked, untracked, err := repo.Dirty("")
 	if err != nil {
-		return fail(core.StageVerify, err.Error(), false)
+		return err.Error()
 	}
-	had := map[string]bool{}
-	for _, f := range before {
-		had[f] = true
-	}
-	dirty := append([]string{}, tracked...)
-	for _, f := range untracked {
-		if !had[f] {
-			dirty = append(dirty, f)
-		}
-	}
-	if len(dirty) > 0 {
-		return fail(core.StageVerify, "the run checkout "+r.work+" is not clean after the integration: "+short(dirty), false)
+	if dirty := append(append([]string{}, tracked...), added(before, untracked)...); len(dirty) > 0 {
+		return "the run checkout " + r.work + " is not clean after " + what + ": " + short(dirty)
 	}
 	if repo.MergeInProgress() {
-		return fail(core.StageVerify, "a merge is still in progress in the run checkout "+r.work, false)
+		return "a merge is still in progress in the run checkout " + r.work
 	}
-	head, _ := repo.Head(r.feature)
-	ev(core.EvIntegrationFinished, core.IntegrationFinishedData{OK: true, Head: head})
-	r.say("batch %d: integrated, %s is at %s", n, r.feature, head)
-	return true, false, ""
+	return ""
 }
 
 // integrationSettings are the plan's integrate-model and -effort, then its defaults, then the project's and the

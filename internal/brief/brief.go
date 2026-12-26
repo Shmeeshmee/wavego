@@ -416,6 +416,9 @@ type IntegrationInput struct {
 
 	// NoteFromOwner is the note of the resume that runs the integration again (v2.12 SPEC Q5); "" for none.
 	NoteFromOwner string
+
+	// Finish is set for the finishing session of a graph run, whose packages are merged already (v2.33 SPEC G3).
+	Finish *Finishing
 }
 
 // Integration builds the prompt of a batch's integration session: a header with the absolute report paths,
@@ -472,6 +475,9 @@ func Integration(in IntegrationInput) (string, error) {
 			}
 			fmt.Fprintf(&h, "\n### %s (`%s`)\n\n````\n%s\n````\n", id, p, d)
 		}
+	}
+	if in.Finish != nil {
+		h.WriteString("\n" + in.Finish.section())
 	}
 	if note := OwnerNote(in.NoteFromOwner); note != "" {
 		h.WriteString("\n" + note + "\n")
