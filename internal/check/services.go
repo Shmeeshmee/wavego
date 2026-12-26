@@ -62,7 +62,8 @@ func (e waitingError) Error() string { return e.line }
 // Services are the compose services a check needs.
 type Services struct {
 	Names   []string      // sorted; nil: the whole compose file
-	Allowed []string      // what the package may start, as in the plan; nil: anything
+	Allowed []string      // what the package may start, as in the plan without "own:"; nil: anything
+	Fresh   bool          // drop and make the package's part of the shared services again first (v2.35)
 	Hold    time.Duration // keep the stack up this long after the command
 
 	Worktree string // the folder of the compose file
@@ -81,12 +82,15 @@ type Services struct {
 	Docker core.Docker
 	Queue  func() (core.ContainerQueue, error)
 	Clock  core.Clock
+
+	shared *sharedServices // those the run shares; nil: every service is the package's own
+	notes  []string        // for the check's log
 }
 
 var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // ParseServices reads the value of --services: names with commas between them, sorted and each once, or nil for
-// "all".
+// "all". "own:db" is db: which services are the package's own is the plan's word.
 func ParseServices(v string) ([]string, error) {
 	var names []string
 	for _, s := range strings.Split(v, ",") {
@@ -94,7 +98,8 @@ func ParseServices(v string) ([]string, error) {
 		if s == "" {
 			continue
 		}
-		if !serviceName.MatchString(s) || s == core.ServicesNone {
+		s, own := core.OwnService(s)
+		if !serviceName.MatchString(s) || s == core.ServicesNone || own && s == core.ServicesAll {
 			return nil, fmt.Errorf("--services %q: %q is not the name of a compose service; give names such as db,cache, or all", v, s)
 		}
 		names = append(names, s)
@@ -171,8 +176,9 @@ func ServicesFor(list string, hold time.Duration, cfg config.Config, docker core
 
 	s.Session, s.StateDir = true, pkgDir
 	owner, allowed := os.Getenv(OwnerEnv), strings.TrimSpace(os.Getenv(ServicesEnv))
+	var apart []string
 	if allowed != "" {
-		s.Allowed = strings.Split(allowed, ",")
+		s.Allowed, apart = ownServices(strings.Split(allowed, ","))
 	}
 	if owner == "" || allowed == "" || cfg.Containers.Mode == "session" {
 		s.Counted = true
@@ -189,6 +195,10 @@ func ServicesFor(list string, hold time.Duration, cfg config.Config, docker core
 	s.Run, s.Pkg = os.Getenv("WAVEGO_RUN_ID"), os.Getenv("WAVEGO_PKG")
 	if p := projectOf(pkgDir); p != "" {
 		s.Project = p
+	}
+	_, asked := ownServices(strings.Split(list, ","))
+	if err := s.findShared(pkgDir, apart, asked); err != nil {
+		return nil, err
 	}
 	return s, nil
 }

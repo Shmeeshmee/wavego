@@ -57,6 +57,7 @@ func TestCheckServicesFlag(t *testing.T) {
 		{[]string{"--services", "", "--", "true"}, "--services needs"},
 		{[]string{"--services", "--", "true"}, "not the name of a compose service"},
 		{[]string{"--hold", "5m", "--", "true"}, "--hold needs --services"},
+		{[]string{"--fresh", "--", "true"}, "--fresh needs --services"},
 		{[]string{"--services", "db", "--hold", "31m", "--", "true"}, "up to 30m"},
 		{[]string{"--services", "db", "--hold", "0s", "--", "true"}, "above 0"},
 	} {
@@ -72,6 +73,11 @@ func TestCheckServicesFlag(t *testing.T) {
 		if code != 0 || errOut != "" || !strings.HasPrefix(out, "ok  true  (") || d.stops != 0 {
 			t.Fatalf("%v: exit %d, %q %q, %d stops", args, code, out, errOut, d.stops)
 		}
+	}
+	// Outside a session nothing is shared, and the person is told so.
+	out, _, code := run(t, "check", "--services", "db", "--fresh", "--", "true")
+	if code != 0 || !strings.Contains(out, "warning: --fresh changed nothing") || !strings.Contains(out, "\nok  true  (") {
+		t.Fatalf("--fresh: exit %d, %q", code, out)
 	}
 	if m, _ := filepath.Glob("*"); len(m) != 0 {
 		t.Fatalf("written into the working directory: %v", m)
