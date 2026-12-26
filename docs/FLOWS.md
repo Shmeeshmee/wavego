@@ -12,9 +12,18 @@ wavego flow stop <flow>                 wavego flow resume <flow>
 wavego flow answer <flow> <plan> <text>  (text: skip, retry, or a note for the fix session)
 ```
 
-The same is the tool `wave_flow` ([MCP](MCP.md#tools)) and the "Start a flow" button and the tree of the `/flows` page
-([PAGE](PAGE.md)). `wavego sync` brings the main folder up to the remote after a flow merged
+The same is the tool `wave_flow` ([MCP](MCP.md#tools)) and the `/flows` page ([PAGE](PAGE.md)), with its "Start a
+flow" button, its Active and Finished tabs and a tree per flow. `wavego sync` brings the main folder up to the remote after a flow merged
 ([COMMANDS](COMMANDS.md#flows-and-sync)).
+
+## Titles, and finished flows
+
+A flow is called by its `--name`, with its plans' titles beside it, or without a name by those titles ("a, b and 3
+more" when long). A plan's title is the stored plan's, else its run's, else its name.
+
+The page lists running, stopping and stopped flows under **Active** and finished ones under **Finished**. A flow that
+is neither running nor stopping can be removed from the board, on the page or with `wave_tidy`
+([Removing](PAGE.md#removing)). Nothing of the flow is deleted; `wavego flow list` is not changed by the mark.
 
 ## F1 Making a flow
 
@@ -164,4 +173,5 @@ supervisor picks it up on its next poll. `--dry-run` returns the new lanes and w
 The Flows page draws a flow, and the preview of one not yet started, as a graph in SVG ([PAGE](PAGE.md)): a box
 per plan in columns by depth (a plan with no dependency in the first column, any other one column right of its
 deepest dependency), a line from each dependency to the plan that waits for it, titled with the reason from the
-lanes. The graph reads the `flow.created` and `plan.added` events for what each plan waits for.
+lanes. A box says the plan's name and title, its state (and, while it runs, the packages done) and links to its
+run and pull request. The graph reads the `flow.created` and `plan.added` events for what each plan waits for.

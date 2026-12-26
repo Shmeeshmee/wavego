@@ -22,23 +22,31 @@ address and both periods on its `page` line. Nothing is loaded from another host
   ([Tickets](tickets.md)).
 - **Tests** (`/tests`, `/tests/<run>`, the data at `/api/tests`): recent test runs, each result in words; a test
   run's findings, the worst first, with their evidence. See [Tests](TESTS.md).
-- **Flows** (`/flows`, the data at `/api/flows`): "Start a flow" takes a repository, its stored plans without an
-  unfinished run in the order chosen, a name and the flow-branch box; **Preview lanes** shows what each plan waits
-  for and why, with each plan's estimate and the flow's in bold under the lanes and the basis in small print, above them each plan's
-  shared-file notes ("also changes docs/COMMANDS.md with v2.18 (merged at its land)"; JSON `shared: [{plan, notes}]`;
-  the tokens of a plan's §1 not read as paths are not shown yet), and writes nothing, **Start** is the owner's blessing and is asked once. The preview, and each flow
-  below, is drawn as a tree: a graph the server draws in SVG inside the page (no script, no other host), one box
-  per plan in columns by depth, a line from each dependency to the plan that waits for it (its tooltip is the
-  reason, such as "shares internal/land/pr.go"). A box has the plan's name, its state as a coloured pill (waiting,
-  running, landing, merged, stuck, skipped) and, when known, its run and pull request as links. Above the graph
-  "N plans, M at once at most" (the widest column); below 900 px the graph scrolls sideways. Under it stays the
-  table of plans. Each flow of the allowed repositories, newest first, has each plan's state, run, pull request and
-  reason, and **Stop** or **Resume**. A flow that goes on says when it will be done and what it will have cost, and each
-  plan its expected time or why it has none ([When it will be done](FLOWS.md#when-it-will-be-done); JSON `finish` on the
-  flow and on each plan, as `wave_flow` `status` gives it); a running flow also has **Add plans**, which adds stored plans at the end of
-  the flow (the owner's blessing, as Start). The data of `/api/flows`: the rows have `at_once`, `can_add` and
-  `add_plans`; the preview answer has `graph` (the SVG) and `at_once`; `POST /api/flows` takes the action `add`
-  (`flow`, `plans`, `confirm`). See [Flows](FLOWS.md). Without flows wired in, the page says they are not available.
+- **Flows** (`/flows`, the data at `/api/flows`): the flows of the allowed repositories in two tabs, **Active**
+  (running, stopping and stopped) and **Finished** (25 a page). An active flow is a card; a finished one is a line
+  with its plans merged, pull requests and when it finished, which opens to its card. `?flow=<id>` shows one flow
+  alone, opened, even a removed one. A flow is titled by the name it was given, its plans' titles as small print, or
+  without a name by those titles.
+  - A card says when a flow that goes on will be done and what it will have cost
+    ([When it will be done](FLOWS.md#when-it-will-be-done); JSON `finish` on the flow and on each plan, as
+    `wave_flow` `status` gives it), then draws the tree: an SVG the server draws inside the page (no script, no other
+    host), a box per plan in columns by depth and a line from each dependency to the plan that waits for it (its
+    tooltip is the reason). A box has the plan's name and title, its state as a pill (with packages done while it
+    runs) and its run and pull request as links. Above it "N plans, M at once at most"; a graph wider than the page
+    scrolls sideways. Stuck plans are listed with their reason and question; the table of plans is under
+    **Details**, with the note of a land.
+  - **Stop** or **Resume**, and on a running flow **Add plans** (stored plans added at its end), are each asked once.
+    A flow that is neither running nor stopping has **Remove** ([Removing](#removing)).
+  - **Start a flow**, behind its button: a repository, its stored plans without an unfinished run as checkboxes put
+    in order with up and down buttons (those that already ran behind a button of their own), a name (optional) and
+    the flow-branch box. **Preview lanes** shows what each plan waits for and why, the shared-file notes ("also
+    changes docs/COMMANDS.md with v2.18 (merged at its land)"; JSON `shared: [{plan, notes}]`), each plan's estimate
+    and the flow's, and writes nothing. **Start** is the owner's blessing and is asked once.
+
+  The data of `/api/flows`: `tab`, `tabs`, `pager`, `removed` and the rows (`at_once`, `can_add`, `add_plans`); the
+  preview answer has `graph` (the SVG) and `at_once`. `POST /api/flows` takes `preview`, `start`, `stop`, `resume`
+  or `add` (`flow`, `plans`, `confirm`). See [Flows](FLOWS.md). Without flows wired in, the page says they are not
+  available.
 - **Questions** (`/questions`, the data at `/api/questions`): the open questions in two groups, "Waiting on you"
   (package, ticket, stopped-run and flow questions, a card each) and "To review" (defaults from reports, a folded group
   per run, newest run first, with **Confirm all** and **Remove all**), each with its project, its
