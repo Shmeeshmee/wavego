@@ -16,8 +16,10 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/filterq"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
 // The data of every page is also its JSON under /api/; the field names below are that JSON.
@@ -25,7 +27,8 @@ import (
 // RunRow is one run in a list.
 type RunRow struct {
 	ID       string  `json:"id"`
-	Kind     string  `json:"kind"` // "plan" | "land"; a land's Done counts its merged pull requests
+	Title    string  `json:"title"` // what it is about, without the project; never empty
+	Kind     string  `json:"kind"`  // "plan" | "land"; a land's Done counts its merged pull requests
 	Project  string  `json:"project"`
 	Prefix   string  `json:"prefix"`
 	Feature  string  `json:"feature"`
@@ -43,6 +46,15 @@ type RunRow struct {
 	CostUSD  float64 `json:"cost_usd"`
 	Budget   float64 `json:"budget,omitempty"` // dollars; 0: no cap
 	Read     bool    `json:"read"`
+	// When is when it ended, or started while it goes on; Remove its Remove button on a list that has them. Both
+	// are for the templates alone.
+	When   Ago        `json:"-"`
+	Remove *Removable `json:"-"`
+}
+
+// Heading is the run's title with its id as small print.
+func (r RunRow) Heading() Heading {
+	return Heading{Project: r.Project, Title: r.Title, Sub: r.ID, URL: "/runs/" + r.ID}
 }
 
 // LeaseRow is one session in the machine's queue.
@@ -81,11 +93,16 @@ type PauseView struct {
 // QueuePage is the data of /. Active holds the runs that run or drain, WaitingRuns those that wait for an
 // earlier run (v2.3 SPEC §2: under their own heading, with what they wait for).
 type QueuePage struct {
-	QueueError  string     `json:"queue_error,omitempty"`
-	Paused      *PauseView `json:"paused,omitempty"`
-	Running     []LeaseRow `json:"running"`
-	Waiting     []LeaseRow `json:"waiting"`
-	Active      []RunRow   `json:"active"`
+	QueueError string     `json:"queue_error,omitempty"`
+	Paused     *PauseView `json:"paused,omitempty"`
+	Running    []LeaseRow `json:"running"`
+	Waiting    []LeaseRow `json:"waiting"`
+	Active     []RunRow   `json:"active"`
+	// Now is a card per active run of the page shown, Others the running sessions of no active run (a ticket's
+	// planning, a triage), Line the heading's small print (v2.28).
+	Now         []NowCard  `json:"now"`
+	Others      []LeaseRow `json:"other_sessions"`
+	Line        string     `json:"line"`
 	WaitingRuns []RunRow   `json:"waiting_runs"`
 	Recent      []RunRow   `json:"recent"`
 	// Q is the filter of the recent runs (?q=), Problems the terms of it that were not applied, and
@@ -93,6 +110,10 @@ type QueuePage struct {
 	Q           string          `json:"q"`
 	Problems    []FilterProblem `json:"problems"`
 	RecentPager Pager           `json:"recent_pager"`
+	// RecentRemoved and PlansRemoved count what the owner removed from those lists (v2.28 SPEC S1); an active
+	// run, and a plan with one, always shows.
+	RecentRemoved Removed `json:"recent_removed"`
+	PlansRemoved  Removed `json:"plans_removed"`
 	// The pagers of the other tables (?running_page=, ?waiting_page=, ?estimates_page=, ?active_page=).
 	RunningPager   Pager `json:"running_pager"`
 	WaitingPager   Pager `json:"waiting_pager"`
@@ -125,6 +146,8 @@ func (p QueuePage) head() (string, string, bool) { return "Queue", "queue", p.Li
 
 // PkgRow is one package (or integration) of a run.
 type PkgRow struct {
+	// Title is the package's title in the plan the run keeps; empty when it keeps none (v2.28).
+	Title      string  `json:"title,omitempty"`
 	ID         string  `json:"id"`
 	Status     string  `json:"status"`
 	Stage      string  `json:"stage,omitempty"`
@@ -277,7 +300,8 @@ type RunPage struct {
 	UnusedInlinedFiles int   `json:"unused_inlined_files"`
 	UnusedKnown        bool  `json:"unused_known"`
 	// UnusedInlinedText is UnusedInlined for a person: "12.5 KB".
-	UnusedInlinedText string `json:"-"`
+	UnusedInlinedText string  `json:"-"`
+	view              runView // what only the page draws (runpage.go)
 }
 
 // CheckoutView is the folder a run works in and whether it is the main checkout (the owner's folder).
@@ -483,6 +507,7 @@ type PkgPage struct {
 	MemoryPager Pager `json:"memory_pager"`
 	// Numbers is the block of the package's turns, context and brief (v1.8 SPEC §6).
 	Numbers PkgNumbers `json:"numbers"`
+	view    runView    // what only the page draws (runpage.go)
 }
 
 // PkgNumbers is what a package's sessions and brief came to: the turns of all its sessions, the context of
@@ -671,7 +696,7 @@ func (s *Server) runRow(r core.RunSummary) RunRow {
 	if kind == "" {
 		kind = core.RunKind(r.Prefix)
 	}
-	row := RunRow{ID: r.ID, Kind: kind, Project: r.Project, Prefix: r.Prefix, Feature: r.Feature, Status: r.Status, Reason: r.Reason,
+	row := RunRow{ID: r.ID, Title: runTitle(r), Kind: kind, Project: r.Project, Prefix: r.Prefix, Feature: r.Feature, Status: r.Status, Reason: r.Reason,
 		Started: fmtTimeIn(r.Started, s.loc), Ended: fmtTimeIn(r.Ended, s.loc), Packages: r.Packages, Done: r.Done, Failed: r.Failed,
 		Tokens: r.Usage.Total(), CostUSD: r.Usage.CostUSD, Budget: r.Budget, After: r.After, Read: r.Read}
 	end := r.Ended
@@ -680,6 +705,9 @@ func (s *Server) runRow(r core.RunSummary) RunRow {
 	}
 	if !r.Started.IsZero() {
 		row.Duration = fmtDur(end.Sub(r.Started))
+	}
+	if row.When = s.ago(r.Ended); r.Ended.IsZero() {
+		row.When = s.ago(r.Started)
 	}
 	// The branch a waiting run then runs on is only in its events; so is the cap of a running run whose
 	// history line does not carry it.
@@ -697,6 +725,11 @@ func (s *Server) runRow(r core.RunSummary) RunRow {
 		}
 	}
 	return row
+}
+
+// runTitle is the title of a run: the store's, else the name of its plan, else what else names it.
+func runTitle(r core.RunSummary) string {
+	return cmp.Or(r.Title, title.Plan(r.Project, r.Plan, ""), r.Feature, r.Prefix, r.ID)
 }
 
 // active reports whether a run status is one of a run not ended: waiting, running or draining.
@@ -725,6 +758,9 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 			if l.Kind == core.KindTicketPlan {
 				row.Pkg = core.TicketPlanLabel(l.Pkg)
 			}
+			if l.Kind == core.KindProgress {
+				row.Pkg = core.ProgressLabel
+			}
 			if l.State == "running" {
 				row.For = since(now, l.StartedAt)
 				row.Uncapped = s.uncapped(states, l.RunID, l.Pkg)
@@ -749,6 +785,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	}
 	m := s.newMatcher(f)
 	var recent, activeRuns []core.RunSummary
+	set, removed := s.hiddenSet(), 0
 	for _, row := range runs {
 		if row.Status == core.RunWaiting {
 			p.WaitingRuns = append(p.WaitingRuns, s.runRow(row))
@@ -756,12 +793,19 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 			p.Active = append(p.Active, s.runRow(row))
 			activeRuns = append(activeRuns, row)
 		} else if m.match(row) {
+			if set.HidesRun(row.ID, row.Status) {
+				removed++
+				continue
+			}
 			recent = append(recent, row)
 		}
 	}
+	p.RecentRemoved = removedOf(hidden.Run, removed)
 	p.RecentPager = NewPager(r, "recent", RecentPage, len(recent))
 	for _, row := range recent[p.RecentPager.From:p.RecentPager.To] {
-		p.Recent = append(p.Recent, s.runRow(row))
+		rr := s.runRow(row)
+		rr.Remove = s.removable(hidden.Run, rr.Project, rr.ID, rr.Title)
+		p.Recent = append(p.Recent, rr)
 	}
 	q := s.st.Query()
 	if len(recent) > 0 {
@@ -783,18 +827,24 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	p.estimateGroups = groupEstimates(p.EstimatesShown)
 	p.Live = len(p.Running) > 0 || len(p.Waiting) > 0 || len(p.Active) > 0 || len(p.WaitingRuns) > 0
 	p.StoredPlansShown = s.plans != nil
-	p.StoredPlans, p.StoredPlansError = s.storedPlans(runs)
+	p.StoredPlans, removed, p.StoredPlansError = s.storedPlans(runs, set)
+	p.PlansRemoved = removedOf(hidden.Plan, removed)
 	if p.StoredPlans == nil {
 		p.StoredPlans = []StoredPlans{}
 	}
 	p.RunningPager = NewPager(r, "running", TablePage, len(p.Running))
 	p.WaitingPager = NewPager(r, "waiting", TablePage, len(p.Waiting))
 	p.EstimatesPager = NewPager(r, "estimates", 10, len(p.estimateGroups)) // ten projects a page
+	limit, total, reserve := s.queueMemory()
+	p.Line = queueLine(p.Running, limit)
 	if len(p.Running) > 0 {
-		limit, total, reserve := s.queueMemory()
 		p.RunningTotal = runningTotal(p.Running, p.RunningPager.To-p.RunningPager.From, limit, total, reserve)
 	}
 	p.ActivePager = NewPager(r, "active", TablePage, len(p.Active))
+	p.Now, p.Others = []NowCard{}, otherSessions(p.Running, p.Active)
+	for _, row := range p.Active[p.ActivePager.From:p.ActivePager.To] {
+		p.Now = append(p.Now, s.nowCard(row, p.Running))
+	}
 	if len(p.Active) > 0 {
 		t, err := q.ActiveTotals()
 		if err != nil { // the sums the summaries give
@@ -923,7 +973,7 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 	if p.Status == core.PkgRunning {
 		row.Progress = progressText(p.Progress, s.clk.Now())
 	}
-	if p.Session.Duration == 0 && !p.StartedAt.IsZero() {
+	if row.DurationMS == 0 && !p.StartedAt.IsZero() { // no session yet, or one that kept no time
 		end := p.EndedAt
 		if end.IsZero() {
 			end = s.clk.Now()
@@ -935,8 +985,9 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 }
 
 func (s *Server) sessionRow(id, status string, ss core.SessionState) PkgRow {
-	return PkgRow{ID: id, Status: status, Model: ss.Model, Effort: ss.Effort, Duration: fmtDur(ss.Duration),
-		DurationMS: ss.Duration.Milliseconds(), Tokens: ss.Usage.Total(), CostUSD: ss.Usage.CostUSD, Peak: ss.PeakBytes,
+	took := ss.Total(s.clk.Now())
+	return PkgRow{ID: id, Status: status, Model: ss.Model, Effort: ss.Effort, Duration: fmtDur(took),
+		DurationMS: took.Milliseconds(), Tokens: ss.Usage.Total(), CostUSD: ss.Usage.CostUSD, Peak: ss.PeakBytes,
 		Exit: ss.Exit, Timeout: ss.Timeout, OOM: ss.OOM, ModelFrom: ss.ModelFrom, Asked: ss.Asked}
 }
 
@@ -969,7 +1020,12 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	queued := queuedOf(evs)
+	queued, titles := queuedOf(evs), map[core.PackageID]string{}
+	if plan := planOfRun(run.Dir()); plan != nil {
+		for _, pk := range plan.Packages {
+			titles[pk.ID] = pk.Title
+		}
+	}
 	sum := s.summary(st)
 	p := RunPage{Run: s.runRow(sum), Repo: st.Repo, Plan: st.Plan, Batches: []BatchRow{},
 		PullRequests: []LandPRRow{}, Events: []EventRow{}, Live: !report.EndedEvents(evs), Sort: order}
@@ -1000,6 +1056,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	}
 	p.Actions = runActions(p.Run.ID, p.Run.Status, st.Kind, st.After)
 	p.Triage = triageView(st.Triage, run.Dir())
+	p.view = s.runView(p.Run, sum)
 	o := st.Outcome
 	p.Outcome = OutcomeView{Resumes: o.Resumes, FailedIntegrations: o.FailedIntegrations, RateLimitPauses: o.RateLimitPauses,
 		PressureStops: o.PressureStops, Uncapped: o.Uncapped, PRURL: o.PRURL, PRMerged: sum.Outcome.PRMerged,
@@ -1023,6 +1080,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 		var use core.Usage
 		for _, ps := range b.Packages {
 			row := s.pkgRow(ps)
+			row.Title = titles[ps.ID]
 			row.noteQueued(queued)
 			row.noteBudget(budgets[ps.ID], ps, margin)
 			use = use.Add(ps.Session.Usage)
@@ -1122,6 +1180,7 @@ func (s *Server) pkgData(r *http.Request) (any, error) {
 	}
 	p := PkgPage{RunID: st.ID, Project: st.Project, RunStatus: st.Status, Pkg: row, Tools: []ToolRow{}, Checks: []CheckView{},
 		Memory: []MemPoint{}, Transcript: []Entry{}, TranscriptFrom: from, TranscriptPrev: -1, TranscriptNext: -1, Live: active(st.Status) && !finalStatus(row.Status)}
+	p.view = s.pkgView(st, pkg, filepath.Dir(filepath.Dir(dir)))
 	p.noteQueued(evs, pkg)
 	p.Pkg.noteQueued(queuedOf(evs))
 	p.Numbers = pkgNumbers(evs, pkg, dir)
@@ -1576,6 +1635,7 @@ type TotalCell struct {
 	Title string `json:"title,omitempty"`
 	Num   bool   `json:"num,omitempty"`
 	Span  int    `json:"-"`
+	Opt   bool   `json:"-"` // its column is left out of a narrow page
 }
 
 // newTotal is a total row over n rows (one and many name them), shown of which the page shows; the label
@@ -1625,23 +1685,6 @@ func tokensSplit(u core.Usage, span int) TotalCell {
 			fmtInt(u.Input), fmtInt(u.Output), fmtInt(u.CacheRead), fmtInt(u.CacheWrite))}
 }
 
-// runsTable is a table of runs with its total row: what the "runs" template draws.
-type runsTable struct {
-	Rows  []RunRow
-	Total *TotalRow
-}
-
-// ActiveTable is the page of active runs the queue shows, with their total.
-func (p QueuePage) ActiveTable() runsTable {
-	return runsTable{Rows: p.Active[p.ActivePager.From:p.ActivePager.To], Total: p.ActiveTotal}
-}
-
-// RecentTable is the page of recent runs the queue shows, with their total.
-func (p QueuePage) RecentTable() runsTable { return runsTable{Rows: p.Recent, Total: p.RecentTotal} }
-
-// The columns of the "runs" table of the queue: Run, Project, Feature, Status, Started, Duration, Packages,
-// Done, Failed, Tokens, Cost, Read.
-
 // activeTotal is the total row of the active runs: runs; cost so far; tokens; sessions running now; packages
 // done of all; memory in use (the estimates of the running sessions, summed). t comes from ActiveTotals.
 func activeTotal(n, shown int, t core.Totals, running []LeaseRow) *TotalRow {
@@ -1661,16 +1704,17 @@ func activeTotal(n, shown int, t core.Totals, running []LeaseRow) *TotalRow {
 		tokensCell(t.Tokens.Total()), costCell(t.Cost, t.Partial), blankCell(1))
 }
 
-// recentTotal is the total row of recent runs: runs; cost; tokens; wall time (summed) and session time;
-// packages done and not done; merged pull requests.
+// recentTotal is the total row of recent runs, under the columns Run, Status and When, Took, Packages, Cost,
+// Tokens and Remove: runs; merged pull requests and session time; wall time (summed); packages done; cost; tokens.
 func recentTotal(n, shown int, t core.Totals) *TotalRow {
-	return newTotal(n, shown, "run", "runs", 5).add(
-		TotalCell{Text: fmtDur(t.Wall) + " wall, " + fmtDur(t.Session) + " in sessions", Num: true,
-			Title: "wall time summed over the runs; session time summed over their sessions"},
-		numCell(fmtInt(int64(t.Done+t.NotDone))), numCell(fmtInt(int64(t.Done))),
-		TotalCell{Text: fmtInt(int64(t.NotDone)) + " not done", Num: true},
-		tokensCell(t.Tokens.Total()), costCell(t.Cost, t.Partial),
-		textCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged"))
+	wall, tok := textCell(tookWords(t.Wall)), tokensCell(t.Tokens.Total())
+	wall.Num, wall.Opt, tok.Opt = true, true, true
+	wall.Title = "wall time summed over the runs"
+	return newTotal(n, shown, "run", "runs", 1).add(
+		spanCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged, "+tookWords(t.Session)+" in sessions", 2),
+		wall, TotalCell{Text: fmt.Sprintf("%s of %s", fmtInt(int64(t.Done)), fmtInt(int64(t.Done+t.NotDone))), Num: true,
+			Title: "packages done"},
+		costCell(t.Cost, t.Partial), tok, blankCell(1))
 }
 
 // sumRuns adds up the runs' summaries: cost, tokens, wall time (to now for a run not ended), packages done
@@ -1712,12 +1756,12 @@ func waitingTotal(rows []RunRow) *TotalRow {
 		spanCell(countWords(pkgs, "package", "packages")+" to run", 3))
 }
 
-// ovRunsTotal is the total row of the Overview's runs (Run, Project, Plan, Status, Started, Duration,
+// ovRunsTotal is the total row of the Overview's runs (Run, Project, Status, Started, Duration,
 // Packages, Cost): the same as the recent runs of the queue, for the range and filter, times in hours.
 func ovRunsTotal(shown int, t core.Totals) *TotalRow {
 	tok := tokensCell(t.Tokens.Total())
 	tok.Text, tok.Num = tok.Text+" tokens", false
-	return newTotal(t.Rows, shown, "run", "runs", 3).add(
+	return newTotal(t.Rows, shown, "run", "runs", 2).add(
 		textCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged"),
 		tok,
 		TotalCell{Text: fmtSecs(t.Wall.Seconds()) + " wall, " + fmtSecs(t.Session.Seconds()) + " in sessions", Num: true,
@@ -1777,9 +1821,12 @@ func (a pkgSum) row(shown int) *TotalRow {
 	default:
 		t.Label += " and " + countWords(a.integrations, "integration", "integrations")
 	}
-	peak := TotalCell{Text: fmtBytes(a.peak), Num: true, Title: "the highest peak of a session, not a sum"}
+	peak := TotalCell{Num: true}
+	if a.peak > 0 {
+		peak.Text, peak.Title = fmtBytes(a.peak), "the highest peak of a session, not a sum"
+	}
 	return t.add(textCell(fmt.Sprintf("%d done, %d not done, %d held", a.done, a.notDone, a.held)),
-		tokensSplit(a.usage, 4), numCell(fmtDur(a.session)), tokensCell(a.usage.Total()), costCell(a.usage.CostUSD, a.partial),
+		tokensSplit(a.usage, 4), numCell(tookWords(a.session)), tokensCell(a.usage.Total()), costCell(a.usage.CostUSD, a.partial),
 		peak, blankCell(3))
 }
 
@@ -1912,11 +1959,11 @@ func sizeOne(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// PeaksText is the last peaks, newest last; "-" when there is none.
+// PeaksText is the last peaks, newest last; "" when there is none.
 func (e EstimateView) PeaksText() string {
 	peaks := e.Peaks[max(len(e.Peaks)-lastPeaks, 0):]
 	if len(peaks) == 0 {
-		return "-"
+		return ""
 	}
 	s := peaksList(peaks)
 	if len(e.Peaks) > len(peaks) {

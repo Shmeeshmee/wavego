@@ -96,7 +96,7 @@ func TestQueueEstimates(t *testing.T) {
 		{Project: storetest.ProjectA, Kind: core.KindPackage, Estimate: 6 << 30, Source: core.EstimateLearned, Peaks: []int64{3 << 30, 5 << 30}},
 		{Project: storetest.ProjectB, Kind: core.KindIntegration, Estimate: 2 << 30, Source: core.EstimateDefault},
 	}
-	body := f.page(t, "/", "Memory estimates (2)", "learned from 2 sessions", "3G, 5G", "6G", fmtInt(6<<30), "default")
+	body := f.page(t, "/", "Show 2 estimates", "learned from 2 sessions", "3G, 5G", "6G", fmtInt(6<<30), "default")
 	if !strings.Contains(body, `<table class="table data-table estimates">`) {
 		t.Fatal("no estimate table")
 	}
@@ -144,11 +144,11 @@ func TestUncappedPressureAndBudget(t *testing.T) {
 	if n := strings.Count(body, `class="mark uncapped"`); n != 1 {
 		t.Fatalf("%d uncapped marks on the run page, want 1 (only 1.1)", n)
 	}
-	if body := f.page(t, "/runs/"+r.ID()+"/1.1", "(tree)", "uncapped", "stopped by the memory guard 1 times"); strings.Contains(body, "class <code>") {
+	if body := f.page(t, "/runs/"+r.ID()+"/1.1", "(tree)", "uncapped", "stopped by the memory guard 1 time<"); strings.Contains(body, `<dd class="services">db`) {
 		t.Fatal("a package queued without a class shows one")
 	}
 	// The services of a package come from its pkg.queued (v1.4).
-	f.page(t, "/runs/"+r.ID()+"/1.2", "class <code>svc:db,redis</code>, services db, redis")
+	f.page(t, "/runs/"+r.ID()+"/1.2", `<dd class="services">db, redis</dd>`)
 
 	// The queue page: the running run's cost against its cap and the uncapped mark of its running session.
 	f.q.leases = append(f.q.leases,

@@ -1,0 +1,25 @@
+/* wavego Settings: each group a card, a setting a row of two cells: its name in plain words over its key and
+   meaning, then its field over what it takes. Two cells fit every width, so no table scrolls sideways; on a phone
+   they stand under each other. */
+.settings-jump { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-4) 0 0; }
+body main > section.panel[id^="settings-"]:not(:first-child) { margin-top: var(--space-5); }
+.settings { table-layout: fixed; }
+.settings td { height: auto; padding-top: var(--space-3); padding-bottom: var(--space-3); vertical-align: top; overflow-wrap: anywhere; }
+.settings .setting-name { display: block; color: var(--fg); font-size: var(--text); font-weight: 500; }
+.settings .setting-key { display: block; color: var(--muted); font-size: var(--text-sm); }
+.settings .setting-why { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-sm); }
+.settings :is(input, select, textarea) { width: 100%; max-width: 100%; }
+.settings .hint { margin: var(--space-1) 0 0; }
+.models-project { table-layout: fixed; }
+.models-project td { overflow-wrap: anywhere; vertical-align: top; }
+.models-project :is(input, select) { width: 100%; }
+#models-repo { max-width: 100%; }
+@media not all and (min-width: 700px) {
+  :is(table.settings, table.models-project), :is(.settings, .models-project) > tbody, :is(.settings, .models-project) > tbody > tr { display: block; }
+  :is(.settings, .models-project) > thead { display: none; }
+  .panel :is(.settings, .models-project) > tbody > tr > td { display: block; position: static; padding-left: 0; padding-right: 0; border-bottom: 0; }
+  :is(.settings, .models-project) > tbody > tr { border-bottom: 1px solid var(--line); }
+  :is(.settings, .models-project) > tbody > tr:last-child { border-bottom: 0; }
+  :is(.settings, .models-project) > tbody > tr > td + td { padding-top: 0; }
+  :is(.settings, .models-project) > tbody > tr[hidden], .models-project[hidden] { display: none; }
+}

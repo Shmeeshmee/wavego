@@ -10,6 +10,7 @@ wavego rollback [<run-id>] [--batch N] [--yes]           feature branch back to 
 wavego land [--pr N]... [--all] [--reviewed] [--note T] [--dry-run] [--no-merge]  do what reviews asked, wait for CI, merge
 wavego deploy [--commit <sha>] [--detach]                deploy a commit to staging through the repository's workflow
 wavego test [--local|--staging] [--area <name>]... [--commit <sha>] [--detach] [--check]  test the app by .wavego/TESTS.md
+wavego progress <project> [--days N] [--from <day> --to <day>] [--no-story] [--detach]  a report of how a project is going
 wavego status [<plan>|<run-id>] [--watch] [--json] [--all]  runs going and waiting, or one run
 wavego watch [<plan>|<run-id>] [--once] [--every 2s]    live view in the terminal; q leaves
 wavego report [<run-id>] [--summary] [--mark-read]       the run report, also mid-run
@@ -298,6 +299,14 @@ and fast-forwards it to the remote's, and says what it moved off and how many co
 changes nothing, naming what it found: changes (up to 20 paths), a merge, rebase or cherry-pick in progress, local
 commits not on the remote, a run or land working in the main folder, or no remote. It never stashes, discards,
 resets or forces.
+
+### Progress reports
+
+`wavego progress <project>` gathers from wavego's own history how the project did in a range (`--days N`, 7 by
+default, or `--from` and `--to`), keeps the report in `$WAVEGO_HOME/projects/<project>/reports` (the last 20) and
+prints its numbers, its address on the page (`/reports`) and its file. One read-only session then writes a short
+story: what moved, what is stuck, what is next; a sentence with a number that is not in the data is left out.
+`--no-story`, or `progress.story = false`, starts no session. `--detach` writes the story in the background.
 
 ### Questions
 

@@ -172,19 +172,19 @@ func TestNewFilesLinked(t *testing.T) {
 }
 
 // TestDesignTokens shows every token and class of the design system is defined in style.css, documented in
-// its top comment, and the base sizes are the ones of the plan: body 15px, tables 14px with 40px rows.
+// its top comment, and the base sizes are the ones of the plan: body 15px, tables 14px with 44px rows.
 func TestDesignTokens(t *testing.T) {
 	css := parseCSS(t)
 	want := map[string]string{"text-sm": "13px", "text": "15px", "text-lg": "18px", "text-xl": "32px",
 		"space-1": "4px", "space-2": "8px", "space-3": "12px", "space-4": "16px", "space-5": "24px", "space-6": "32px",
-		"radius": "8px", "row": "40px"}
+		"space-7": "40px", "text-h1": "26px", "radius": "12px", "radius-s": "8px", "row": "44px", "page": "1480px"}
 	src := readStatic(t, "style.css")
 	top := src[:strings.Index(src, ":root {")]
 	for k, v := range want {
 		if css.vars[k] != v {
 			t.Errorf("--%s is %q, want %q", k, css.vars[k], v)
 		}
-		if !strings.Contains(top, "--"+k) && !strings.Contains(top, "--space-1 .. --space-6") {
+		if !strings.Contains(top, "--"+k) && !strings.Contains(top, "--space-1 .. --space-7") {
 			t.Errorf("--%s is not documented at the top", k)
 		}
 	}

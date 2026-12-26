@@ -48,11 +48,8 @@ func TestLandRunPage(t *testing.T) {
 	// A pull request's own page is there.
 	f.page(t, "/runs/"+id+"/pr-2", "pr-2")
 
-	// The queue page marks it as a land, and only it.
-	q := f.page(t, "/", `<a href="/runs/`+id+`">`+id+`</a> <span class="mark land"`)
-	if n := strings.Count(q, `class="mark land"`); n != 1 {
-		t.Fatalf("%d runs marked as a land on the queue page", n)
-	}
+	// The queue page says by its title that it is a land.
+	f.page(t, "/", `href="/runs/`+id+`">Landed pull requests #1, #2, #3</a>`)
 	var qp QueuePage
 	f.api(t, "/api/queue", &qp)
 	for _, r := range qp.Recent {
@@ -84,7 +81,7 @@ func TestRunPageEventsArePaged(t *testing.T) {
 	if p.Events[0].Seq != 364 || p.Events[49].Seq != 315 {
 		t.Fatalf("first page runs from seq %d to %d", p.Events[0].Seq, p.Events[49].Seq)
 	}
-	body := f.page(t, "/runs/"+r.ID(), "Events (364)", `href="?events_from=313"`, `<details id="events-list">`)
+	body := f.page(t, "/runs/"+r.ID(), `Events <span class="tally">364</span>`, `href="?events_from=313"`, `<details id="events-list">`)
 	if n := strings.Count(body, "<tr><td class=\"num\">"); n != EventsPage {
 		t.Fatalf("the page renders %d event rows", n)
 	}
@@ -125,7 +122,7 @@ func TestRunPageSectionsHaveStableIDs(t *testing.T) {
 		}
 		ids = append(ids, m[3])
 	}
-	if got := strings.Join(ids, ","); got != "run-head,timeline,plan,batches,containers,outcome,run-questions,report,purge,events" {
+	if got := strings.Join(ids, ","); got != "run-head,outcome,run-questions,timeline,batches,plan,events,run-containers,containers,report,purge" {
 		t.Fatalf("sections %s", got)
 	}
 	if again := f.page(t, "/runs/"+f.ids[0]); !strings.Contains(again, `<details id="events-list">`) {
@@ -142,7 +139,7 @@ func TestRefreshScriptKeepsState(t *testing.T) {
 	js := string(b)
 	// Asserted on the code where no script runtime is there: the swap goes by section, compares against
 	// what the server last sent, restores every details element's open state and the scroll position.
-	for _, want := range []string{"function swapParts(cur, fresh, served)", "if (served[id] === html) { return; }",
+	for _, want := range []string{"function swapParts(cur, fresh, served)", "if (served[id] === steady(html)) { return; }",
 		"querySelectorAll('details')", "d.open = open[k]", "var y = window.scrollY;", "window.scrollTo(0, y);",
 		"swapParts(document.getElementById('main'), fresh, served)"} {
 		if !strings.Contains(js, want) {

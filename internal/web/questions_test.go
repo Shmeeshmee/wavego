@@ -82,9 +82,9 @@ func TestQuestionsViewGroups(t *testing.T) {
 	for _, w := range []string{
 		"<title>Questions - wavego</title>", `<a href="/questions" class="here" aria-current="page">Questions`,
 		`<section id="q-waiting"`, `<section id="q-review"`,
-		`id="p:r1:2.1"`, `<a href="/runs/r1">r1</a>`, `<a href="/runs/r1/2.1">2.1</a>`, "asked " + askedAt.In(time.Local).Format("2006-01-02 15:04:05"),
+		`id="p:r1:2.1"`, `<a href="/runs/r1">r1</a>`, `<a href="/runs/r1/2.1">2.1</a>`, `asked <time class="ago"`, `title="` + askedAt.In(time.Local).Format("2006-01-02 15:04:05") + `"`,
 		`<span class="meta">Default:</span> keep the old name`,
-		`<a href="https://github.com/acme/app/issues/7">#7</a>`,
+		`<a href="https://github.com/acme/app/issues/7">issue #7</a>`,
 		`<dd class="triage-cause">a test timed out</dd>`, `<dd class="triage-next">raise the timeout</dd>`, "Resume with this note",
 		`data-path="/api/questions/p:r1:2.1/answer"`, `data-verdict="confirm">Confirm</button>`,
 		`data-verdict="overrule" data-needs-text="1">Overrule</button>`, ">Send</button>",
@@ -168,15 +168,12 @@ func TestQuestionsBadge(t *testing.T) {
 	}
 }
 
-// TestQuestionsSections: the run page (above its report) and the Tickets page hold the questions part the
-// script fills, of that run and of tickets.
+// TestQuestionsSections: the run page holds, above its timeline, the questions part the script fills.
 func TestQuestionsSections(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	f.page(t, "/runs/"+f.ids[0], `<section id="run-questions" class="questions-part" data-questions="run" data-run="`+f.ids[0]+`" hidden></section>
-<section id="report">`,
-		`<link rel="stylesheet" href="/static/questions.css">`)
-	f.page(t, "/tickets", `<div class="questions-part" id="ticket-questions" data-questions="kind" data-kind="ticket" hidden></div>`,
+<section id="timeline"`,
 		`<link rel="stylesheet" href="/static/questions.css">`)
 }
 

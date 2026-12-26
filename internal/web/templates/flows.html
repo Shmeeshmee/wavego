@@ -1,42 +1,18 @@
-{{/* The flows page (flow.go, v2.14 SPEC F1-F3): "Start a flow" (a repository, its stored plans with no
-     unfinished run as checkboxes put in order with up and down buttons, the flow branch checkbox, Preview lanes
-     and Start) and the flows, each plan with its state, run, pull request (every part of a stack, v2.22 SPEC S2) and reason, and Stop or Resume.
-     Each flow, and the preview, is drawn above its table as a graph the server makes in SVG (flowgraph.go,
-     v2.17 SPEC G1), which needs no script; a running flow has "Add plans" (v2.17 SPEC G2).
+{{/* The flows page (flow.go, v2.14 SPEC F1-F3, v2.28 SPEC S2): "Start a flow", closed behind its button (a
+     repository, its stored plans with no unfinished run as checkboxes put in order with up and down buttons,
+     the flow branch checkbox, Preview lanes and Start), then the flows of a tab. An active flow is a card, a
+     finished one a line that opens to its card; ?flow=<id> shows one card alone, opened. A card has the graph
+     the server makes in SVG (flowgraph.go, v2.17 SPEC G1), which needs no script, what stuck plans wait for,
+     and the table of the plans under "Details"; a running flow has "Add plans" (v2.17 SPEC G2).
      A flow with an expected finish (v2.29 SPEC S1) has it as a line under its title and as the column "Expected".
      flows.js sends the buttons; everything shown is text, nothing of it becomes HTML, but the preview's graph,
      which the server drew and escaped. */}}
 {{define "head"}}<link rel="stylesheet" href="/static/pages.css">
-<style>
-.flow-plans { list-style: none; padding: 0; margin: .4em 0; }
-.flow-plans li { display: flex; align-items: center; gap: .5em; padding: .15em 0; }
-.flow-plans .flow-move { padding: .05em .5em; }
-.flow-buttons { display: flex; gap: .5em; align-items: center; flex-wrap: wrap; margin-top: .6em; }
-.flow-lanes { display: flex; gap: 1em; flex-wrap: wrap; margin: .5em 0; }
-.flow-lane { border: 1px solid var(--line); border-radius: var(--radius); padding: .4em .8em; }
-.flow-card { margin: 1em 0; }
-.flow-card h2 { margin: 0 0 .3em; }
-.flow-finish { margin: 0 0 .3em; font-size: 1.1em; font-weight: 600; }
-.flow-confirm[hidden], .flow-repo[hidden] { display: none; }
-.flow-graph { overflow-x: auto; max-width: 100%; margin: .4em 0 .8em; }
-.flow-graph svg { display: block; }
-@media (max-width: 900px) { .flow-graph { -webkit-overflow-scrolling: touch; } }
-.fg-box { fill: var(--surface-2, var(--surface)); stroke: var(--line); }
-.fg-name { fill: var(--fg); font-size: 13px; font-weight: 600; }
-.fg-pill { fill: var(--muted-bg); }
-.fg-pill-text { fill: var(--muted); font-size: 11px; font-weight: 600; }
-.fg-done .fg-pill { fill: var(--done-bg); } .fg-done .fg-pill-text { fill: var(--done); }
-.fg-running .fg-pill { fill: var(--running-bg); } .fg-running .fg-pill-text { fill: var(--running); }
-.fg-waiting .fg-pill { fill: var(--waiting-bg); } .fg-waiting .fg-pill-text { fill: var(--waiting); }
-.fg-failed .fg-pill { fill: var(--failed-bg); } .fg-failed .fg-pill-text { fill: var(--failed); }
-.fg-muted .fg-pill { fill: var(--muted-bg); } .fg-muted .fg-pill-text { fill: var(--muted); }
-.fg-link text { fill: var(--accent); font-size: 12px; text-decoration: underline; }
-.fg-line { fill: none; stroke: var(--muted); stroke-width: 1.5; }
-.fg-hit { fill: none; stroke: transparent; stroke-width: 10; }
-.fg-arrow { fill: var(--muted); }
-.fg-edge:hover .fg-line { stroke: var(--accent); } .fg-edge:hover .fg-arrow { fill: var(--accent); }
-.flow-add summary { cursor: pointer; color: var(--accent); }
-</style>{{end}}
+<link rel="stylesheet" href="/static/flows.css">{{end}}
+
+{{define "flow-choice"}}<li data-plan="{{.Name}}" data-title="{{.Title}}"><label><input type="checkbox" class="flow-pick" value="{{.Name}}" aria-label="include {{.Name}}"> {{template "heading" .Heading}}</label>
+<span class="flow-moves"><button class="btn btn-quiet btn-small flow-move" type="button" data-move="up" aria-label="move {{.Name}} up" title="Up">&uarr;</button><button class="btn btn-quiet btn-small flow-move" type="button" data-move="down" aria-label="move {{.Name}} down" title="Down">&darr;</button></span></li>
+{{end}}
 
 {{define "content"}}
 <section id="flows-head">
@@ -45,54 +21,79 @@
 <p class="meta">A flow runs stored plans of one repository one after the other, side by side where they share no file or service, and lands each pull request as reviewed.</p>
 </section>
 {{if .Available}}
-<section id="flow-start" class="card">
-<h2>Start a flow</h2>
+<section id="flow-start">
+<details class="fold" id="flow-start-box"{{if .Repo}} open{{end}}><summary class="btn">Start a flow</summary>
+<div class="card">
 {{if .Repos}}<form class="flow-form" id="flow-form">
 <label class="field">Repository <select name="repo" id="flow-repo" aria-label="the repository of the flow">
 {{range .Repos}}<option value="{{.Repo}}"{{if .Selected}} selected{{end}}>{{.Project}} &middot; {{.Repo}}</option>
 {{end}}</select></label>
-{{range .Repos}}<fieldset class="flow-repo" data-repo="{{.Repo}}"{{if not .Selected}} hidden{{end}}>
+{{range $i, $c := .Repos}}<fieldset class="flow-repo" data-repo="{{.Repo}}"{{if not .Selected}} hidden{{end}}>
 <legend class="meta">Plans of {{.Project}}, in the order they start</legend>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-{{if .Plans}}<ol class="flow-plans">
-{{range .Plans}}<li data-plan="{{.}}"><input type="checkbox" class="flow-pick" value="{{.}}" aria-label="include {{.}}"> <span class="flow-name">{{.}}</span>
-<button class="btn flow-move" type="button" data-move="up" aria-label="move {{.}} up">&uarr;</button><button class="btn flow-move" type="button" data-move="down" aria-label="move {{.}} down">&darr;</button></li>
-{{end}}</ol>
-{{else}}<p class="empty">{{$.NoFreePlans}}</p>
-{{end}}</fieldset>
-{{end}}<label class="field">Name <input type="text" name="name" id="flow-name" placeholder="the date and time of the start" aria-label="the name of the flow"></label>
+{{if .Choices}}<ol class="flow-plans flow-fresh">
+{{range .Fresh}}{{template "flow-choice" .}}{{end}}</ol>
+{{with .Ran}}<details class="fold flow-ran" id="flow-ran-{{$i}}"><summary class="btn btn-small">Show plans that already ran <span class="tally">{{len .}}</span></summary>
+<ol class="flow-plans">
+{{range .}}{{template "flow-choice" .}}{{end}}</ol></details>
+{{end}}{{else}}<p class="empty">{{$.NoFreePlans}}</p>
+{{end}}{{template "removed" .Removed}}</fieldset>
+{{end}}<label class="field">Name <input type="text" name="name" id="flow-name" placeholder="the plans' titles" aria-label="the name of the flow" aria-describedby="flow-name-hint"></label>
+<p class="meta flow-name-hint" id="flow-name-hint">Without a name the flow is called by its plans' titles.</p>
 <label><input type="checkbox" name="branch" id="flow-branch"> Flow branch: every plan lands on <code>flow/&lt;name&gt;</code>, and one pull request brings it to the default branch at the end</label>
 <div class="flow-buttons">
 <button class="btn" type="button" id="flow-preview">Preview lanes</button>
-<button class="btn" type="button" id="flow-start-btn">Start</button>
+<button class="btn btn-primary" type="button" id="flow-start-btn">Start</button>
 <span class="flow-confirm" id="flow-confirm" hidden><span class="meta">The flow starts the runs and lands every pull request as reviewed.</span> <button class="btn" type="button" id="flow-start-yes">Yes, start the flow</button> <button class="btn btn-quiet" type="button" id="flow-start-no">No</button></span>
 </div>
 <div id="flow-preview-out" class="flow-preview" aria-live="polite"></div>
 <p class="meta flow-result" id="flow-result" role="status"></p>
 </form>
 {{else}}<p class="empty">{{.NoRepo}}</p>
-{{end}}</section>
+{{end}}</div></details></section>
 <section id="flows-list">
-<h2>Flows <span class="meta">({{len .Flows}})</span></h2>
-{{if .Flows}}{{range .Flows}}<div class="flow-card card" id="flow-{{.ID}}" data-flow="{{.ID}}">
-<h2>{{.Name}} <span class="{{.Badge}} flow-status">{{.Status}}</span></h2>
-{{with .Finish}}<p class="flow-finish"{{with .Basis}} title="{{.}}"{{end}}>{{.Before}}{{with .You}}<a href="/questions">{{.}}</a>{{end}}{{.After}}</p>
-{{end}}<p class="meta">{{.ID}} &middot; {{.Project}} &middot; towards <code>{{.Target}}</code>{{if .Branch}} (flow branch){{end}}{{with .Created}} &middot; made {{.}}{{end}}{{if .PRURL}} &middot; <a href="{{.PRURL}}">the flow's pull request</a>{{end}}</p>
+{{template "tabs" .Tabs}}
+{{range .Shown}}{{if $.Folded .}}<details class="flow-card flow-line card project-card {{projectClass .Project}}" id="flow-{{.ID}}" data-flow="{{.ID}}" data-removable>
+<summary>{{template "heading" .Line}}
+<span class="flow-facts meta"><span>{{.Merged}}</span>{{with .PRs}}<span class="flow-prs">{{range .}}{{if .URL}}<a href="{{.URL}}">#{{.PR}}</a>{{else}}<span>#{{.PR}}</span>{{end}} {{end}}</span>{{end}}{{if .MorePRs}}<span>and {{int .MorePRs}} more</span>{{end}}{{if .When.Text}}<span>finished {{template "ago" .When}}</span>{{end}}</span>
+{{template "remove" .Remove}}</summary>
+{{with .Sub}}<p class="flow-sub meta">{{.}}</p>
+{{end}}{{template "flow-body" .}}</details>
+{{else}}<div class="flow-card card project-card {{projectClass .Project}}{{if .Going}} now{{end}}" id="flow-{{.ID}}" data-flow="{{.ID}}" data-removable>
+<h2>{{template "heading" .Heading}} <span class="{{.Badge}} flow-status">{{.Status}}</span></h2>
+{{if .When.Text}}<p class="meta">{{.Merged}} &middot; {{.Status}} {{template "ago" .When}}{{if .Hidden}} &middot; <a class="link" href="/removed?kind=flow">removed from the board</a>{{end}}</p>
+{{end}}{{template "flow-body" .}}{{with .Remove}}<div class="flow-buttons">{{template "remove" .}}</div>{{end}}</div>
+{{end}}{{else}}{{if .One}}<p class="empty">There is no flow {{.One}}.</p>
+{{else if not .Flows}}<p class="empty">{{.None}}</p>
+{{else if .Finished}}<p class="empty">No finished flow here.</p>
+{{else}}<p class="empty">No flow is running or stopped. {{if .FinishedCount}}<a class="link" href="/flows?tab=finished">See the {{count .FinishedCount "finished flow" "finished flows"}}</a>{{end}}</p>
+{{end}}{{end}}{{if and .Finished (not .One)}}{{template "pager" .Pager}}{{end}}{{template "removed" .Removed}}</section>
+{{end}}
+{{end}}
+
+{{/* flow-body is a flow's card under its title: a FlowRow. */}}
+{{define "flow-body"}}{{with .Finish}}<p class="flow-finish"{{with .Basis}} title="{{.}}"{{end}}>{{.Before}}{{with .You}}<a href="/questions">{{.}}</a>{{end}}{{.After}}</p>
+{{end}}<p class="meta">{{.ID}} &middot; towards <code>{{.Target}}</code>{{if .Branch}} (flow branch){{end}}{{with .Created}} &middot; made {{.}}{{end}}{{if .PRURL}} &middot; <a href="{{.PRURL}}">the flow's pull request</a>{{end}}</p>
 {{if .Graph}}<p class="meta flow-atonce">{{.AtOnce}}</p>
 <div class="flow-graph">{{.Graph}}</div>
-{{end}}{{$expected := .Finish}}<table class="table data-table flow-table">
+{{end}}{{with .Stuck}}<ul class="flow-stuck">
+{{range .}}<li><strong>{{.Name}}</strong> is stuck{{with .Reason}}: <span class="why">{{.}}</span>{{end}}{{if .Question}} <a class="link" href="{{.QuestionURL}}">the question</a>{{end}}</li>
+{{end}}</ul>
+{{end}}{{$expected := .Finish}}<details class="fold flow-details" id="flow-details-{{.ID}}"{{if not .Graph}} open{{end}}><summary class="btn btn-small">Details</summary>
+<div class="scroll"><table class="table data-table flow-table">
 <thead><tr><th>Plan</th><th>State</th>{{if $expected}}<th>Expected</th>{{end}}<th>Run</th><th>Pull request</th><th>Reason</th></tr></thead>
 <tbody>
 {{range .Plans}}<tr class="flow-plan plan-{{.State}}" data-plan="{{.Name}}">
-<td>{{.Name}}</td>
+<td>{{template "heading" .Heading}}</td>
 <td><span class="{{.Badge}}">{{.State}}</span></td>
-{{if $expected}}<td class="flow-expected">{{with .Finish}}{{if .Text}}<span title="{{.Title}}">{{.Text}}</span>{{else if .Why}}<span class="why">{{.Why}}</span>{{else}}-{{end}}{{else}}-{{end}}</td>
-{{end}}<td>{{if .Run}}<a href="{{.RunURL}}">{{.Run}}</a>{{else}}-{{end}}{{if .Land}} &middot; land <a href="{{.LandURL}}">{{.Land}}</a>{{end}}{{with .Note}} <span class="meta flow-note" title="the owner's note for the fix sessions of the land">note: {{.}}</span>{{end}}</td>
-<td>{{if .Parts}}{{range $i, $p := .Parts}}{{if $i}} &middot; {{end}}{{if .URL}}<a href="{{.URL}}" title="part {{.Part}} of {{.Of}}">#{{.PR}}</a>{{else}}<span title="part {{.Part}} of {{.Of}}">#{{.PR}}</span>{{end}}{{end}} <span class="meta">({{len .Parts}} parts)</span>{{else if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{else}}-{{end}}</td>
-<td>{{if .Reason}}<span class="why">{{.Reason}}</span>{{else}}-{{end}}{{with .Todo}} <span class="meta">{{.}}</span>{{end}}{{if .Question}} <a href="{{.QuestionURL}}">the question</a>{{end}}</td>
+{{if $expected}}<td class="flow-expected">{{with .Finish}}{{if .Text}}<span title="{{.Title}}">{{.Text}}</span>{{else if .Why}}<span class="why">{{.Why}}</span>{{end}}{{end}}</td>
+{{end}}<td>{{if .Run}}<a href="{{.RunURL}}" title="{{.Run}}">{{or .RunTitle .Run}}</a>{{end}}{{if .Land}} &middot; land <a href="{{.LandURL}}">{{.Land}}</a>{{end}}{{with .Note}} <span class="meta flow-note" title="the owner's note for the fix sessions of the land">note: {{.}}</span>{{end}}</td>
+<td>{{if .Parts}}{{range $i, $p := .Parts}}{{if $i}} &middot; {{end}}{{if .URL}}<a href="{{.URL}}" title="part {{.Part}} of {{.Of}}">#{{.PR}}</a>{{else}}<span title="part {{.Part}} of {{.Of}}">#{{.PR}}</span>{{end}}{{end}} <span class="meta">({{len .Parts}} parts)</span>{{else if .PRURL}}<a href="{{.PRURL}}">#{{.PR}}</a>{{else if .PR}}#{{.PR}}{{end}}</td>
+<td>{{if .Reason}}<span class="why">{{.Reason}}</span>{{end}}{{with .Todo}} <span class="meta">{{.}}</span>{{end}}{{if .Question}} <a href="{{.QuestionURL}}">the question</a>{{end}}</td>
 </tr>{{end}}
 </tbody>
 </table>
+</div></details>
 {{if or .CanStop .CanResume}}<div class="flow-buttons flow-act" data-flow="{{.ID}}">
 {{if .CanStop}}<button class="btn flow-ask" type="button" data-action="stop">Stop</button>
 <span class="flow-confirm" hidden><span class="meta">No new run or land starts; those going carry on to their end.</span> <button class="btn flow-do" type="button" data-action="stop">Yes, stop the flow</button></span>{{end}}
@@ -100,8 +101,8 @@
 <span class="flow-confirm" hidden><span class="meta">The flow carries on from where it stopped.</span> <button class="btn flow-do" type="button" data-action="resume">Yes, resume the flow</button></span>{{end}}
 <span class="meta flow-act-result" role="status"></span>
 </div>{{end}}
-{{if .CanAdd}}<details class="flow-add" data-flow="{{.ID}}">
-<summary>Add plans</summary>
+{{if .CanAdd}}<details class="fold flow-add" data-flow="{{.ID}}" id="flow-add-{{.ID}}">
+<summary class="btn btn-small">Add plans</summary>
 {{if .AddPlans}}<ul class="flow-plans">
 {{range .AddPlans}}<li><label><input type="checkbox" class="flow-add-pick" value="{{.}}" aria-label="add {{.}}"> {{.}}</label></li>
 {{end}}</ul>
@@ -110,12 +111,8 @@
 <span class="flow-confirm" hidden><span class="meta">Each plan goes to the end of the flow and waits for the plans not merged yet that it shares a file or a service with.</span> <button class="btn flow-add-do" type="button">Yes, add them</button></span>
 <span class="meta flow-add-result" role="status"></span>
 </div>
-{{else}}<p class="empty">{{$.NoFreePlans}}</p>
+{{else}}<p class="empty">{{.NoFreePlans}}</p>
 {{end}}</details>{{end}}
-</div>
-{{end}}{{else}}<p class="empty">{{.None}}</p>
-{{end}}</section>
-{{end}}
 {{end}}
 
 {{/* flow-estimates is the estimates of a preview (v2.21 SPEC E2), drawn by flowPreview and put under the lanes

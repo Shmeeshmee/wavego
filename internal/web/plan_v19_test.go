@@ -225,7 +225,7 @@ func TestQueuePageStoredPlans(t *testing.T) {
 		{Project: storetest.ProjectA, Name: "later", Packages: 5, PutAt: put},
 	}})
 	body := f.page(t, "/", `<section id="stored-plans">`, "Stored plans", storetest.ProjectA,
-		"<td>demo</td>", "<td>later</td>", `<a href="/runs/`+r.ID()+`">`+r.ID()+`</a>`, "never run",
+		`<span class="heading-title">demo</span>`, `<span class="heading-title">later</span>`, `<a href="/runs/`+r.ID()+`" title="`+r.ID()+`">`, "never run",
 		fmtTimeIn(put, time.Local))
 	if strings.Contains(body, "There are no stored plans") {
 		t.Error("the empty sentence shows beside stored plans")

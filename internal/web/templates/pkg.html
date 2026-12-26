@@ -2,45 +2,24 @@
 
 {{define "content"}}
 <section id="pkg-head">
-<h1><a href="/runs/{{.RunID}}">{{.RunID}}</a> / {{.Pkg.ID}}</h1>
-<p class="meta"><span class="{{badge .Pkg.Status}}">{{.Pkg.Status}}</span>
- {{if .Pkg.Stage}} &middot; failed at {{.Pkg.Stage}}{{end}}{{if .Pkg.Reason}} <span class="why">{{.Pkg.Reason}}</span>{{end}}
- &middot; {{.Pkg.Duration}}{{if .Pkg.Progress}} &middot; <span class="progress">{{.Pkg.Progress}}</span>{{end}}
- &middot; {{int .Pkg.Tokens}} tokens &middot; {{cost .Pkg.CostUSD}}{{if .Pkg.Uncapped}} <span class="mark uncapped">uncapped</span>{{end}}{{if .Pkg.Pressure}} <span class="mark pressure">stopped by the memory guard {{.Pkg.Pressure}} times</span>{{end}}
- {{if .Pkg.Commit}} &middot; commit <code class="cut" title="{{.Pkg.Commit}}">{{.Pkg.Commit}}</code>{{end}}{{if .Class}} &middot; class <code>{{.Class}}</code>, services {{.ServicesText}}{{end}}</p>
+<p class="trail"><a href="/runs/{{.RunID}}">&larr; {{.RunTitle}}</a></p>
+<h1>{{template "heading" .Heading}}</h1>
+<p class="meta">{{template "status" .Pkg.Status}}{{if .Pkg.Stage}} &middot; failed at {{.Pkg.Stage}}{{end}}{{if .Pkg.Reason}} <span class="why">{{.Pkg.Reason}}</span>{{end}}{{if .Pkg.Progress}} &middot; <span class="progress">{{.Pkg.Progress}}</span>{{end}}{{if .Pkg.Uncapped}} <span class="mark uncapped">uncapped</span>{{end}}{{if .Pkg.Pressure}} <span class="mark pressure">stopped by the memory guard {{count .Pkg.Pressure "time" "times"}}</span>{{end}}{{if .Pkg.Commit}} &middot; commit <code class="cut" title="{{.Pkg.Commit}}">{{.Pkg.Commit}}</code>{{end}}</p>
+<dl class="grid-cards numbers pkg-cards">
+<div class="card" data-card="time"><dt>Time</dt><dd>{{took .Pkg.Duration}}</dd></div>
+<div class="card" data-card="cost"><dt>Cost</dt><dd>{{cost .Pkg.CostUSD}}</dd></div>
+<div class="card" data-card="tokens"><dt>Tokens</dt><dd title="{{int .Pkg.Tokens}} tokens">{{short .Pkg.Tokens}}</dd></div>
+{{if .Pkg.Peak}}<div class="card" data-card="peak"><dt>Peak memory</dt><dd>{{bytes .Pkg.Peak}}</dd></div>
+{{end}}</dl>
 <dl class="panel facts">
 <div><dt>Model</dt><dd class="model">{{dash .Pkg.Model}}{{with .Pkg.ModelNote}} <small class="why">{{.}}</small>{{end}}</dd></div>
 <div><dt>Effort</dt><dd class="effort">{{dash .Pkg.Effort}}</dd></div>
 <div><dt>Services</dt><dd class="services">{{dash .Pkg.Services}}</dd></div>
 <div><dt>Class</dt><dd class="class">{{dash .Pkg.Class}}</dd></div>
-<div><dt>Memory measured</dt><dd class="measured">{{if eq .Pkg.Measured "cgroup"}}in a memory-capped scope (cgroup){{else if eq .Pkg.Measured "tree"}}as the sum of its processes (tree){{else}}-{{end}}</dd></div>
-<div><dt>Memory estimate</dt><dd class="estimate">{{bytes .Pkg.Estimate}}</dd></div>
-<div><dt>Memory peak</dt><dd class="peak">{{bytes .Pkg.Peak}}</dd></div>
+<div><dt>Memory measured</dt><dd class="measured">{{if eq .Pkg.Measured "cgroup"}}in a memory-capped scope (cgroup){{else if eq .Pkg.Measured "tree"}}as the sum of its processes (tree){{end}}</dd></div>
+<div><dt>Memory estimate</dt><dd class="estimate">{{if .Pkg.Estimate}}{{bytes .Pkg.Estimate}}{{end}}</dd></div>
 </dl>
 </section>
-
-<section id="session-numbers">
-<h2>Session numbers</h2>
-{{with .Numbers}}{{if .Known}}<dl class="grid-cards numbers">
-<div class="card"><dt>Turns</dt><dd class="turns">{{if .Turns}}{{count .Turns "turn" "turns"}}{{else}}no session has ended yet{{end}}</dd></div>
-{{if .TurnBudget}}<div class="card"><dt>Turn budget</dt><dd class="turn-budget{{if .OverBudget}} error{{end}}">{{count .TurnBudget "turn" "turns"}}{{with .BudgetSource}} <span class="why">({{.}})</span>{{end}}</dd></div>
-{{end}}{{with .WrapUp}}<div class="card"><dt>Wrapped up</dt><dd class="wrap-up">{{.}}</dd></div>
-{{end}}<div class="card"><dt>Context per turn</dt><dd class="per-turn">{{if .ContextPerTurn}}{{int .ContextPerTurn}} tokens{{else}}-{{end}}</dd></div>
-<div class="card"><dt>Brief</dt><dd class="brief-bytes">{{if .BriefBytes}}{{int .BriefBytes}} bytes{{else}}-{{end}}</dd></div>
-<div class="card"><dt>Brief with the inlined files</dt><dd class="brief-inlined-bytes">{{if .BriefInlinedBytes}}{{int .BriefInlinedBytes}} bytes{{else}}-{{end}}</dd></div>
-</dl>
-<div class="numbers-files">
-<h3>Inlined files ({{len .Inlined}})</h3>
-{{if .Inlined}}<ul class="inlined">{{range .Inlined}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="empty">No file was put in the brief whole.</p>{{end}}
-{{if .UnusedKnown}}<h3>Inlined and never used ({{len .Unused}})</h3>
-{{if .Unused}}<ul class="inlined-unused">{{range .Unused}}<li><code>{{.Path}}</code> <span class="why">{{.SizeText}}</span></li>{{end}}</ul>{{else}}<p class="empty">The sessions used every inlined file.</p>{{end}}
-{{end}}<h3>Outlined files ({{len .Outlined}})</h3>
-{{if .Outlined}}<ul class="outlined">{{range .Outlined}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="empty">No file was given as an outline.</p>{{end}}
-</div>
-{{else}}<p class="empty numbers-none">{{.Note}}</p>{{end}}{{end}}
-</section>
-
-<section id="containers" data-run="{{.RunID}}" data-pkg="{{.Pkg.ID}}"></section>
 
 <section id="report">
 <h2>Report</h2>
@@ -48,12 +27,12 @@
 </section>
 
 <section id="tools">
-<h2>Tool calls ({{len .Tools}})</h2>
+<h2>Tool calls <span class="tally">{{int (len .Tools)}}</span></h2>
 <div class="chart"><canvas data-chart="tools" aria-label="tool-call timeline"></canvas></div>
 <table class="table data-table tools">
 <thead><tr><th>Tool</th><th>Summary</th><th class="num">At</th><th class="num">Duration</th><th>OK</th><th>Subagent</th></tr></thead>
 <tbody>
-{{range slice .Tools .ToolsPager.From .ToolsPager.To}}<tr class="{{if not .OK}}{{if .Finished}}failed{{end}}{{end}}"><td>{{.Name}}</td><td>{{.Summary}}</td><td class="num">{{secs .StartS}} s</td><td class="num">{{.Duration}}</td><td>{{if .Finished}}{{if .OK}}yes{{else}}<strong>no</strong>{{end}}{{end}}</td><td>{{.Agent}}</td></tr>
+{{range slice .Tools .ToolsPager.From .ToolsPager.To}}<tr class="{{if not .OK}}{{if .Finished}}failed{{end}}{{end}}"><td>{{.Name}}</td><td>{{.Summary}}</td><td class="num">{{secs .StartS}} s</td><td class="num">{{took .Duration}}</td><td>{{if .Finished}}{{if .OK}}yes{{else}}<strong>no</strong>{{end}}{{end}}</td><td>{{.Agent}}</td></tr>
 {{else}}<tr><td colspan="6" class="empty">The session made no tool calls.</td></tr>{{end}}
 </tbody>
 </table>
@@ -61,11 +40,11 @@
 </section>
 
 <section id="checks">
-<h2>Checks ({{len .Checks}})</h2>
+<h2>Checks <span class="tally">{{len .Checks}}</span></h2>
 <table class="table data-table checks">
 <thead><tr><th>Time</th><th>Check</th><th>OK</th><th class="num">Exit code</th><th class="num">Duration</th><th>Log</th></tr></thead>
 <tbody>
-{{range slice .Checks .ChecksPager.From .ChecksPager.To}}<tr class="{{if not .OK}}failed{{end}}"><td>{{.Time}}</td><td>{{.Name}}</td><td>{{if .OK}}yes{{else}}<strong>no</strong>{{if .OOM}}: memory cap{{end}}{{end}}</td><td class="num">{{.Exit}}</td><td class="num">{{.Duration}}</td><td>{{if .LogURL}}<a href="{{.LogURL}}">{{.Log}}</a>{{end}}</td></tr>
+{{range slice .Checks .ChecksPager.From .ChecksPager.To}}<tr class="{{if not .OK}}failed{{end}}"><td>{{.Time}}</td><td>{{.Name}}</td><td>{{if .OK}}yes{{else}}<strong>no</strong>{{if .OOM}}: memory cap{{end}}{{end}}</td><td class="num">{{.Exit}}</td><td class="num">{{took .Duration}}</td><td>{{if .LogURL}}<a href="{{.LogURL}}">{{.Log}}</a>{{end}}</td></tr>
 {{else}}<tr><td colspan="6" class="empty">The session ran no checks.</td></tr>{{end}}
 </tbody>
 </table>
@@ -84,6 +63,30 @@
 </table>
 {{template "pager" .MemoryPager}}
 </section>
+
+<section id="session-numbers">
+<h2>Session numbers</h2>
+{{with .Numbers}}{{if .Known}}<dl class="grid-cards numbers">
+<div class="card"><dt>Turns</dt><dd class="turns">{{if .Turns}}{{count .Turns "turn" "turns"}}{{else}}no session has ended yet{{end}}</dd></div>
+{{if .TurnBudget}}<div class="card"><dt>Turn budget</dt><dd class="turn-budget{{if .OverBudget}} error{{end}}">{{count .TurnBudget "turn" "turns"}}{{with .BudgetSource}} <span class="why">({{.}})</span>{{end}}</dd></div>
+{{end}}{{with .WrapUp}}<div class="card"><dt>Wrapped up</dt><dd class="wrap-up">{{.}}</dd></div>
+{{end}}{{if .ContextPerTurn}}<div class="card"><dt>Context per turn</dt><dd class="per-turn">{{int .ContextPerTurn}} tokens</dd></div>{{end}}
+{{if .BriefBytes}}<div class="card"><dt>Brief</dt><dd class="brief-bytes">{{int .BriefBytes}} bytes</dd></div>{{end}}
+{{if .BriefInlinedBytes}}<div class="card"><dt>Brief with the inlined files</dt><dd class="brief-inlined-bytes">{{int .BriefInlinedBytes}} bytes</dd></div>{{end}}
+</dl>
+<details class="numbers-files" id="numbers-files">
+<summary>Files in the brief</summary>
+<h3>Inlined files <span class="tally">{{len .Inlined}}</span></h3>
+{{if .Inlined}}<ul class="inlined">{{range .Inlined}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="empty">No file was put in the brief whole.</p>{{end}}
+{{if .UnusedKnown}}<h3>Inlined and never used <span class="tally">{{len .Unused}}</span></h3>
+{{if .Unused}}<ul class="inlined-unused">{{range .Unused}}<li><code>{{.Path}}</code> <span class="why">{{.SizeText}}</span></li>{{end}}</ul>{{else}}<p class="empty">The sessions used every inlined file.</p>{{end}}
+{{end}}<h3>Outlined files <span class="tally">{{len .Outlined}}</span></h3>
+{{if .Outlined}}<ul class="outlined">{{range .Outlined}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="empty">No file was given as an outline.</p>{{end}}
+</details>
+{{else}}<p class="empty numbers-none">{{.Note}}</p>{{end}}{{end}}
+</section>
+
+<section id="containers" data-run="{{.RunID}}" data-pkg="{{.Pkg.ID}}"></section>
 
 <section id="transcript">
 <h2>Transcript{{if .Transcript}} (entries {{add .TranscriptFrom 1}} to {{add .TranscriptFrom (len .Transcript)}}){{end}}</h2>

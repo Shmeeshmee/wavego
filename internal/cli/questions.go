@@ -125,7 +125,7 @@ func printQuestions(w io.Writer, items []questions.Listed, now time.Time) {
 				fmt.Fprintln(w, "      default: "+it.Default)
 			}
 			if it.Cause != "" || it.NextStep != "" {
-				fmt.Fprintf(w, "      triage: %s; next: %s\n", it.Cause, it.NextStep)
+				fmt.Fprintf(w, "      triage: %s; next: %s\n", indent(it.Cause), indent(it.NextStep))
 			}
 			if url != "" {
 				fmt.Fprintln(w, "      "+url)
@@ -186,3 +186,6 @@ func newAnswerCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("confirm", "overrule")
 	return cmd
 }
+
+// indent puts the further lines of a text under its first one.
+func indent(s string) string { return strings.ReplaceAll(s, "\n", "\n        ") }

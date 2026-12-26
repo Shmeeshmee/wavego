@@ -1,0 +1,17 @@
+{{/* The shared parts of the pages (v2.28 INTERFACES §5), parsed with every page. What each takes, with an example
+     of its use, is in parts.go. Everything shown is text; none has a style attribute. */}}
+{{define "heading"}}<span class="heading"><span class="heading-main">{{if .Project}}<span class="heading-project {{projectClass .Project}}"><span class="dot"></span>{{.Project}}</span> {{end}}{{if .URL}}<a class="heading-title" href="{{.URL}}">{{.Title}}</a>{{else}}<span class="heading-title">{{.Title}}</span>{{end}}</span>{{with .Sub}} <span class="heading-sub">{{.}}</span>{{end}}</span>{{end}}
+
+{{define "tabs"}}{{if .}}<nav class="tabs" aria-label="Tabs">{{range .}}<a href="{{.URL}}"{{if .Here}} class="here" aria-current="page"{{end}}>{{.Label}}{{if not .NoCount}} <span class="tally">{{int .Count}}</span>{{end}}</a>{{end}}</nav>{{end}}{{end}}
+
+{{define "progress"}}{{if gt .Total 0}}<span class="progress-bar" role="img" aria-label="{{.Text}}" title="{{.Text}}"><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">{{range .Parts}}<rect class="seg-{{.Class}}" x="{{.X}}" y="0" width="{{.W}}" height="1"/>{{end}}</svg></span>{{end}}{{end}}
+
+{{define "ago"}}{{if .Text}}<time class="ago" datetime="{{.At}}" title="{{.Exact}}">{{.Text}}</time>{{end}}{{end}}
+
+{{define "status"}}{{if .}}<span class="{{badge .}}"{{with statusTitle .}} title="{{.}}"{{end}}>{{.}}</span>{{end}}{{end}}
+
+{{define "remove"}}{{with .}}<button class="btn btn-quiet btn-small remove js-only" type="button" data-remove="{{.Kind}}" data-project="{{.Project}}" data-id="{{.ID}}" data-title="{{.Title}}" aria-label="Remove {{.Title}} from the board" title="Take it off the board; nothing is deleted">Remove</button>{{end}}{{end}}
+
+{{define "removed"}}{{if gt .Count 0}}<p class="removed-note"><a href="{{.URL}}">{{int .Count}} removed</a></p>{{end}}{{end}}
+
+{{define "pick"}}{{with .}}<input class="row-pick js-only" type="checkbox" autocomplete="off" data-pick="{{.Kind}}" data-project="{{.Project}}" data-id="{{.ID}}" data-title="{{.Title}}" aria-label="Pick {{.Title}}">{{end}}{{end}}

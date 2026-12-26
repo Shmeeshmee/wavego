@@ -142,20 +142,31 @@ var toolDefs = []toolDef{
 			`},"required":["repo"],"additionalProperties":false}`)},
 	ticketsDef,
 	testDef,
+	lookDef,
+	tidyDef,
+	progressDef,
 }
 
 // call runs one tool with its raw arguments. ok is false when the tool does not exist.
-func (s *server) call(ctx context.Context, name string, args json.RawMessage) (out string, ok bool, err error) {
-	known := false
-	for _, t := range Tools {
-		known = known || t == name
-	}
-	if !known {
-		return "", false, nil
+func (s *server) call(ctx context.Context, name string, args json.RawMessage) (out []content, ok bool, err error) {
+	if !slices.Contains(Tools, name) {
+		return nil, false, nil
 	}
 	if err := s.reload(); err != nil {
-		return "", true, err
+		return nil, true, err
 	}
+	switch name { // the tools that answer more than text
+	case ToolLook:
+		return run(ctx, args, s.look)
+	case ToolProgress:
+		return run(ctx, args, s.progress)
+	}
+	text, ok, err := s.callText(ctx, name, args)
+	return []content{{Text: text}}, ok, err
+}
+
+// callText runs a tool that answers one text.
+func (s *server) callText(ctx context.Context, name string, args json.RawMessage) (out string, ok bool, err error) {
 	switch name {
 	case ToolProjects:
 		return run(ctx, args, s.projects)
@@ -185,18 +196,21 @@ func (s *server) call(ctx context.Context, name string, args json.RawMessage) (o
 		return run(ctx, args, s.tickets)
 	case ToolTest:
 		return run(ctx, args, s.test)
+	case ToolTidy:
+		return run(ctx, args, s.tidy)
 	}
 	return "", false, nil
 }
 
 // run decodes the arguments into T, refusing unknown fields, and calls the tool.
-func run[T any](ctx context.Context, args json.RawMessage, f func(context.Context, T) (string, error)) (string, bool, error) {
+func run[T, R any](ctx context.Context, args json.RawMessage, f func(context.Context, T) (R, error)) (R, bool, error) {
 	var in T
 	if len(bytes.TrimSpace(args)) > 0 && !bytes.Equal(bytes.TrimSpace(args), []byte("null")) {
 		dec := json.NewDecoder(bytes.NewReader(args))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&in); err != nil {
-			return "", true, fmt.Errorf("invalid arguments: %v; tools/list gives the input schema", err)
+			var none R
+			return none, true, fmt.Errorf("invalid arguments: %v; tools/list gives the input schema", err)
 		}
 	}
 	out, err := f(ctx, in)
@@ -224,14 +238,30 @@ type response struct {
 	Error   *rpcError       `json:"error,omitempty"`
 }
 
-type textContent struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+// content is one part of a tool's answer: a JPEG when Image is set, else Text.
+type content struct {
+	Text  string `json:"text"`
+	Image []byte `json:"-"`
+}
+
+// MarshalJSON writes the part as MCP's text or image content.
+func (c content) MarshalJSON() ([]byte, error) {
+	if c.Image != nil {
+		return json.Marshal(struct {
+			Type     string `json:"type"`
+			Data     []byte `json:"data"` // base64, as encoding/json writes bytes
+			MimeType string `json:"mimeType"`
+		}{"image", c.Image, "image/jpeg"})
+	}
+	return json.Marshal(struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}{"text", c.Text})
 }
 
 type callResult struct {
-	Content []textContent `json:"content"`
-	IsError bool          `json:"isError"`
+	Content []content `json:"content"`
+	IsError bool      `json:"isError"`
 }
 
 var nullID = json.RawMessage("null")
@@ -386,9 +416,9 @@ func (s *server) handle(ctx context.Context, line []byte) *response {
 			return r
 		}
 		if err != nil {
-			r.Result = callResult{Content: []textContent{{Type: "text", Text: err.Error()}}, IsError: true}
+			r.Result = callResult{Content: []content{{Text: err.Error()}}, IsError: true}
 		} else {
-			r.Result = callResult{Content: []textContent{{Type: "text", Text: out}}}
+			r.Result = callResult{Content: out}
 		}
 	default:
 		r.Error = &rpcError{Code: codeMethodNotFound, Message: "method not found: " + m.Method}

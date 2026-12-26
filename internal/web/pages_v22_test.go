@@ -90,8 +90,7 @@ func TestLongIDsCutWithTitle(t *testing.T) {
 	t.Parallel()
 	p := otherPages(t)
 	for name, re := range map[string]string{
-		"queue": `<td class="cut-id" title="([^"]+)"><a href="/runs/([^"]+)">`,
-		"run":   `<code class="cut" title="([^"]+)">([^<]+)</code>`,
+		"run": `<code class="cut" title="([^"]+)">([^<]+)</code>`,
 	} {
 		ms := regexp.MustCompile(re).FindAllStringSubmatch(p[name], -1)
 		if len(ms) == 0 {
@@ -103,8 +102,8 @@ func TestLongIDsCutWithTitle(t *testing.T) {
 			}
 		}
 	}
-	if !regexp.MustCompile(`<td><span class="cut" title="lease-run">lease-run</span></td>`).MatchString(p["queue"]) {
-		t.Error("queue: a lease id is not cut with a title")
+	if !strings.Contains(p["queue"], `title="lease-run, process 4242"`) {
+		t.Error("queue: a session does not tell its lease")
 	}
 	css := readStatic(t, "pages.css")
 	for _, w := range []string{".cut, .cut-id > a:first-child {", "text-overflow: ellipsis", "white-space: nowrap", "overflow: hidden"} {
@@ -140,7 +139,6 @@ func TestRunPageHeaderCards(t *testing.T) {
 	}
 	cards := body[at : strings.Index(body[at:], "</dl>")+at]
 	for _, w := range []string{
-		`data-card="status"><dt>Status</dt><dd><span class="badge `,
 		`data-card="cost"><dt>Cost</dt><dd class="num">$`,
 		`data-card="wall"><dt>Wall time</dt><dd class="num">`,
 		`data-card="done"><dt>Packages done</dt><dd class="num">2 of 2</dd>`,
@@ -149,8 +147,8 @@ func TestRunPageHeaderCards(t *testing.T) {
 			t.Errorf("no %q in the cards:\n%s", w, cards)
 		}
 	}
-	if n := strings.Count(cards, `<div class="card run-card"`); n != 4 {
-		t.Errorf("%d cards, want 4", n)
+	if n := strings.Count(cards, `<div class="card run-card"`); n != 3 {
+		t.Errorf("%d cards, want 3", n)
 	}
 	if !strings.Contains(p["land"], `<dt>Pull requests merged</dt>`) {
 		t.Error("land: the done card does not count pull requests")
@@ -183,12 +181,12 @@ func TestPackagePageCardsAndReportColumn(t *testing.T) {
 	}
 }
 
-func TestQueuePageTwoTablesWithCounts(t *testing.T) {
+func TestQueuePageNowAndWaiting(t *testing.T) {
 	t.Parallel()
 	body := otherPages(t)["queue"]
 	for _, w := range []string{
-		"<section id=\"running\">\n<h2>Running (1)</h2>\n<table class=\"table data-table leases\">",
-		"<section id=\"waiting\">\n<h2>Waiting (1, first come first served)</h2>\n<table class=\"table data-table leases\">",
+		"<section id=\"now\">\n<h2>Now <span class=\"tally\">1</span></h2>\n<article class=\"card project-card now q-now ",
+		"<h3>Sessions <span class=\"tally\">1</span></h3>",
 	} {
 		if !strings.Contains(body, w) {
 			t.Errorf("no %q", w)

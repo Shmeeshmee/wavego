@@ -1,29 +1,31 @@
-{{/* The Tests tab (tests.go, v2.23 SPEC T4): the recent test runs, newest first, with their areas, findings and
-     the runs they follow, and the pager. */}}
-{{define "head"}}<link rel="stylesheet" href="/static/pages.css">{{end}}
+{{/* The Tests tab (tests.go, v2.23 SPEC T4): the recent test runs, newest first: what each tested and followed, how
+     it went in words (v2.28), its areas, and the pager. */}}
+{{define "head"}}<link rel="stylesheet" href="/static/pages.css">
+<link rel="stylesheet" href="/static/tests.css">{{end}}
 
 {{define "content"}}
 <section id="tests">
 <h1>Tests</h1>
 {{if .Error}}<p class="error">Tests: {{.Error}}</p>{{end}}
-{{if .Rows}}<table class="table data-table tests">
-<thead><tr><th>Run</th><th>When</th><th>Where</th><th>Repository</th><th>Commit</th><th>Areas</th><th class="num">Findings</th><th class="num">Filed</th><th>Follows</th></tr></thead>
+{{if .Rows}}<div class="scroll"><table class="table data-table tests">
+<thead><tr><th>Test</th><th>Result</th><th>Areas</th><th>When</th><th></th></tr></thead>
 <tbody>
-{{range .Rows}}<tr class="{{.Status}}">
-<td><span class="cut" title="{{.ID}}"><a href="{{.URL}}">{{.ID}}</a></span> <span class="{{badge .Status}}">{{.Status}}</span></td>
-<td>{{dash .Started}}</td>
-<td>{{dash .Where}}</td>
-<td title="{{.Repo}}">{{dash .RepoName}}</td>
-<td>{{if .Commit}}<code title="{{.Commit}}">{{.Short}}</code>{{else}}-{{end}}</td>
-<td>{{range $i, $a := .Areas}}{{if $i}}, {{end}}{{$a.Name}} <span class="{{badge $a.Status}}">{{$a.Status}}</span>{{else}}-{{end}}</td>
-<td class="num">{{.Findings}}</td>
-<td class="num">{{.Filed}}</td>
-<td>{{range $i, $l := .Follows}}{{if $i}}, {{end}}{{$l.Kind}} <a href="{{$l.URL}}">{{$l.ID}}</a>{{else}}-{{end}}</td>
+{{range .Rows}}<tr class="{{.Status}}" data-removable>
+<td title="{{.Repo}}"><div class="t-name">{{template "pick" .Remove}}<div>{{template "heading" .Heading}}
+<span class="heading-sub">{{with .After}}after {{.Kind}} <a class="link" href="{{.URL}}" title="{{.ID}}">{{or .Title .ID}}</a> &middot; {{end}}{{if .Commit}}<code title="{{.Commit}}">{{.Short}}</code> &middot; {{end}}{{.ID}}</span></div></div></td>
+<td><span class="{{.Badge}}" title="{{.Status}}">{{.Result}}</span></td>
+<td><div class="t-areas">{{range .Areas}}{{template "area" .}}{{end}}</div></td>
+<td>{{template "ago" .When}}</td>
+<td class="num">{{template "remove" .Remove}}</td>
 </tr>{{end}}
 </tbody>
-</table>
+</table></div>
 {{else}}<p class="empty">{{.Empty}}</p>
 {{end}}
 {{template "pager" .Pager}}
+{{template "removed" .Removed}}
 </section>
 {{end}}
+
+{{/* An area: a dot and its name; the status in words too when it did not get done. */}}
+{{define "area"}}<span class="{{badge .Status}}" title="{{.Status}}">{{.Name}}{{if not .Done}} <span class="why">{{.Status}}</span>{{end}}</span>{{end}}

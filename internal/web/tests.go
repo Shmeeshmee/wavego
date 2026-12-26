@@ -10,19 +10,26 @@ package web
 // session's report.md and findings.json in the package's folder, the evidence beside it.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/testrun"
+	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
 // TestsEmpty is the sentence of the Tests page when there is no test run.
@@ -44,9 +51,10 @@ const (
 
 // TestLink is one run a test run follows: its kind (deploy, land, flow, plan run), its id and its page.
 type TestLink struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id"`
-	URL  string `json:"url"`
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	URL   string `json:"url"`
+	Title string `json:"title,omitempty"` // of the run or flow, when it is still known
 }
 
 // TestAreaRow is one area of a test run: its name, its package, how its session ended and its findings.
@@ -73,6 +81,118 @@ type TestRunRow struct {
 	Findings int           `json:"findings"`
 	Filed    int           `json:"filed"`
 	Follows  []TestLink    `json:"follows"`
+	// Heading is what it tested, with the project; Result how it went, in words (v2.28). Remove is nil while it
+	// goes on.
+	Heading Heading    `json:"heading"`
+	Result  string     `json:"result"`
+	When    Ago        `json:"-"`
+	Remove  *Removable `json:"-"`
+}
+
+// PageHeading is the heading of the run's own page: no link to itself, the id as small print.
+func (r TestRunRow) PageHeading() Heading {
+	return Heading{Project: r.Heading.Project, Title: r.Heading.Title, Sub: r.ID}
+}
+
+// Done says whether the area's session did its work.
+func (a TestAreaRow) Done() bool { return a.Status == core.PkgDone || a.Status == core.PkgMerged }
+
+// Badge is the class of the result: green for a clean run, amber for one with findings, red when some of it did
+// not get done.
+func (r TestRunRow) Badge() string {
+	if r.Status != core.RunFinished {
+		return badgeClass(r.Status)
+	}
+	if r.undone() > 0 {
+		return "badge badge-failed"
+	}
+	if r.Findings > 0 {
+		return "badge badge-waiting"
+	}
+	return "badge badge-done"
+}
+
+func (r TestRunRow) undone() (n int) {
+	for _, a := range r.Areas {
+		if !a.Done() {
+			n++
+		}
+	}
+	return n
+}
+
+// After is the one thing the small print says it followed, the most telling first: the flow, the plan run, the
+// landing, the deploy. nil for a run that stands alone.
+func (r TestRunRow) After() *TestLink {
+	for _, kind := range []string{"flow", "plan run", "land", "deploy"} {
+		for i, l := range r.Follows {
+			if l.Kind == kind {
+				return &r.Follows[i]
+			}
+		}
+	}
+	return nil
+}
+
+// testResult is how a test run went, in words: "6 findings, all filed", "no findings", "stopped after 10 s".
+// took is how long it ran.
+func testResult(r TestRunRow, took time.Duration) string {
+	found := "no findings"
+	if r.Findings > 0 {
+		found = countWords(r.Findings, "finding", "findings")
+		switch {
+		case r.Filed == 0:
+			found += ", not filed"
+		case r.Filed < r.Findings:
+			found += ", " + fmtInt(int64(r.Filed)) + " filed"
+		case r.Findings == 1:
+			found += ", filed"
+		default:
+			found += ", all filed"
+		}
+	}
+	if r.Status == core.RunFinished {
+		if n := r.undone(); n > 0 {
+			found += "; " + fmtInt(int64(n)) + " of " + countWords(len(r.Areas), "area", "areas") + " not done"
+		}
+		return found
+	}
+	s := cmp.Or(r.Status, "not started")
+	if !active(r.Status) && took > 0 {
+		s += " after " + tookWords(took)
+	}
+	if r.Findings > 0 {
+		s += ", " + found
+	}
+	return s
+}
+
+// tookWords is a duration as a person says it: "10 s", "4 min", "1 h 5 min".
+func tookWords(d time.Duration) string {
+	if d = d.Round(time.Second); d < time.Minute {
+		return strconv.Itoa(int(d/time.Second)) + " s"
+	}
+	h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
+	switch {
+	case h == 0:
+		return strconv.Itoa(m) + " min"
+	case m == 0:
+		return strconv.Itoa(h) + " h"
+	}
+	return strconv.Itoa(h) + " h " + strconv.Itoa(m) + " min"
+}
+
+// tookText writes a duration of fmtDur ("1h54m53s") as a person says it ("1 h 54 min"), for the templates; the
+// JSON keeps the other. What is no duration stays as it is.
+func tookText(s string) string {
+	d, err := time.ParseDuration(s)
+	switch {
+	case err != nil:
+		return s
+	case d > 0 && d < time.Second:
+		return strconv.Itoa(int(d/time.Millisecond)) + " ms"
+	}
+	return tookWords(d)
 }
 
 // TestsPage is the data of /tests and /api/tests: a page of the test runs, newest first.
@@ -83,6 +203,8 @@ type TestsPage struct {
 	Live  bool         `json:"live"`
 	Empty string       `json:"empty,omitempty"`
 	Error string       `json:"error,omitempty"`
+	// Removed is how many test runs the owner removed from the board.
+	Removed Removed `json:"removed"`
 }
 
 func (p TestsPage) head() (string, string, bool) { return "Tests", "tests", p.Live }
@@ -131,9 +253,11 @@ type TestsRunPage struct {
 	Run   TestRunRow       `json:"run"`
 	Areas []TestAreaDetail `json:"areas"`
 	Live  bool             `json:"live"`
+	// Findings are those of every area, the worst severity first; they are in Areas too.
+	Findings []TestFinding `json:"-"`
 }
 
-func (p TestsRunPage) head() (string, string, bool) { return "Test run " + p.Run.ID, "tests", p.Live }
+func (p TestsRunPage) head() (string, string, bool) { return p.Run.Heading.Title, "tests", p.Live }
 
 // testFiledEvent is the data of test.filed as read here: core.TestFiledData, and a finding's title or
 // fingerprint when the event carries one, so the issue goes to its own finding rather than by order.
@@ -159,11 +283,18 @@ func (s *Server) testsData(r *http.Request) (any, error) {
 		return nil, err
 	}
 	var kept []core.RunSummary
+	set, removed := s.hiddenSet(), 0
 	for _, rs := range runs {
-		if rs.Prefix == core.TestPrefix {
+		switch {
+		case rs.Prefix != core.TestPrefix:
+		case set.HidesRun(rs.ID, rs.Status):
+			removed++
+		default:
 			kept = append(kept, rs)
 		}
 	}
+	p.Removed = removedOf(hidden.Run, removed)
+	c := s.questionContext()
 	p.All = len(kept)
 	p.Pager = NewPager(r, "", TablePage, len(kept))
 	for _, rs := range kept[p.Pager.From:p.Pager.To] {
@@ -175,9 +306,13 @@ func (s *Server) testsData(r *http.Request) (any, error) {
 			continue
 		}
 		p.Live = p.Live || tr.live
+		c.testTitles(&tr.row)
 		p.Rows = append(p.Rows, tr.row)
 	}
-	if p.All == 0 {
+	switch {
+	case p.All == 0 && removed > 0:
+		p.Empty = "Every test run is removed from the board."
+	case p.All == 0:
 		p.Empty = TestsEmpty
 	}
 	return p, nil
@@ -188,6 +323,7 @@ func (s *Server) testRunData(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.questionContext().testTitles(&tr.row)
 	p := TestsRunPage{Run: tr.row, Areas: []TestAreaDetail{}, Live: tr.live}
 	used := make([]bool, len(tr.filed))
 	for i, pkg := range tr.pkgs {
@@ -207,8 +343,34 @@ func (s *Server) testRunData(r *http.Request) (any, error) {
 			}
 		}
 		p.Areas = append(p.Areas, a)
+		p.Findings = append(p.Findings, a.List...)
 	}
+	rank := func(f TestFinding) int { // one of no known severity comes last
+		if i := slices.Index(testrun.Severities, f.Severity); i >= 0 {
+			return i
+		}
+		return len(testrun.Severities)
+	}
+	slices.SortStableFunc(p.Findings, func(a, b TestFinding) int { return rank(a) - rank(b) })
 	return p, nil
+}
+
+// testTitles fills in the titles of what the test run follows.
+func (c *questionContext) testTitles(r *TestRunRow) {
+	for i := range r.Follows {
+		l := &r.Follows[i]
+		if l.Kind != "flow" {
+			if sum, ok := c.run(l.ID); ok {
+				l.Title = runTitle(sum)
+			}
+			continue
+		}
+		for _, f := range c.allFlows() {
+			if f.ID == l.ID {
+				l.Title = c.flowTitle(f)
+			}
+		}
+	}
 }
 
 // testFinding is finding f of area package pkg with its evidence and the issue it became.
@@ -300,11 +462,14 @@ func (s *Server) testRun(id string) (testRun, error) {
 	}
 	areaOf := map[core.PackageID]core.TestAreaData{}
 	finished, sawFinished := core.TestFinishedData{}, false
+	var started, last time.Time
 	for _, e := range evs {
+		last = e.Time
 		switch e.Type {
 		case core.EvRunStarted:
 			if row.Started == "" {
 				row.Started = fmtTimeIn(e.Time, s.loc)
+				started = e.Time
 			}
 		case core.EvTestStarted:
 			var d core.TestStartedData
@@ -366,15 +531,25 @@ func (s *Server) testRun(id string) (testRun, error) {
 		row.Findings, row.Filed = finished.Findings, finished.Filed
 	}
 	for _, l := range []struct{ key, kind, url string }{
-		{TestOptDeploy, "deploy", "/runs/"}, {TestOptLand, "land", "/runs/"}, {TestOptFlow, "flow", "/flows"}, {TestOptPlanRun, "plan run", "/runs/"},
+		{TestOptDeploy, "deploy", "/runs/"}, {TestOptLand, "land", "/runs/"}, {TestOptFlow, "flow", "/flows?flow="}, {TestOptPlanRun, "plan run", "/runs/"},
 	} {
 		if v := opts[l.key]; v != "" {
-			u := l.url
-			if strings.HasSuffix(u, "/") {
-				u += v
-			}
-			row.Follows = append(row.Follows, TestLink{Kind: l.kind, ID: v, URL: u})
+			row.Follows = append(row.Follows, TestLink{Kind: l.kind, ID: v, URL: l.url + url.QueryEscape(v)})
 		}
+	}
+	areas := make([]string, len(row.Areas))
+	for i, a := range row.Areas {
+		areas[i] = a.Name
+	}
+	row.Heading = Heading{Project: row.Project, Title: title.Test(areas, row.Where), URL: row.URL}
+	row.When = s.ago(started)
+	took := time.Duration(0)
+	if !started.IsZero() {
+		took = last.Sub(started)
+	}
+	row.Result = testResult(row, took)
+	if hidden.RunRule(row.Status) == nil {
+		row.Remove = s.removable(hidden.Run, row.Project, row.ID, row.Heading.Title)
 	}
 	tr.row = row
 	return tr, nil

@@ -1,0 +1,28 @@
+/* The Queue page (v2.28), built from the tokens and components of style.css only. */
+
+/* the card of a run that runs now */
+.q-now { margin: 0 0 var(--space-4); }
+.q-now > h3 { margin: 0; color: var(--fg); font-size: var(--text-lg); font-weight: 600; }
+.q-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0; font-variant-numeric: tabular-nums; }
+.q-sessions { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.q-sessions > li { padding: var(--space-2) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+
+/* the cells of the tables: they give way, so that a table fits its page from 700px up */
+.q-first { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.q-first > .heading { padding: var(--space-1) 0; }
+.q-first .heading-title { font-weight: 500; }
+.leases td:has(.dot) { white-space: nowrap; }
+.q-why { margin-left: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.q-id { overflow-wrap: anywhere; }
+.q-act { text-align: right; }
+.runs td > .ago, .stored-plans td > .ago { white-space: nowrap; }
+@media not all and (min-width: 1100px) {
+  .runs th, .runs td { padding-left: var(--space-2); padding-right: var(--space-2); }
+  .runs .q-opt { display: none; }
+}
+
+/* a project's closed section says that it opens */
+.est-group > summary { cursor: pointer; }
+.est-group > summary::before { content: "\25b8"; color: var(--muted); transition: transform .16s; }
+.est-group[open] > summary::before { transform: rotate(90deg); }
+.est-group > .fold { margin: var(--space-2) 0 var(--space-4); }

@@ -48,13 +48,13 @@ func TestQueueEstimatesClosedSections(t *testing.T) {
 			t.Errorf("a section should be closed at first: %s", g)
 		}
 	}
-	want := fmt.Sprintf(`<details class="est-group" id="est-%s" data-project="%s">`, storetest.ProjectA, storetest.ProjectA)
+	want := fmt.Sprintf(`<details class="est-group" id="est-%s" data-remember="estimates.%s">`, storetest.ProjectA, storetest.ProjectA)
 	if groups[0] != want {
 		t.Errorf("first section %s, want %s", groups[0], want)
 	}
 	for _, w := range []string{
-		"<strong>" + storetest.ProjectA + `</strong> <span class="meta">2 estimates, highest 6G</span></summary>`,
-		"<strong>" + storetest.ProjectB + `</strong> <span class="meta">1 estimate, highest 2G</span></summary>`,
+		"<strong>" + storetest.ProjectA + `</strong></span> <span class="meta">2 estimates, highest 6G</span></summary>`,
+		"<strong>" + storetest.ProjectB + `</strong></span> <span class="meta">1 estimate, highest 2G</span></summary>`,
 	} {
 		if !strings.Contains(sec, w) {
 			t.Errorf("no heading %s in:\n%s", w, sec)
@@ -74,7 +74,7 @@ func TestQueueEstimatesClosedSections(t *testing.T) {
 		t.Errorf("pager %+v: want 12 projects, 10 on the page", p.EstimatesPager)
 	}
 	sec = section(t, f.page(t, "/?page_estimates=2"), "estimates")
-	if n := strings.Count(sec, `<details class="est-group"`); n != 2 || !strings.Contains(sec, `data-project="p-11"`) {
+	if n := strings.Count(sec, `<details class="est-group"`); n != 2 || !strings.Contains(sec, `data-remember="estimates.p-11"`) {
 		t.Errorf("page 2 shows %d sections:\n%s", n, sec)
 	}
 }
@@ -84,10 +84,16 @@ func TestQueueEmptyTablesSentenceOnly(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	f.q.leases = nil
+	r, err := f.st.OpenRun(f.ids[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Emit(ev(core.EvRunFinished, 0, "", core.RunFinishedData{Status: core.RunStopped})); err != nil {
+		t.Fatal(err)
+	}
 	body := f.page(t, "/?q=no-run-has-this-word")
 	for id, sentence := range map[string]string{
-		"running":   "At the moment nothing runs.",
-		"waiting":   "At the moment nothing waits.",
+		"now":       "Nothing runs at the moment. The next run you start shows up here.",
 		"estimates": "There are no estimates yet: the queue learns them from the first sessions of a project.",
 		"recent":    "No run here.",
 	} {
@@ -104,12 +110,12 @@ func TestQueueEmptyTablesSentenceOnly(t *testing.T) {
 	if strings.Contains(tpl, `class="empty">`) && regexp.MustCompile(`<td[^>]*class="empty"`).MatchString(tpl) {
 		t.Error("queue.html still puts an empty sentence in a table cell")
 	}
-	if !strings.Contains(tpl, `{{else}}<p class="empty">No run waits for another.</p>`) {
-		t.Error("the waiting runs' empty sentence should stand alone")
+	if strings.Contains(body, `<section id="waiting">`) {
+		t.Error("the Waiting section shows though nothing waits")
 	}
 }
 
-// TestQueueRunningTotal: the running sessions end with a total row: how many, and their estimates summed
+// TestQueueRunningTotal: the heading and the answer say how many sessions run, and their estimates summed
 // against the memory the queue may use, the machine's total less the reserve ("6.0G of 24.5G").
 func TestQueueRunningTotal(t *testing.T) {
 	t.Parallel()
@@ -125,12 +131,13 @@ func TestQueueRunningTotal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foot := tfootAfter(t, getOK(t, s, "/"), `<section id="running">`)
-	for _, w := range []string{`<td colspan="5"><strong>Total of 2 sessions</strong></td>`, `<td class="num" title="`,
-		`<strong>6.0G of 24.5G</strong>`, "against the 24.5G the queue may use (this machine&#39;s 30.5G less the 6.0G reserve)"} {
-		if !strings.Contains(foot, w) {
-			t.Errorf("the running total lacks %s:\n%s", w, foot)
-		}
+	if body := getOK(t, s, "/"); !strings.Contains(body, "2 sessions running, 6 GB of 24.5 GB in use") {
+		t.Error("the heading does not say the memory in use")
+	}
+	foot := queueOf(t, s, "/api/queue").RunningTotal
+	if foot == nil || foot.Cells[0].Text != "6.0G of 24.5G" ||
+		!strings.Contains(foot.Cells[0].Title, "against the 24.5G the queue may use (this machine's 30.5G less the 6.0G reserve)") {
+		t.Errorf("the running total: %+v", foot)
 	}
 	// the reserve of the config file
 	cfg := filepath.Join(t.TempDir(), "config.toml")
@@ -141,14 +148,11 @@ func TestQueueRunningTotal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if foot := tfootAfter(t, getOK(t, s, "/"), `<section id="running">`); !strings.Contains(foot, "<strong>6.0G of 20.0G</strong>") {
-		t.Errorf("with a 10.5G reserve:\n%s", foot)
+	if body := getOK(t, s, "/"); !strings.Contains(body, "6 GB of 20 GB in use") {
+		t.Error("with a 10.5G reserve")
 	}
 	// the machine's memory unknown: the sum alone
-	foot = tfootAfter(t, f.page(t, "/"), `<section id="running">`)
-	if !strings.Contains(foot, "<strong>6.0G</strong>") || strings.Contains(foot, "G of ") {
-		t.Errorf("without the machine's memory:\n%s", foot)
-	}
+	f.page(t, "/", "2 sessions running, 6 GB in use")
 	var p QueuePage
 	f.api(t, "/api/queue", &p)
 	if p.RunningTotal == nil || p.RunningTotal.Label != "Total of 2 sessions" {
@@ -166,7 +170,7 @@ func TestQueueScript(t *testing.T) {
 		t.Error("queue.html does not load queue.js")
 	}
 	js := readStatic(t, "queue.js")
-	for _, w := range []string{"details.est-group", "ui.remember", "wavego.onRefresh", "'toggle'", "data-project"} {
+	for _, w := range []string{"details[data-remember]", "ui.remember", "wavego.onRefresh", "'toggle'"} {
 		if !strings.Contains(js, w) {
 			t.Errorf("queue.js lacks %s", w)
 		}
@@ -195,14 +199,14 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const ui = require(process.argv[2]);
 const queue = require(process.argv[3]);
 function details(project) {
-  const d = { open: false, attrs: { class: 'est-group', 'data-project': project }, listeners: {} };
+  const d = { open: false, attrs: { class: 'est-group', 'data-remember': project }, listeners: {} };
   d.getAttribute = k => (k in d.attrs ? d.attrs[k] : null);
   d.setAttribute = (k, v) => { d.attrs[k] = String(v); };
   d.addEventListener = (t, fn) => { (d.listeners[t] = d.listeners[t] || []).push(fn); };
   d.toggle = () => { d.open = !d.open; (d.listeners.toggle || []).forEach(fn => fn({})); };
   return d;
 }
-function doc(list) { return { querySelectorAll: sel => (assert.strictEqual(sel, 'details.est-group'), list) }; }
+function doc(list) { return { querySelectorAll: sel => (assert.strictEqual(sel, 'details[data-remember]'), list) }; }
 store[queue.KEY + 'beta'] = 'open';
 let a = details('alpha'), b = details('beta');
 assert.strictEqual(queue.init(doc([a, b]), ui), 2);

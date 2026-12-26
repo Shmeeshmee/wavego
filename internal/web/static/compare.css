@@ -9,7 +9,11 @@
 table.cmp-table { width: auto; }
 .cmp-table th[scope="row"] { text-align: left; font-weight: 500; min-width: 12em; }
 .cmp-table td, .cmp-table th[scope="col"] { min-width: 6em; }
+.cmp-packages :is(td, th[scope="col"]) { min-width: 0; padding-left: var(--space-2); padding-right: var(--space-2); }
+.cmp-packages th[scope="row"] { min-width: 4em; }
 .cmp-title { max-width: 18em; }
+.cmp-table thead .num { white-space: normal; }
+.cmp-table thead .heading-sub { white-space: nowrap; }
 .cmp-diff { color: var(--muted); white-space: nowrap; }
 .cmp-diff.better { color: var(--done); }
 .cmp-diff.worse { color: var(--failed); }

@@ -79,8 +79,8 @@ func TestTotalLabel(t *testing.T) {
 	}
 }
 
-// TestQueueTotals: the active, waiting and recent runs of the queue end with their total rows; the active one
-// from ActiveTotals, the recent one over every run the filter keeps.
+// TestQueueTotals: the queue's answer has the totals of the active, waiting and recent runs, and the recent runs'
+// table ends with theirs; the active one is from ActiveTotals, the recent one over every run the filter keeps.
 func TestQueueTotals(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -119,22 +119,13 @@ func TestQueueTotals(t *testing.T) {
 		}
 	}
 	rc := strings.Join(cellTexts(p.RecentTotal), " | ")
-	for _, w := range []string{fmt.Sprintf("$%.2f (33 partial)", cost), shortInt(tokens), "33m0s in sessions", "merged"} {
+	for _, w := range []string{fmt.Sprintf("$%.2f (33 partial)", cost), shortInt(tokens), "33 min in sessions", "merged"} {
 		if !strings.Contains(rc, w) {
 			t.Errorf("recent total %q lacks %q", rc, w)
 		}
 	}
 
 	body := getOK(t, s, "/")
-	act := tfootAfter(t, body, `<section id="active">`)
-	for _, w := range []string{"Total of 1 run", `title="29,412,345 tokens"`, "29.4M", "$41.20 (2 partial)", "<tfoot>"} {
-		if !strings.Contains(act, w) {
-			t.Errorf("active total row lacks %q:\n%s", w, act)
-		}
-	}
-	if strings.Contains(act, "this page") {
-		t.Errorf("active total row says this page:\n%s", act)
-	}
 	rec := tfootAfter(t, body, `<section id="recent">`)
 	if !strings.Contains(rec, "Total of 33 runs") || !strings.Contains(rec, "(this page: 25)") {
 		t.Errorf("recent total row:\n%s", rec)
@@ -188,7 +179,7 @@ func TestRunPageTotals(t *testing.T) {
 	a.merge(b)
 	r := a.row(3)
 	want := []string{"Total of 4 packages", "2 done, 1 not done, 1 held",
-		"in 1.2M, out 30,100, cache read 25.0M, cache write 2.1M", "1m30s", "28.3M", "$41.20 (2 partial)", "5G", ""}
+		"in 1.2M, out 30,100, cache read 25.0M, cache write 2.1M", "1 min", "28.3M", "$41.20 (2 partial)", "5G", ""}
 	if got := cellTexts(r); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("package total\n got %q\nwant %q", got, want)
 	}
@@ -304,7 +295,7 @@ func TestQueueEstimatesCompact(t *testing.T) {
 	sec := body[strings.Index(body, `<section id="estimates">`):]
 	sec = sec[:strings.Index(sec, "</section>")]
 	ia, ib := strings.Index(sec, "</span><strong>"+storetest.ProjectA+"</strong>"), strings.Index(sec, "</span><strong>"+storetest.ProjectB+"</strong>")
-	if ia < 0 || ib < 0 || ia > ib || strings.Count(sec, `<details class="est-group"`) != 2 || !strings.Contains(sec, `<span class="dot" style="--c: `) {
+	if ia < 0 || ib < 0 || ia > ib || strings.Count(sec, `<details class="est-group"`) != 2 || !strings.Contains(sec, `<span class="dot"></span>`) {
 		t.Errorf("not grouped by project:\n%s", sec)
 	}
 	var p QueuePage
@@ -325,7 +316,7 @@ func TestQueueEstimatesCompact(t *testing.T) {
 // TestPagerSlotsKept: the pager lines under the paged tables are as 0.1 placed them.
 func TestPagerSlotsKept(t *testing.T) {
 	for file, lines := range map[string][]string{
-		"queue.html": {`{{template "pager" .RunningPager}}`, `{{template "pager" .WaitingPager}}`,
+		"queue.html": {`{{template "pager" .WaitingPager}}`,
 			`{{template "pager" .EstimatesPager}}`, `{{template "pager" .ActivePager}}`, `{{template "pager" .RecentPager}}`},
 		"run.html":     {`{{template "pager" .Pager}}`, `{{template "pager" $.BranchesPager}}`},
 		"ov_body.html": {`{{template "pager" .Table.Pager}}`, `{{template "pager" .Runs.Pager}}`},

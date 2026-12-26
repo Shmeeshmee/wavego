@@ -124,7 +124,7 @@ func runDoctor(t *testing.T, env doctorEnv) (string, string, int) {
 }
 
 var doctorItems = []string{"version", "config", "model", "timeouts", "git", "claude", "flags", "gh", "copilot", "docker", "scopes", "memory",
-	"notify", "triage", "page", "remote", "tickets", "checks", "check mem", "store", "database", "purge", "checkout", "branch", "clean", "remote", "land", "plan x", "stored"}
+	"notify", "triage", "page", "pictures", "remote", "tickets", "checks", "check mem", "store", "database", "purge", "checkout", "branch", "clean", "remote", "land", "plan x", "stored"}
 
 func TestDoctorAllOK(t *testing.T) {
 	env, r := okEnv(t)

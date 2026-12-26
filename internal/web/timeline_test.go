@@ -48,7 +48,7 @@ var tlStart = time.Date(2026, 12, 5, 9, 0, 0, 0, time.Local)
 func tlAt(m int) time.Time { return tlStart.Add(time.Duration(m) * time.Minute) }
 
 // sampleTimeline is an active run of 100 minutes: two packages in batch 1 (one resumed, one with a failed
-// check and a rate-limit pause), the integration of batch 1, and a package of batch 2 still queued.
+// check and a rate-limit pause), the integration of batch 1, and a package of batch 2 that was queued and runs.
 func sampleTimeline() core.Timeline {
 	return core.Timeline{
 		Start: tlStart, End: tlAt(100), Active: true,
@@ -69,7 +69,8 @@ func sampleTimeline() core.Timeline {
 				{State: core.SpanRunning, Start: tlAt(60), End: tlAt(80), OK: true},
 			}},
 			{Pkg: "2.1", Batch: 2, Kind: core.RowPackage, Spans: []core.Span{
-				{State: core.SpanQueued, Start: tlAt(80), End: tlAt(100), OK: true},
+				{State: core.SpanQueued, Start: tlAt(80), End: tlAt(90), OK: true},
+				{State: core.SpanRunning, Start: tlAt(90), End: tlAt(100), OK: true},
 			}},
 		},
 		Missing: []string{"the waits for a check slot were not recorded before v1.6"},
@@ -256,9 +257,9 @@ func TestTimelineSummaryAndForecast(t *testing.T) {
 	t.Parallel()
 	q := &fakeTLQuery{tl: sampleTimeline(), fc: sampleForecast()}
 	body, _ := tlFragment(t, q)
-	for _, w := range []string{"Wall time 1h40m0s", "session time 4h10m0s", "speed-up 2.5×", "at most 3 sessions at once",
-		`<dd class="forecast-finish">` + tlAt(150).Format("2006-01-02 15:04") + ` <span class="forecast-range">(between ` +
-			tlAt(130).Format("2006-01-02 15:04") + ` and ` + tlAt(190).Format("2006-01-02 15:04") + `)</span>`,
+	for _, w := range []string{"Wall time 1 h 40 min", "session time 4 h 10 min", "speed-up 2.5×", "at most 3 sessions at once",
+		`<dd class="forecast-finish">` + tlAt(150).Format("15:04") + ` <span class="forecast-range">(between ` +
+			tlAt(130).Format("15:04") + ` and ` + tlAt(190).Format("15:04") + `)</span>`,
 		`<dd class="forecast-cost">$12.50 <span class="forecast-range">(between $10.25 and $16.00)</span>`,
 		"2 packages and integrations left, forecast from 12 past packages of the same project."} {
 		if !strings.Contains(body, w) {

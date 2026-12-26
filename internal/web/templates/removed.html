@@ -1,0 +1,18 @@
+{{/* What was removed from the board (hidden.go, v2.28 SPEC S1): a tab for each kind, each entry with its heading,
+     when it was removed and from where, and Restore; "Restore all" asks once more. remove.js sends the buttons,
+     which are not drawn without it. */}}
+{{define "content"}}
+<section id="removed">
+<h1>Removed</h1>
+<p class="meta">What is here only stopped showing on the board: nothing was deleted, and every number still counts it.</p>
+{{if .Total}}{{template "tabs" .Tabs}}
+{{if .Rows}}<table class="table data-table removed-list">
+<thead><tr><th>{{if eq .Kind "question"}}Question{{else}}Name{{end}}</th><th>Removed</th><th>From</th><th class="num">{{if gt (len .Rows) 1}}<span class="js-only"><button class="btn btn-small" type="button" data-restore-all="{{.Kind}}" data-confirm="Restore all {{count (len .Rows) "one" .Label}}?">Restore all</button></span>{{end}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr data-removable><td>{{template "heading" .Heading}}</td><td>{{template "ago" .Ago}}</td><td>{{if eq .By "chat"}}chat{{else if .By}}this page{{end}}</td><td class="num"><button class="btn btn-small js-only" type="button" data-restore="{{.Kind}}" data-project="{{.Project}}" data-id="{{.ID}}" aria-label="Restore {{.Heading.Title}} to the board">Restore</button></td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">No {{.Label}} are removed.</p>
+{{end}}{{else}}<p class="empty">Nothing is removed. A run, a flow, a stored plan, a ticket or a question that you remove is listed here and can be restored.</p>
+{{end}}</section>
+{{end}}

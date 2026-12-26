@@ -37,7 +37,7 @@ func flowCard(t *testing.T, body, id string) string {
 	if !ok {
 		t.Fatalf("the page lacks the flow %s", id)
 	}
-	card, _, _ = strings.Cut(card, `<div class="flow-card card"`)
+	card, _, _ = strings.Cut(card, `class="flow-card `)
 	return card
 }
 
@@ -86,7 +86,7 @@ func TestFlowsExpectedFinish(t *testing.T) {
 		"f-run": {
 			"flow-status\">running</span></h2>\n" + `<p class="flow-finish" title="from 33 past packages, if nothing else takes the queue">done about 21 Dec 03:30 (20 Dec 23:00 to 21 Dec 05:10), about $92</p>`,
 			column,
-			`<td class="flow-expected">-</td>`,
+			`<td class="flow-expected"></td>`,
 			`<td class="flow-expected"><span title="21:00 to 22:00">about 21:30</span></td>`,
 			`<td class="flow-expected"><span title="done about 21 Dec 03:30 (23:00 to 21 Dec 05:10)">starts about 22:10</span></td>`,
 		},
@@ -105,7 +105,7 @@ func TestFlowsExpectedFinish(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"f-done", "f-halt"} {
-		if card := flowCard(t, body, id); strings.Contains(card, "flow-finish") || strings.Contains(card, "xpected") {
+		if card := flowCard(t, a.do("GET", "/flows?flow="+id, "", "").Body.String(), id); strings.Contains(card, "flow-finish") || strings.Contains(card, "xpected") {
 			t.Errorf("%s has an expected finish:\n%s", id, card)
 		}
 	}

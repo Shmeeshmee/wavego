@@ -2,16 +2,18 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"html/template"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/questions"
 )
 
@@ -57,6 +59,8 @@ type QuestionRow struct {
 	PkgURL   string `json:"pkg_url,omitempty"`
 	Issue    int    `json:"issue,omitempty"`
 	IssueURL string `json:"issue_url,omitempty"`
+	// IssueText names the issue for a person: "issue #12", or a Jira ticket's key.
+	IssueText string `json:"-"`
 	// Flow, Plan, PR and PRURL are a flow question's (v2.14 SPEC F4): the flow, its stuck plan and its pull
 	// request; FlowURL the flows page.
 	Flow     string `json:"flow,omitempty"`
@@ -69,6 +73,15 @@ type QuestionRow struct {
 	Default  string `json:"default,omitempty"`
 	Cause    string `json:"cause,omitempty"`
 	NextStep string `json:"next_step,omitempty"`
+	// Items are the questions of a text that asks several, without their numbers (v2.28 SPEC S5).
+	Items []string `json:"items,omitempty"`
+	// Heading is what it is about: the run, the ticket or the flow. When is Asked as a person says it.
+	Heading Heading `json:"heading"`
+	When    Ago     `json:"-"`
+	// WaitingFlow is the title of the flow that waits for a stopped run.
+	WaitingFlow string `json:"waiting_flow,omitempty"`
+	// Remove is its Remove button; nil for a question a package or a flow waits on.
+	Remove *Removable `json:"-"`
 	// AnswerPath is where its box posts: /api/questions/<id>/answer.
 	AnswerPath string `json:"answer_path"`
 }
@@ -77,15 +90,48 @@ type QuestionRow struct {
 // flow questions) and "To review" (defaults), each in the order List gave; Blocking counts the first group, the
 // navigation's badge.
 type QuestionsPage struct {
-	Run       string        `json:"run,omitempty"`  // ?run=
-	Kind      string        `json:"kind,omitempty"` // ?kind=
-	All       bool          `json:"all,omitempty"`  // ?all=1
-	Waiting   []QuestionRow `json:"waiting"`
-	Review    []QuestionRow `json:"review"`
-	Blocking  int           `json:"blocking"`
-	Available bool          `json:"available"`
-	Error     string        `json:"error,omitempty"` // why the list could not be read, or that it is not available
+	Run      string        `json:"run,omitempty"`  // ?run=
+	Kind     string        `json:"kind,omitempty"` // ?kind=
+	All      bool          `json:"all,omitempty"`  // ?all=1
+	Waiting  []QuestionRow `json:"waiting"`
+	Review   []QuestionRow `json:"review"`
+	Blocking int           `json:"blocking"`
+	// Groups are the rows of Review by run, newest run first; Removed is how many the owner removed.
+	Groups  []QuestionGroup `json:"groups"`
+	Removed Removed         `json:"removed"`
+	// RemoveOld takes the ticket and stopped-run questions asked more than questionOld ago, RemoveAll the
+	// defaults; nil when there are none, or nothing can be removed here.
+	RemoveOld *Bulk  `json:"-"`
+	RemoveAll *Bulk  `json:"-"`
+	Available bool   `json:"available"`
+	Error     string `json:"error,omitempty"` // why the list could not be read, or that it is not available
 }
+
+// QuestionGroup is the defaults of one run.
+type QuestionGroup struct {
+	Run     string        `json:"run"`
+	Heading Heading       `json:"heading"`
+	Count   int           `json:"count"`
+	Rows    []QuestionRow `json:"-"` // they are in Review
+	Open    bool          `json:"-"` // on the page of one run
+	Confirm *Bulk         `json:"-"`
+	Remove  *Bulk         `json:"-"`
+}
+
+// Bulk is a button that does one thing to several questions, with a second click: Action is confirm or hide.
+type Bulk struct {
+	Action, Label, Sure string
+	IDs                 []string
+}
+
+// List is the ids for the button's data-ids.
+func (b Bulk) List() string {
+	j, _ := json.Marshal(b.IDs)
+	return string(j)
+}
+
+// questionOld is the age past which "Remove old ones" takes a question.
+const questionOld = 3 * 24 * time.Hour
 
 func (QuestionsPage) head() (string, string, bool) { return "Questions", "questions", false }
 
@@ -99,7 +145,7 @@ func (s *Server) inbox() Questions {
 	return q
 }
 
-func (s *Server) questionRow(q core.Question) QuestionRow {
+func (s *Server) questionRow(q core.Question, c *questionContext) QuestionRow {
 	r := QuestionRow{ID: q.ID, Kind: string(q.Kind), Blocking: q.Blocking, Project: q.Project, Repo: q.Repo, Run: q.Run,
 		Pkg: string(q.Pkg), Issue: q.Issue, IssueURL: q.URL, Asked: fmtTimeIn(q.Asked, s.loc), Text: q.Text,
 		Default: q.Default, Cause: q.Cause, NextStep: q.NextStep, AnswerPath: "/api/questions/" + url.PathEscape(q.ID) + "/answer"}
@@ -111,7 +157,7 @@ func (s *Server) questionRow(q core.Question) QuestionRow {
 	}
 	if q.Kind == core.QuestionFlow {
 		r.Flow, r.Plan, _ = questions.FlowOf(q.ID)
-		r.FlowURL = "/flows"
+		r.FlowURL = "/flows?flow=" + url.QueryEscape(r.Flow)
 		r.PR, r.PRURL = questions.FlowPR(q)
 		r.Issue, r.IssueURL = 0, ""
 		if !webURL(r.PRURL) {
@@ -121,7 +167,51 @@ func (s *Server) questionRow(q core.Question) QuestionRow {
 	if !webURL(r.IssueURL) {
 		r.IssueURL = ""
 	}
+	if r.Issue != 0 {
+		r.IssueText = "issue #" + strconv.Itoa(r.Issue)
+		if t, ok := c.ticket(q.Project, q.Issue); ok && t.Key != "" {
+			r.IssueText = t.Key
+		}
+	}
+	r.When, r.Heading = s.ago(q.Asked), c.heading(q, r)
+	if q.Kind == core.QuestionPackage || q.Kind == core.QuestionTicket {
+		r.Items = severalQuestions(q.Text)
+	}
+	if q.Kind == core.QuestionStopped {
+		r.WaitingFlow = c.waitingFlow(q.Run)
+	}
+	if hidden.QuestionRule(string(q.Kind)) == nil {
+		r.Remove = s.removable(hidden.Question, q.Project, q.ID, "the question about "+r.Heading.Title)
+	}
 	return r
+}
+
+// questionMark is the number before one of several questions.
+var questionMark = regexp.MustCompile(`^\s*\d+[.)]\s+`)
+
+// severalQuestions are the questions of a text that asks more than one: one a line, or with numbers one a
+// number, the lines between continuing it. nil for a single one.
+func severalQuestions(text string) []string {
+	var lines []string
+	marked := false
+	for _, l := range strings.Split(text, "\n") {
+		if strings.TrimSpace(l) != "" {
+			lines = append(lines, l)
+			marked = marked || questionMark.MatchString(l)
+		}
+	}
+	var out []string
+	for _, l := range lines {
+		if marked && len(out) > 0 && !questionMark.MatchString(l) {
+			out[len(out)-1] += "\n" + l
+			continue
+		}
+		out = append(out, strings.TrimSpace(questionMark.ReplaceAllString(l, "")))
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
 }
 
 // webURL reports whether u is a web address a link may point at.
@@ -129,11 +219,12 @@ func webURL(u string) bool {
 	return strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")
 }
 
-// questionsView lists the open questions and splits them in the two groups, kept by the request's filters.
+// questionsView lists the open questions the owner did not remove and splits them in the two groups, kept by
+// the request's filters.
 func (s *Server) questionsView(r *http.Request) QuestionsPage {
 	qv := r.URL.Query()
 	p := QuestionsPage{Run: strings.TrimSpace(qv.Get("run")), Kind: strings.TrimSpace(qv.Get("kind")),
-		Waiting: []QuestionRow{}, Review: []QuestionRow{}}
+		Waiting: []QuestionRow{}, Review: []QuestionRow{}, Groups: []QuestionGroup{}}
 	p.All, _ = strconv.ParseBool(qv.Get("all"))
 	in := s.inbox()
 	if in == nil {
@@ -145,21 +236,46 @@ func (s *Server) questionsView(r *http.Request) QuestionsPage {
 	if err != nil {
 		p.Error = "the questions cannot be read: " + err.Error()
 	}
+	c := s.questionContext()
+	removed := 0
+	var old, defaults []string
 	for _, q := range list {
 		if (p.Run != "" && q.Run != p.Run) || (p.Kind != "" && string(q.Kind) != p.Kind) {
 			continue
 		}
-		row := s.questionRow(q)
+		if own, out := c.hidden(q); out {
+			if own {
+				removed++
+			}
+			continue
+		}
+		row := s.questionRow(q, c)
 		if q.Kind == core.QuestionDefault {
 			p.Review = append(p.Review, row)
+			defaults = append(defaults, q.ID)
 			continue
 		}
 		p.Waiting = append(p.Waiting, row)
 		if q.Blocking {
 			p.Blocking++
 		}
+		if row.Remove != nil && !q.Asked.IsZero() && s.clk.Now().Sub(q.Asked) > questionOld {
+			old = append(old, q.ID)
+		}
 	}
+	p.Groups = c.groups(p.Review, p.Run != "")
+	p.Removed = removedOf(hidden.Question, removed)
+	p.RemoveOld = s.bulkRemove("Remove old ones", old)
+	p.RemoveAll = s.bulkRemove("Remove all", defaults)
 	return p
+}
+
+// bulkRemove is the button that removes the questions ids; nil without any, or when nothing can be removed.
+func (s *Server) bulkRemove(label string, ids []string) *Bulk {
+	if s.hidden == nil || len(ids) == 0 {
+		return nil
+	}
+	return &Bulk{Action: "hide", Label: label, IDs: ids, Sure: "Yes, remove " + countWords(len(ids), "question", "questions")}
 }
 
 // questionsData is the data of the Questions view: the open questions in their two groups.
@@ -167,24 +283,9 @@ func (s *Server) questionsData(r *http.Request) (any, error) {
 	return s.questionsView(r), nil
 }
 
-var (
-	questionsOnce sync.Once
-	questionsTmpl *template.Template
-	questionsErr  error
-)
-
-// questionsTemplates parses the view with the layout, once.
-func questionsTemplates() (*template.Template, error) {
-	questionsOnce.Do(func() {
-		questionsTmpl, questionsErr = template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS,
-			"templates/layout.html", "templates/questions.html")
-	})
-	return questionsTmpl, questionsErr
-}
-
 // questionsPage answers GET /questions: the view, or with ?part=list only its groups.
 func (s *Server) questionsPage(w http.ResponseWriter, r *http.Request) {
-	t, err := questionsTemplates()
+	t, err := s.pageTemplate(nil, "templates/questions.html")
 	if err != nil {
 		http.Error(w, "web: template questions: "+err.Error(), http.StatusInternalServerError)
 		return

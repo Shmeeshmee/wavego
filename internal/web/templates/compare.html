@@ -8,11 +8,14 @@
 {{range .Options}}<option value="{{.ID}}"{{if eq .ID $.Chosen}} selected{{end}}>{{.Label}}</option>
 {{end}}</select>{{end}}
 
-{{define "pkgcells"}}{{if .S}}{{with .S}}{{if $.Titles}}<td class="cmp-title">{{dash .Title}}</td>{{end}}{{if .Started}}<td>{{dash .Model}}</td><td>{{dash .Effort}}</td><td class="num">{{.Duration}}</td><td class="num">{{cost .CostUSD}}</td>{{else}}<td colspan="4" class="meta cmp-never">never started</td>{{end}}<td><a class="cmp-open" href="{{.Link}}"><span class="{{badge .Result}}"{{with statusTitle .Result}} title="{{.}}"{{end}}>{{.Result}}</span></a></td>{{end}}{{else}}<td colspan="{{if .Titles}}6{{else}}5{{end}}" class="meta">not in this run</td>{{end}}{{end}}
+{{define "pkgcells"}}{{if .S}}{{with .S}}{{if $.Titles}}<td class="cmp-title">{{dash .Title}}</td>{{end}}{{if .Started}}<td>{{dash .Model}}</td><td>{{dash .Effort}}</td><td class="num">{{took .Duration}}</td><td class="num">{{cost .CostUSD}}</td>{{else}}<td colspan="4" class="meta cmp-never">never started</td>{{end}}<td><a class="cmp-open" href="{{.Link}}"><span class="{{badge .Result}}"{{with statusTitle .Result}} title="{{.}}"{{end}}>{{.Result}}</span></a></td>{{end}}{{else}}<td colspan="{{if .Titles}}6{{else}}5{{end}}" class="meta">not in this run</td>{{end}}{{end}}
 
 {{define "diffcell"}}<td class="num cmp-diff{{with .Mark}} {{.}}{{end}}">{{.Diff}}{{with .Pct}} <span class="cmp-pct">({{.}})</span>{{end}}{{with .Mark}} <span class="cmp-mark">{{.}}</span>{{end}}</td>{{end}}
 
-{{define "sidecols"}}{{if .}}<th scope="col">Title</th>{{end}}<th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Duration</th><th scope="col">Cost</th><th scope="col">Result</th>{{end}}
+{{/* cmprun: a run in the head of a column: its title, its id as small print */}}
+{{define "cmprun"}}<a href="{{.Link}}">{{or .Title .ID}}</a>{{if .Title}}<span class="heading-sub">{{.ID}}</span>{{end}}{{end}}
+
+{{define "sidecols"}}{{if .}}<th scope="col">Title</th>{{end}}<th scope="col">Model</th><th scope="col">Effort</th><th scope="col" class="num">Duration</th><th scope="col" class="num">Cost</th><th scope="col">Result</th>{{end}}
 
 {{define "head"}}<link rel="stylesheet" href="/static/compare.css">
 <link rel="stylesheet" href="/static/pages.css">{{end}}
@@ -40,7 +43,7 @@
 <h2>Totals</h2>
 <p class="meta">The older run is first; each difference is the newer run against it, with its per cent and, where less is better, whether it is better or worse.</p>
 <table class="table data-table cmp-table cmp-totals">
-<thead><tr><th scope="col">Total</th><th scope="col"><a href="{{.A.Link}}">{{.A.ID}}</a></th><th scope="col"><a href="{{.B.Link}}">{{.B.ID}}</a></th><th scope="col">Difference</th></tr></thead>
+<thead><tr><th scope="col">Total</th><th scope="col" class="num">{{template "cmprun" .A}}</th><th scope="col" class="num">{{template "cmprun" .B}}</th><th scope="col" class="num">Difference</th></tr></thead>
 <tbody>
 {{range .Totals}}<tr data-key="{{.Key}}"><th scope="row">{{.Label}}</th><td class="num"{{with .ATitle}} title="{{.}}"{{end}}>{{.A}}</td><td class="num"{{with .BTitle}} title="{{.}}"{{end}}>{{.B}}</td>{{template "diffcell" (diffOf .Diff .Pct .Mark)}}</tr>
 {{end}}</tbody>
@@ -52,10 +55,10 @@
 <div class="cmp-scroll">
 <table class="table data-table cmp-table cmp-packages">
 <thead>
-<tr><th scope="col" rowspan="2">{{if eq .Noun "pull request"}}Pull request{{else}}Package{{end}}</th><th scope="colgroup" colspan="{{if .Titles}}6{{else}}5{{end}}"><a href="{{.A.Link}}">{{.A.ID}}</a></th><th scope="colgroup" colspan="{{if .Titles}}6{{else}}5{{end}}"><a href="{{.B.Link}}">{{.B.ID}}</a></th><th scope="colgroup" colspan="2">Difference</th></tr>
+<tr><th scope="col" rowspan="2">{{if eq .Noun "pull request"}}Pull request{{else}}Package{{end}}</th><th scope="colgroup" colspan="{{if .Titles}}6{{else}}5{{end}}">{{template "cmprun" .A}}</th><th scope="colgroup" colspan="{{if .Titles}}6{{else}}5{{end}}">{{template "cmprun" .B}}</th><th scope="colgroup" colspan="2">Difference</th></tr>
 <tr>{{template "sidecols" .Titles}}
 {{template "sidecols" .Titles}}
-<th scope="col">Duration</th><th scope="col">Cost</th></tr>
+<th scope="col" class="num">Duration</th><th scope="col" class="num">Cost</th></tr>
 </thead>
 <tbody>
 {{range .Matched}}<tr data-pkg="{{.ID}}"><th scope="row">{{.ID}}</th>
@@ -71,7 +74,7 @@
 </section>
 {{end}}
 
-{{define "only"}}<h2>Only in <a href="{{.Run.Link}}">{{.Run.ID}}</a></h2>
+{{define "only"}}<h2>Only in {{template "cmprun" .Run}}</h2>
 {{if .Pkgs}}<table class="table data-table cmp-table cmp-only" data-run="{{.Run.ID}}">
 <thead><tr><th scope="col">{{if eq .Noun "pull request"}}Pull request{{else}}Package{{end}}</th>{{template "sidecols" .Titles}}</tr></thead>
 <tbody>

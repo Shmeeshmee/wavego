@@ -68,8 +68,8 @@ func TestQueuePageShowsPauseAndWaitingRuns(t *testing.T) {
 	if c == nil || c.Status != core.RunCancelled || c.Reason != "the run it waited for stopped" || c.After != waiting.ID() {
 		t.Fatalf("the cancelled run among the recent ones: %+v", c)
 	}
-	f.page(t, "/", "Queue paused until", "rate limit of example-app 1.2", "Waiting runs (1)",
-		"<td><a href=\"/runs/"+f.ids[3]+"\">"+f.ids[3]+"</a></td><td>feat/w2</td>",
+	f.page(t, "/", "Queue paused until", "rate limit of example-app 1.2", `<h3>Runs <span class="tally">1</span></h3>`,
+		`<td><a class="q-id" href="/runs/`+f.ids[3]+`">`+f.ids[3]+`</a></td><td class="q-id">feat/w2</td>`,
 		"the run it waited for stopped")
 	f.page(t, "/runs/"+waiting.ID(), "waits for <a href=\"/runs/"+f.ids[3]+"\">", "then feat/w2")
 

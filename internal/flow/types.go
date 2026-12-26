@@ -88,6 +88,7 @@ type State struct {
 	PRURL   string      // the flow branch's closing pull request
 	PID     int         // the supervisor's, from supervisor.started
 	Started time.Time
+	Ended   time.Time // when it finished or stopped; zero while it goes on
 }
 
 // Store keeps the flows under Home/flows/<project>/<id>/.

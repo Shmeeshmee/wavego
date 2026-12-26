@@ -6,7 +6,7 @@
 
 /* a long id stays on one line, cut with an ellipsis; the whole of it is in its title */
 .cut, .cut-id > a:first-child { display: inline-block; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.cut-wide { max-width: 40em; }
+.cut-wide { max-width: min(40em, 36vw); }
 
 /* the run page's header and the package page's numbers: a row of small cards */
 .run-cards, .numbers { margin: var(--space-3) 0; }
@@ -14,6 +14,46 @@
 .run-cards dt, .numbers dt { color: var(--muted); font-size: var(--text-sm); }
 .run-cards dd, .numbers dd { margin: var(--space-1) 0 0; font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; text-align: left; overflow-wrap: anywhere; }
 .run-cards dd .why, .run-cards dd .cap { font-size: var(--text-sm); font-weight: 400; }
+
+/* the head of the run page: the title at the left, the run's buttons at the right, its status and progress below */
+.page-head { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); align-items: flex-start; justify-content: space-between; }
+.page-head > h1 { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; flex: 1 1 20em; min-width: 0; }
+.head-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-start; margin-top: var(--space-2); }
+.head-actions .run-actions { margin: 0; }
+.run-action { max-width: 34em; }
+.run-status { margin: 0 0 var(--space-2); }
+.trail { margin: 0; font-size: var(--text-sm); }
+.run-remove { margin-top: var(--space-1); }
+.cache-share { font-weight: 400; }
+td:has(.mark.pressure) { min-width: 13em; }
+.pkg-title { display: block; color: var(--muted); font-size: var(--text-sm); min-width: 14em; }
+code.cut { vertical-align: text-bottom; }
+.land .cut-id > a:first-child { max-width: 30em; }
+/* a chart of nothing is left out; its table says so */
+:is(#tools, #memory):has(td.empty) .chart { display: none; }
+.run-links { font-size: var(--text-sm); }
+
+/* what is closed at the foot of the run page: a line that opens */
+:is(#plan, #events, #run-containers, #triage, #report) > details, .numbers-files { border-top: thin solid var(--line); }
+:is(#plan, #events, #run-containers, #triage, #report) > details > summary, .numbers-files > summary { padding: var(--space-3) 0; color: var(--fg); font-weight: 600; }
+:is(#plan, #events, #run-containers, #triage, #report) > details > summary:hover, .numbers-files > summary:hover { color: var(--accent); }
+main > :is(#plan, #events, #run-containers, #triage, #report):has(> details):not(:first-child):not(:empty) { margin-top: 0; }
+main > #outcome + :is(#plan, #events):has(> details):not(:first-child):not(:empty) { margin-top: var(--space-5); }
+#run-containers .containers-panel > h2 { display: none; }
+
+/* the package tables have thirteen columns: they are set closer, and on a window too narrow even for that they
+   scroll in their own box with the package's name kept in view, so the page itself never scrolls sideways */
+.wide-table .data-table :is(th, td) { padding-left: var(--space-2); padding-right: var(--space-2); }
+.wide-table td.why:not(:empty) { min-width: 16em; }
+@media not all and (min-width: 80em) {
+  .wide-table { --stick: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+  .wide-table .data-table > :is(thead, tbody, tfoot) > tr > :first-child { position: sticky; left: 0; z-index: 2; background: var(--bg); }
+}
+
+/* a fact that is not known is left out, and the numbers of the outcome stand under their names */
+.facts > div:has(> dd:empty) { display: none; }
+#outcome dd { text-align: left; }
+@media not all and (min-width: 44em) { .run-cards, .numbers { grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: var(--space-2); } }
 
 /* the package's report in a readable column */
 .report-column { max-width: 100ch; }

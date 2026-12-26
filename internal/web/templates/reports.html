@@ -1,0 +1,22 @@
+{{/* The kept progress reports (progress.go, v2.28 SPEC S8), newest first; each opens as a page of its own. */}}
+{{define "content"}}
+<section id="reports">
+<h1>Progress reports</h1>
+<p class="meta">How a project is going: its numbers, charts and a short story. Make one with <code>wavego progress &lt;project&gt;</code>,
+or ask for it in chat. The last 20 of each project are kept.</p>
+{{if .Reports}}<div class="scroll"><table class="table data-table reports">
+<thead><tr><th>Report</th><th>Made</th><th>Story</th><th class="num">Packages done</th><th class="num">Cost</th></tr></thead>
+<tbody>
+{{range .Reports}}<tr>
+<td>{{template "heading" .Heading}}</td>
+<td>{{template "ago" .Made}}</td>
+<td{{with .Why}} title="{{.}}"{{end}}>{{.Story}}</td>
+<td class="num">{{.Done}}</td>
+<td class="num">{{.Cost}}</td>
+</tr>{{end}}
+</tbody>
+</table></div>
+{{else}}<p class="empty">There is no report yet.</p>
+{{end}}
+</section>
+{{end}}

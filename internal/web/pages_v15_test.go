@@ -43,7 +43,7 @@ func factOf(t *testing.T, body, class string) string {
 }
 
 // TestModelEffortServicesClass shows model, effort, services and class in the run page's package table and the
-// package page's top block, and a dash where a run is older than the data.
+// package page's top block, and nothing where a run is older than the data.
 func TestModelEffortServicesClass(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -74,7 +74,7 @@ func TestModelEffortServicesClass(t *testing.T) {
 	body := f.page(t, "/runs/"+r.ID(), "<th>Model</th><th>Effort</th><th>Services</th><th>Class</th>")
 	for _, c := range []struct{ pkg, class, want string }{
 		{"1.1", "model", "claude-opus-5-5"}, {"1.1", "effort", "high"}, {"1.1", "services", "db, redis"}, {"1.1", "class", "svc"},
-		{"1.2", "model", "-"}, {"1.2", "effort", "-"}, {"1.2", "services", "none"}, {"1.2", "class", "bare"},
+		{"1.2", "model", ""}, {"1.2", "effort", ""}, {"1.2", "services", "none"}, {"1.2", "class", "bare"},
 		{"1.3", "services", "all"}, {"1.3", "class", "stack"},
 	} {
 		if got := cellOf(t, body, r.ID(), c.pkg, c.class); got != c.want {
@@ -93,12 +93,12 @@ func TestModelEffortServicesClass(t *testing.T) {
 		t.Fatal("the facts are not in one block at the top of the package page")
 	}
 
-	// A run older than the data: no class and no services were recorded, so a dash.
+	// A run older than the data: no class and no services were recorded, so nothing.
 	old := f.ids[0]
 	body = f.page(t, "/runs/"+old)
 	for _, class := range []string{"services", "class"} {
-		if got := cellOf(t, body, old, "1.1", class); got != "-" {
-			t.Errorf("old run %s: %q, want a dash", class, got)
+		if got := cellOf(t, body, old, "1.1", class); got != "" {
+			t.Errorf("old run %s: %q, want nothing", class, got)
 		}
 	}
 	if got := cellOf(t, body, old, "1.1", "model"); got != storetest.Model {
@@ -106,17 +106,20 @@ func TestModelEffortServicesClass(t *testing.T) {
 	}
 	pkg = f.page(t, "/runs/"+old+"/1.1")
 	for _, class := range []string{"services", "class"} {
-		if got := factOf(t, pkg, class); got != "-" {
-			t.Errorf("old package page %s: %q, want a dash", class, got)
+		if got := factOf(t, pkg, class); got != "" {
+			t.Errorf("old package page %s: %q, want nothing", class, got)
 		}
 	}
 	if got := factOf(t, pkg, "estimate"); got != "4G" {
 		t.Errorf("old package page estimate %q", got)
 	}
 	pkg = f.page(t, "/runs/"+r.ID()+"/1.2")
-	for _, class := range []string{"model", "effort", "measured"} {
-		if got := factOf(t, pkg, class); got != "-" {
-			t.Errorf("package without model %s: %q, want a dash", class, got)
+	if got := factOf(t, pkg, "measured"); got != "" {
+		t.Errorf("package without model measured: %q, want nothing", got)
+	}
+	for _, class := range []string{"model", "effort"} {
+		if got := factOf(t, pkg, class); got != "" {
+			t.Errorf("package without model %s: %q, want nothing", class, got)
 		}
 	}
 }
@@ -204,7 +207,7 @@ func TestContainersSectionPlaced(t *testing.T) {
 		}
 		ids = append(ids, m[3])
 	}
-	if got := strings.Join(ids, ","); got != "pkg-head,session-numbers,containers,report,tools,checks,memory,transcript" {
+	if got := strings.Join(ids, ","); got != "pkg-head,report,tools,checks,memory,session-numbers,containers,transcript" {
 		t.Fatalf("package page sections %s", got)
 	}
 }
@@ -229,8 +232,8 @@ func TestQueueRecentRunsPagedAndFiltered(t *testing.T) {
 	if len(p.Recent) != RecentPage || p.RecentPager.Total != 33 || p.RecentPager.Pages != 2 || p.RecentPager.Next != "?page_recent=2" {
 		t.Fatalf("first page: %d runs, pager %+v", len(p.Recent), p.RecentPager)
 	}
-	body := f.page(t, "/", "Recent runs (33)", `<a href="?page_recent=2" rel="next">next &rarr;</a>`, "1–25 of 33")
-	if n := strings.Count(tableAfter(t, body, `<section id="recent">`), "<tr class="); n != RecentPage {
+	body := f.page(t, "/", `<h2>Recent runs <span class="tally">33</span></h2>`, `<a href="?page_recent=2" rel="next">next &rarr;</a>`, "1–25 of 33")
+	if n := strings.Count(tableAfter(t, body, `<section id="recent">`), "<tr data-removable>"); n != RecentPage {
 		t.Fatalf("the first page shows %d runs", n)
 	}
 	var p2 QueuePage

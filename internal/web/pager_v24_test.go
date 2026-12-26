@@ -89,7 +89,7 @@ func TestNewPagerLink(t *testing.T) {
 
 // pagedTables are the paged tables of the pages, by template: the argument of each one's pager slot.
 var pagedTables = map[string][]string{
-	"queue.html":   {".RunningPager", ".WaitingPager", ".EstimatesPager", ".ActivePager", ".RecentPager"},
+	"queue.html":   {".WaitingPager", ".EstimatesPager", ".ActivePager", ".RecentPager"},
 	"run.html":     {".Pager", "$.BranchesPager"},
 	"pkg.html":     {".ToolsPager", ".ChecksPager", ".MemoryPager"},
 	"ov_body.html": {".Table.Pager", ".Runs.Pager"},

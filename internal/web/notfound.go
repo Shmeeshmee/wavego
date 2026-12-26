@@ -7,7 +7,7 @@ import (
 
 // pageList is every page of the page, in the order the not-found page names them (v2.24 X1). A test compares
 // it with the registered page routes, so a new page cannot be left out of the not-found answer.
-var pageList = []string{"/", "/overview", "/compare", "/flows", "/questions", "/tickets", "/tests", "/settings", "/runs/<id>"}
+var pageList = []string{"/", "/overview", "/compare", "/flows", "/questions", "/tickets", "/tests", "/reports", "/removed", "/settings", "/runs/<id>"}
 
 // pagesText is pageList as a sentence: "/, /overview, ... and /runs/<id>".
 func pagesText() string {

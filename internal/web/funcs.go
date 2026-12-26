@@ -47,6 +47,7 @@ var funcs = template.FuncMap{
 	"plural":      plural,
 	"statusTitle": statusTitle,
 	"count":       countWords,
+	"took":        tookText,
 	"short":       shortInt,
 	"exact":       func(n int64) string { return fmtInt(n) },
 }
@@ -91,11 +92,9 @@ func shortInt(n int64) string {
 	return fmtInt(n)
 }
 
-// dash is the value, or "-" when it is empty: a run older than the data has none.
+// dash is the value of a cell that may have none, such as in a run older than the data: a cell with nothing is
+// empty (v2.28 SPEC S4; it was "-" before, which gave the function its name).
 func dash(s string) string {
-	if s == "" {
-		return "-"
-	}
 	return s
 }
 

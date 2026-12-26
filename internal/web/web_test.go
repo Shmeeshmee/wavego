@@ -155,7 +155,7 @@ func TestQueuePage(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	f.page(t, "/", append(f.ids, "lease-run", "lease-wait", "needs 4G, 2G free", storetest.ProjectA, storetest.ProjectB,
-		"feat/a1", "Active runs (1)")...)
+		`<section id="now">`)...)
 	var p QueuePage
 	f.api(t, "/api/queue", &p)
 	if len(p.Running) != 1 || p.Running[0].Pkg != "3.1" || len(p.Waiting) != 1 || p.Waiting[0].Why != "needs 4G, 2G free" {

@@ -358,6 +358,10 @@ func TestE2EV223DeployTestsFile(t *testing.T) {
 	}
 
 	// The same finding again: a comment on its open issue, no new issue.
+	// The first run's process holds the test lock a moment past its run.finished, and would take this request over.
+	for _, pid := range pidsOf(evs) {
+		waitGonePID(t, pid)
+	}
 	out = mustRun(t, h, 0, "test", "--staging", "--area", usersArea, "--commit", sha)
 	dirs := waitTestRuns(t, h, 2, "the second test run")
 	again := ""

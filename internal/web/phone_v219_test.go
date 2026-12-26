@@ -141,7 +141,7 @@ func TestWideLayoutKeptAbovePhone(t *testing.T) {
 	if !strings.Contains(before, "--content-min: 640px;") {
 		t.Error("--content-min changed")
 	}
-	if !strings.Contains(before, "nav.top { display: flex; gap: 1.4em; align-items: baseline; padding: .8em var(--gutter);") {
+	if !strings.Contains(before, "nav.top { position: sticky; top: 0; z-index: 10; display: flex;") {
 		t.Error("the wide rule of the navigation changed")
 	}
 }

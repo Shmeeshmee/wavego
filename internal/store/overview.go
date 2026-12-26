@@ -565,7 +565,7 @@ func (q query) TopPackages(f core.RunFilter, by string, n int) ([]core.PackageRo
 				continue
 			}
 			rows = append(rows, core.PackageRow{Run: l.ID, Project: l.Project, Pkg: p.ID, Model: p.Model, Effort: p.Effort,
-				Cost: p.Usage.CostUSD, Duration: p.Duration, Tokens: p.Usage.Total()})
+				Cost: p.Usage.CostUSD, Duration: p.Duration, Tokens: p.Usage.Total(), Title: l.Title})
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool {
@@ -584,6 +584,7 @@ func (q query) TopPackages(f core.RunFilter, by string, n int) ([]core.PackageRo
 			other.Cost += r.Cost
 			other.Duration += r.Duration
 			other.Tokens += r.Tokens
+			other.Packages++
 		}
 		rows = rows[:n]
 	}

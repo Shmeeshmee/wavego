@@ -126,12 +126,12 @@ func TestCompareBoth(t *testing.T) {
 		`<tr data-pkg="1.1"><th scope="row">1.1</th>`,
 		`<a class="cmp-open" href="/runs/` + a + `/1.1">`, `<a class="cmp-open" href="/runs/` + b + `/1.1">`,
 		`<td class="num cmp-diff">no difference</td><td class="num cmp-diff better">-$1.00 <span class="cmp-pct">(-66.7%)</span> <span class="cmp-mark">better</span></td></tr>`,
-		`<h2>Only in <a href="/runs/` + a + `">` + a + `</a></h2>`,
+		`<h2>Only in <a href="/runs/` + a + `">`,
 		`<table class="table data-table cmp-table cmp-only" data-run="` + a + `">`,
 		`<tr data-pkg="1.2"><th scope="row"><a href="/runs/` + a + `/1.2">1.2</a></th>`,
-		`<h2>Only in <a href="/runs/` + b + `">` + b + `</a></h2>`,
+		`<h2>Only in <a href="/runs/` + b + `">`,
 		"Every package of this run is also in the other one.",
-		`<a href="/runs/` + b + `">` + b + `</a></th>`,
+		`<span class="heading-sub">` + b + `</span></th>`,
 	} {
 		if !strings.Contains(body, w) {
 			t.Errorf("no %q in the page", w)

@@ -101,7 +101,7 @@ func TestFlowGraphGolden(t *testing.T) {
 		{"seven", p7, d7, w7, s7},
 	}
 	for _, c := range cases {
-		got := string(FlowGraph(c.plans, c.deps, c.why, c.state))
+		got := string(FlowGraph(c.plans, c.deps, c.why, c.state, nil))
 		path := filepath.Join("testdata", "flowgraph", c.name+".svg")
 		if *updateFlowGraph {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -176,7 +176,7 @@ func TestFlowGraphLayout(t *testing.T) {
 	if len(nodes) != 2 || len(edges) != 2 {
 		t.Errorf("cycle: %+v %+v", nodes, edges)
 	}
-	if FlowGraph(nil, nil, nil, nil) != "" {
+	if FlowGraph(nil, nil, nil, nil, nil) != "" {
 		t.Error("no plan draws a graph")
 	}
 }
@@ -186,7 +186,7 @@ func TestFlowGraphLayout(t *testing.T) {
 func TestFlowGraphStatesAndTitles(t *testing.T) {
 	t.Parallel()
 	p7, d7, w7, s7 := sevenPlans()
-	svg := string(FlowGraph(p7, d7, w7, s7))
+	svg := string(FlowGraph(p7, d7, w7, s7, nil))
 	for plan, class := range map[string]string{
 		"core": "fg-done", "api": "fg-running", "store": "fg-failed", "web-ui": "fg-waiting", "docs": "fg-running", "cli": "fg-muted",
 	} {
@@ -218,7 +218,7 @@ func TestFlowGraphStatesAndTitles(t *testing.T) {
 		t.Error("the graph links an unsafe pull request")
 	}
 	esc := string(FlowGraph([]string{"<b>x</b>", "a-very-long-plan-name-that-does-not-fit"}, map[string][]string{"a-very-long-plan-name-that-does-not-fit": {"<b>x</b>"}},
-		map[string][]string{"a-very-long-plan-name-that-does-not-fit": {`shares "q" & <s>`}}, nil))
+		map[string][]string{"a-very-long-plan-name-that-does-not-fit": {`shares "q" & <s>`}}, nil, nil))
 	if strings.Contains(esc, "<b>") || !strings.Contains(esc, "&lt;b&gt;x&lt;/b&gt;") || !strings.Contains(esc, "<title>shares &#34;q&#34; &amp; &lt;s&gt;</title>") ||
 		!strings.Contains(esc, ">a-very-long-plan-name-t…</text>") || !strings.Contains(esc, "<title>a-very-long-plan-name-that-does-not-fit</title>") {
 		t.Errorf("escaping or cutting: %s", esc)
@@ -227,14 +227,14 @@ func TestFlowGraphStatesAndTitles(t *testing.T) {
 		t.Errorf("not well-formed: %v", err)
 	}
 	// a preview has no state: no pill
-	if pv := string(FlowGraph([]string{"a"}, nil, nil, nil)); strings.Contains(pv, "fg-pill") || !strings.Contains(pv, `<g class="fg-node" data-plan="a">`) {
+	if pv := string(FlowGraph([]string{"a"}, nil, nil, nil, nil)); strings.Contains(pv, "fg-pill") || !strings.Contains(pv, `<g class="fg-node" data-plan="a">`) {
 		t.Errorf("preview box: %s", pv)
 	}
 }
 
 func flowsCSS(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("templates", "flows.html"))
+	b, err := os.ReadFile(filepath.Join("static", "flows.css"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +258,8 @@ func v217Flows() *fakeFlowsV217 {
 	return f
 }
 
+var graphRe = regexp.MustCompile(`(?s)<svg class="flow-graph-svg".*?</svg>`)
+
 var scriptRe = regexp.MustCompile(`(?s)<script\b.*?</script>`)
 
 // TestFlowsPageGraph: with the script off (every script removed), the page shows each flow's "at once" line
@@ -273,29 +275,35 @@ func TestFlowsPageGraph(t *testing.T) {
 		t.Fatalf("GET /flows: %d %s", rec.Code, rec.Body)
 	}
 	body := scriptRe.ReplaceAllString(rec.Body.String(), "")
-	card := body[strings.Index(body, `id="flow-flow-20261220-130000"`):strings.Index(body, `id="flow-flow-20261219-100000"`)]
+	card := flowCard(t, body, "flow-20261220-130000")
 	p7, d7, w7, s7 := sevenPlans()
-	svg := string(FlowGraph(p7, d7, w7, s7))
-	iLine, iSVG, iTable := strings.Index(card, `<p class="meta flow-atonce">7 plans, 2 at once at most</p>`), strings.Index(card, svg), strings.Index(card, `<table class="table data-table flow-table">`)
+	svg := graphRe.FindString(card)
+	if plain := string(FlowGraph(p7, d7, w7, s7, nil)); strings.Count(svg, `class="fg-node`) != strings.Count(plain, `class="fg-node`) {
+		t.Errorf("the card's graph lacks plans: %s", svg)
+	}
+	iLine, iSVG, iTable := strings.Index(card, `<p class="meta flow-atonce">7 plans, 2 at once at most</p>`), strings.Index(card, "<svg"), strings.Index(card, `<table class="table data-table flow-table">`)
 	if iLine < 0 || iSVG < 0 || iTable < 0 || !(iLine < iSVG && iSVG < iTable) {
 		t.Errorf("the card lacks the line, the graph and the table in that order: %d %d %d\n%s", iLine, iSVG, iTable, card)
 	}
-	if !strings.Contains(card, `<div class="flow-graph">`) || !strings.Contains(body, ".flow-graph { overflow-x: auto;") {
+	if !strings.Contains(card, `<div class="flow-graph">`) || !strings.Contains(flowsCSS(t), ".flow-graph { overflow-x: auto;") {
 		t.Error("the graph does not scroll sideways")
 	}
-	for _, want := range []string{`<details class="flow-add" data-flow="flow-20261220-130000">`, `<summary>Add plans</summary>`,
+	for _, want := range []string{`<details class="fold flow-add" data-flow="flow-20261220-130000"`, `>Add plans</summary>`,
 		`class="flow-add-pick" value="beta"`, `class="flow-add-pick" value="gamma"`, `>Yes, add them</button>`} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the running flow lacks %q", want)
 		}
 	}
-	if strings.Count(body, `class="flow-add"`) != 1 {
+	if strings.Count(body, `class="fold flow-add"`) != 1 {
 		t.Error("a flow that does not run offers Add plans")
 	}
 	if err := wellFormed(svg); err != nil {
 		t.Error(err)
 	}
 	var p FlowsPage
+	if old := a.do("GET", "/flows?tab=finished", "", "").Body.String(); !strings.Contains(old, `id="flow-flow-20261219-100000"`) || strings.Contains(old, "flow-add\"") {
+		t.Error("the finished flow is missing, or offers Add plans")
+	}
 	if err := json.Unmarshal(a.do("GET", "/api/flows", "", "").Body.Bytes(), &p); err != nil || p.Flows[0].AtOnce != "7 plans, 2 at once at most" ||
 		!p.Flows[0].CanAdd || !reflect.DeepEqual(p.Flows[0].AddPlans, []string{"beta", "gamma"}) || p.Flows[1].CanAdd {
 		t.Errorf("GET /api/flows: %v %+v", err, p.Flows)
@@ -303,7 +311,7 @@ func TestFlowsPageGraph(t *testing.T) {
 
 	// without FlowLanes and FlowAdder: the tables alone, no Add plans
 	plain := flowsServer(t, f.fakeFlows).do("GET", "/flows", "", "").Body.String()
-	if strings.Contains(plain, `<svg class="flow-graph-svg"`) || strings.Contains(plain, `class="flow-add"`) || !strings.Contains(plain, `data-plan="e2e"`) {
+	if strings.Contains(plain, `<svg class="flow-graph-svg"`) || strings.Contains(plain, `class="fold flow-add"`) || !strings.Contains(plain, `data-plan="e2e"`) {
 		t.Error("a page without lanes draws a graph or offers Add plans")
 	}
 	// lanes that cannot be read are named
@@ -324,7 +332,7 @@ func TestFlowsPreviewGraph(t *testing.T) {
 	rec := a.do("POST", "/api/flows", testToken, `{"action":"preview","repo":"`+storetest.RepoA+`","plans":["gamma","beta"]}`)
 	var pv FlowPreview
 	if err := json.Unmarshal(rec.Body.Bytes(), &pv); err != nil || pv.AtOnce != "2 plans, 1 at once at most" ||
-		string(pv.Graph) != string(FlowGraph([]string{"gamma", "beta"}, f.out.Lanes.Deps, f.out.Lanes.Why, nil)) ||
+		string(pv.Graph) != string(FlowGraph([]string{"gamma", "beta"}, f.out.Lanes.Deps, f.out.Lanes.Why, nil, nil)) ||
 		!strings.Contains(string(pv.Graph), "<title>shares internal/land/pr.go</title>") {
 		t.Errorf("preview: %v %s", err, rec.Body)
 	}

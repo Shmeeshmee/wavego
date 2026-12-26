@@ -129,6 +129,7 @@ func TestTimelineTextKeepsItsSize(t *testing.T) {
 	short := sampleTimeline()
 	long := sampleTimeline()
 	long.End, long.Wall = tlStart.Add(10*time.Hour), 10*time.Hour
+	long.Rows[3].Spans[1].End = long.End // still running, so nothing is idle
 	a, _ := tlFragment(t, &fakeTLQuery{tl: short, fc: sampleForecast()})
 	b, _ := tlFragment(t, &fakeTLQuery{tl: long, fc: sampleForecast()})
 	ha, hb := heightsOf(a), heightsOf(b)
@@ -147,13 +148,13 @@ func TestTimelineTextKeepsItsSize(t *testing.T) {
 	}
 	css := string(mustStatic(t, "timeline.css"))
 	if !regexp.MustCompile(`\.timeline-svg text \{[^}]*font-size: \d+px`).MatchString(css) ||
-		!regexp.MustCompile(`\.timeline-labels li \{[^}]*height: 28px`).MatchString(css) {
+		!regexp.MustCompile(`\.timeline-labels li \{[^}]*height: 34px`).MatchString(css) {
 		t.Error("timeline.css does not set the text and rows in pixels")
 	}
 	if strings.Contains(css, "mono") {
 		t.Error("timeline.css uses a monospace font")
 	}
-	if tlRow != 28 {
+	if tlRow != 34 {
 		t.Errorf("a row is %v px", tlRow)
 	}
 }
@@ -194,7 +195,7 @@ func TestTimelineLegendAndSpeedUp(t *testing.T) {
 		t.Fatalf("legend %s", got)
 	}
 	if strings.Contains(body, "speed-up") || strings.Contains(body, "at once") ||
-		!strings.Contains(body, "Wall time 30m0s") || !strings.Contains(body, "session time 20m0s") {
+		!strings.Contains(body, "Wall time 30 min") || !strings.Contains(body, "session time 20 min") {
 		t.Fatalf("a single session's summary:\n%s", body)
 	}
 	if !strings.Contains(body, "<title>waiting for CI, started") || !strings.Contains(body, "<title>merging, started") {
@@ -395,7 +396,7 @@ func TestRunPageLocalTime(t *testing.T) {
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	g := &fixture{srv: srv}
-	body := g.page(t, "/runs/"+f.ids[0], "started 2026-11-23 12:00:00", "times in EEST (UTC&#43;03:00)")
+	body := g.page(t, "/runs/"+f.ids[0], `title="2026-11-23 12:00:00"`, "times in EEST (UTC&#43;03:00)")
 	if n := strings.Count(body, "times in"); n != 1 {
 		t.Errorf("the zone is named %d times", n)
 	}
@@ -416,9 +417,9 @@ func TestRunPageLocalTime(t *testing.T) {
 			t.Errorf("zone %q %d: %q, want %q", c.name, c.off, got, c.want)
 		}
 	}
-	// The repository by name, its path as the title.
-	if !strings.Contains(body, `<span class="repo" title="`+storetest.RepoA+`">alpha</span>`) {
-		t.Error("the repository is not shown by name")
+	// The repository is not named again after the heading when it has the project's name.
+	if strings.Contains(body, `class="repo"`) {
+		t.Error("the repository is named twice")
 	}
 }
 

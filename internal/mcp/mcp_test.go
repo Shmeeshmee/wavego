@@ -342,6 +342,9 @@ func TestRepositoryOutsideTheListIsRefusedByEveryTool(t *testing.T) {
 		ToolFlow:     {"action": "create", "repo": outside, "plans": []string{"demo"}},
 		ToolSync:     {"repo": outside},
 		ToolTest:     {"repo": outside},
+		ToolLook:     {"page": "run", "id": alphaRun},
+		ToolTidy:     {"action": "list", "repo": outside},
+		ToolProgress: {"repo": outside},
 	}
 	if len(cases) != len(Tools) {
 		t.Fatalf("a tool is missing from the cases")
@@ -349,7 +352,7 @@ func TestRepositoryOutsideTheListIsRefusedByEveryTool(t *testing.T) {
 	for name, args := range cases {
 		out, isErr := e.call(name, args)
 		want := "mcp.allow_repos"
-		if args["run"] != nil || name == ToolAnswer {
+		if args["run"] != nil || name == ToolAnswer || name == ToolLook {
 			// A run id is looked up in the allowed repositories alone (v2.3 SPEC §2).
 			want = "run " + alphaRun + " is in no allowed repository"
 		}

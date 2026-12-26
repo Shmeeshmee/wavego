@@ -1,7 +1,7 @@
-<svg class="flow-graph-svg" width="736" height="80" role="img" aria-label="the flow as a graph: 3 plans, 1 at once at most">
-<g class="fg-edge" data-from="a" data-to="b"><title>shares x.go</title><path class="fg-hit" d="M212 40 C239 40 239 40 266 40"/><path class="fg-line" d="M212 40 C239 40 239 40 266 40"/><polygon class="fg-arrow" points="266,40 259,36 259,44"/></g>
-<g class="fg-edge" data-from="b" data-to="c"><title>shares y.go</title><path class="fg-hit" d="M468 40 C495 40 495 40 522 40"/><path class="fg-line" d="M468 40 C495 40 495 40 522 40"/><polygon class="fg-arrow" points="522,40 515,36 515,44"/></g>
-<g class="fg-node" data-plan="a"><title>a</title><rect class="fg-box" x="12" y="12" width="200" height="56" rx="6"/><text class="fg-name" x="22" y="33">a</text></g>
-<g class="fg-node" data-plan="b"><title>b</title><rect class="fg-box" x="268" y="12" width="200" height="56" rx="6"/><text class="fg-name" x="278" y="33">b</text></g>
-<g class="fg-node" data-plan="c"><title>c</title><rect class="fg-box" x="524" y="12" width="200" height="56" rx="6"/><text class="fg-name" x="534" y="33">c</text></g>
+<svg class="flow-graph-svg" width="856" height="80" role="img" aria-label="the flow as a graph: 3 plans, 1 at once at most">
+<g class="fg-edge" data-from="a" data-to="b"><title>shares x.go</title><path class="fg-hit" d="M252 40 C279 40 279 40 306 40"/><path class="fg-line" d="M252 40 C279 40 279 40 306 40"/><polygon class="fg-arrow" points="306,40 299,36 299,44"/></g>
+<g class="fg-edge" data-from="b" data-to="c"><title>shares y.go</title><path class="fg-hit" d="M548 40 C575 40 575 40 602 40"/><path class="fg-line" d="M548 40 C575 40 575 40 602 40"/><polygon class="fg-arrow" points="602,40 595,36 595,44"/></g>
+<g class="fg-node" data-plan="a"><title>a</title><rect class="fg-box" x="12" y="12" width="240" height="56" rx="6"/><text class="fg-name" x="22" y="33">a</text></g>
+<g class="fg-node" data-plan="b"><title>b</title><rect class="fg-box" x="308" y="12" width="240" height="56" rx="6"/><text class="fg-name" x="318" y="33">b</text></g>
+<g class="fg-node" data-plan="c"><title>c</title><rect class="fg-box" x="604" y="12" width="240" height="56" rx="6"/><text class="fg-name" x="614" y="33">c</text></g>
 </svg>

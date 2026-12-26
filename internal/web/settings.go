@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -19,14 +18,10 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/models"
 )
 
-// settingsTemplate is the Settings page; it is parsed once, beside the pages New parses.
-var settingsTemplate = sync.OnceValues(func() (*template.Template, error) {
-	return template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).ParseFS(templateFS, "templates/layout.html", "templates/settings.html")
-})
-
 // settingRow is one setting as the page shows it.
 type settingRow struct {
 	config.Setting
+	Name                string // the setting in plain words
 	Shown, ShownDefault string // the value and the default with their unit
 	Bounds              string // what the input takes, with its unit; "" for a choice
 	Input               string // "number" | "text" | "select" | "textarea"; "" for a read-only setting
@@ -234,7 +229,7 @@ func (s *Server) settingsView() (settingsView, error) {
 			if st.Group != name {
 				continue
 			}
-			r := settingRow{Setting: st, Shown: shown(st, st.Value), ShownDefault: shown(st, st.Default)}
+			r := settingRow{Setting: st, Name: settingName(st.Key), Shown: shown(st, st.Value), ShownDefault: shown(st, st.Default)}
 			if st.Editable {
 				switch st.Kind {
 				case "int":
@@ -243,10 +238,7 @@ func (s *Server) settingsView() (settingsView, error) {
 					// The only number setting, run.turn_budget_margin, also takes 0 (off) below its minimum.
 					r.Input, r.Bounds = "text", "0 or "+st.Min+" to "+st.Max
 				case "size":
-					r.Input, r.Bounds = "text", "at least "+sizeText(st.Min)
-					if s.total > 0 {
-						r.Bounds = sizeText(st.Min) + " to " + sizeText(config.FormatSize(s.total)) + ", the memory of this machine"
-					}
+					r.Input, r.Bounds = "text", sizeBounds(st, s.total)
 				case "duration":
 					r.Input, r.Bounds = "text", st.Min+" to "+st.Max
 				case "money":
@@ -285,7 +277,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	if _, remote := onRemote(r); !remote {
 		v.Remote = s.remoteBox()
 	}
-	t, err := settingsTemplate()
+	t, err := s.pageTemplate(nil, "templates/settings.html")
 	if err != nil {
 		http.Error(w, "web: template settings: "+err.Error(), http.StatusInternalServerError)
 		return

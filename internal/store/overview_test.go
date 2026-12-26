@@ -578,7 +578,7 @@ func TestTopPackages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(rows) != 5 || other.Cost == 0 || other.Run != "" {
+		if len(rows) != 5 || other.Cost == 0 || other.Run != "" || other.Packages == 0 {
 			t.Fatalf("%s: %d rows, other %+v", by, len(rows), other)
 		}
 		cost, dur, tok := other.Cost, other.Duration, other.Tokens
@@ -586,7 +586,7 @@ func TestTopPackages(t *testing.T) {
 			cost += r.Cost
 			dur += r.Duration
 			tok += r.Tokens
-			if r.Run == "" || r.Project == "" || r.Pkg == "" {
+			if r.Run == "" || r.Project == "" || r.Pkg == "" || r.Title == "" {
 				t.Fatalf("%s: row %+v", by, r)
 			}
 			if i > 0 {
@@ -604,6 +604,9 @@ func TestTopPackages(t *testing.T) {
 	all, other, err := q.TopPackages(f, "cost", 0)
 	if err != nil || other != (core.PackageRow{}) || len(all) <= 5 {
 		t.Fatalf("%v %+v %d", err, other, len(all))
+	}
+	if _, other, _ := q.TopPackages(f, "cost", 5); other.Packages != len(all)-5 {
+		t.Fatalf("the other row sums %d packages, want %d", other.Packages, len(all)-5)
 	}
 	if _, _, err := q.TopPackages(f, "turns", 5); err == nil {
 		t.Fatal("an unknown measure was accepted")

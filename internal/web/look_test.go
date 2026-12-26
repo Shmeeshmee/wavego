@@ -337,7 +337,7 @@ func TestStylesheet(t *testing.T) {
 	}
 	type pair struct{ fg, bg string }
 	pairs := map[pair]string{}
-	surfaces := []string{"bg", "surface", "surface-2"}
+	surfaces := []string{"bg", "surface", "surface-2", "surface-3"}
 	for _, r := range css.rules {
 		fg := varOf(r.decls["color"])
 		bg := varOf(r.decls["background"])
@@ -353,7 +353,7 @@ func TestStylesheet(t *testing.T) {
 		}
 	}
 	for _, p := range []pair{{"fg", "btn-bg"}, {"fg", "btn-hover"}, {"fg", "log-bg"}, {"failed", "log-error-bg"},
-		{"fg", "muted-bg"}, {"muted", "muted-bg"}} {
+		{"fg", "muted-bg"}, {"muted", "muted-bg"}, {"on-accent", "accent"}, {"waiting", "waiting-bg"}} {
 		pairs[p] = "used together"
 	}
 	if len(pairs) < 20 {

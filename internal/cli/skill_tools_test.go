@@ -23,8 +23,8 @@ func TestSkillTools(t *testing.T) {
 	if len(b) >= 40000 {
 		t.Errorf("SKILL.md is %d bytes, limit 40000", len(b))
 	}
-	if len(mcp.Tools) != 14 {
-		t.Fatalf("the server has %d tools, want 14", len(mcp.Tools))
+	if len(mcp.Tools) != 17 {
+		t.Fatalf("the server has %d tools, want 17", len(mcp.Tools))
 	}
 	opening, _, _ := strings.Cut(s, "## When to use it")
 	known := map[string]bool{}

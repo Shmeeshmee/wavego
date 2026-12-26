@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,13 +18,23 @@ import (
 // width the label column (HTML, sized to its longest label) leaves.
 const (
 	tlAxis   = 26.0 // the axis band at the top, px
-	tlRow    = 28.0 // one row, px
-	tlBar    = 16.0 // a bar's height, px
-	tlCheck  = 8.0  // a check's height, drawn over the running bar, px
+	tlRow    = 34.0 // one row, px
+	tlBar    = 22.0 // a bar's height, px
+	tlCheck  = 10.0 // a check's height, drawn over the running bar, px
 	tlBottom = 6.0  // the margin under the last row, px
 	tlMinBar = 0.2  // the narrowest bar, per cent of the plot, so that a short span stays visible
 	tlTicks  = 8    // at most this many ticks on the axis
 	tlTickY  = 14.0 // the baseline of a tick's label, px
+	tlTickUp = 6.0  // a tick's line ends this far above the axis band's end, px
+
+	// An idle gap, a stretch with no bar at all, is cut out of the axis when it is longer than tlGapMin and than
+	// 1/tlGapShare of the wall time (v2.28): what is left of it is a break of tlGapW per cent of the plot.
+	tlGapMin   = 10 * time.Minute
+	tlGapShare = 10
+	tlGapW     = 3.0
+	tlGapBand  = 18.0 // the band above the ticks with the breaks' labels, px; only a cut timeline has it
+	tlGapLabel = 9.0  // two labels of breaks closer than this, per cent, would overlap: the second is left out
+	tlTickRoom = 7.0  // the least room of a tick's clock time in a cut timeline, per cent; twice it with a date
 )
 
 var (
@@ -53,6 +64,16 @@ type TimelineView struct {
 	Ticks    []TimelineTick
 	Rows     []TimelineRowView
 	Legend   []LegendKey // the states drawn in this run, in a fixed order
+	Gaps     []TimelineGap
+	TickY    string // the baseline of the ticks' labels, px
+	TickTop  string // where the ticks' lines start, px
+	PlotH    string // the height below the axis band, px
+}
+
+// TimelineGap is an idle gap that was cut out: a hatched break from X, W wide, both per cents of the plot's
+// width, with its label over its middle.
+type TimelineGap struct {
+	X, W, Mid, Label, Title string
 }
 
 // LegendKey is one state of the legend: the class of its swatch and its words.
@@ -79,13 +100,14 @@ type ForecastView struct {
 type TimelineTick struct {
 	X      string
 	Label  string
-	Anchor string // the label's text-anchor: start at the left edge, middle elsewhere
+	Anchor string // the label's text-anchor: start where a stretch of work starts, middle elsewhere, end at the right edge
 }
 
 // TimelineRowView is one row of the SVG: a package or an integration with its bars.
 type TimelineRowView struct {
 	Label, Title, Link string
 	Y, TextY, LineY    string
+	H                  string // the row's height in px, for the light under the pointer
 	Bars               []TimelineBar
 }
 
@@ -111,7 +133,7 @@ func (s *Server) timelineFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b strings.Builder
-	if err := t.Execute(&b, timelineView(tl, fc, fcErr, s.loc)); err != nil {
+	if err := t.Execute(&b, timelineView(tl, s.stopsOf(tl.Run), fc, fcErr, s.loc)); err != nil {
 		http.Error(w, "web: render timeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -152,6 +174,43 @@ func (s *Server) timelineOf(id string, always bool) (tl core.Timeline, fc core.F
 	return tl, fc, fcErr, nil
 }
 
+// stopsOf are the stretches the run was stopped, from its events: from each end, or from the last event before a
+// start when the supervisor was killed and wrote no end, to the start that resumed it.
+func (s *Server) stopsOf(id string) []tlGap {
+	run, err := s.st.OpenRun(id)
+	if err != nil {
+		return nil
+	}
+	evs, err := run.Events()
+	if err != nil {
+		return nil
+	}
+	return stopsIn(evs)
+}
+
+func stopsIn(evs []core.Event) []tlGap {
+	var out []tlGap
+	var ended, last time.Time
+	started := false
+	for _, e := range evs {
+		switch e.Type {
+		case core.EvRunFinished:
+			ended = e.Time
+		case core.EvRunStarted:
+			from := ended
+			if from.IsZero() {
+				from = last
+			}
+			if started && e.Time.After(from) {
+				out = append(out, tlGap{from, e.Time})
+			}
+			started, ended = true, time.Time{}
+		}
+		last = e.Time
+	}
+	return out
+}
+
 // capSentence makes a message a sentence: a capital first letter and a full stop.
 func capSentence(s string) string {
 	s = sentence(s)
@@ -161,11 +220,12 @@ func capSentence(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// timelineView lays out the timeline: x follows the time from the run's start to its end.
-func timelineView(tl core.Timeline, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
-	v := TimelineView{Run: tl.Run, Missing: tl.Missing, Summary: timelineSummary(tl)}
+// timelineView lays out the timeline: x follows the time from the run's start to its end, less the idle gaps. stops
+// are the stretches the run was stopped.
+func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
+	v := TimelineView{Run: tl.Run, Missing: tl.Missing, Summary: timelineSummary(tl, tl.Wall)}
 	if tl.Active {
-		v.Forecast = forecastView(fc, fcErr, loc)
+		v.Forecast = forecastView(fc, fcErr, tl.End, loc)
 	}
 	if len(tl.Rows) == 0 {
 		v.Empty = "No package of this run has been queued yet; the timeline starts with the first one."
@@ -175,21 +235,45 @@ func timelineView(tl core.Timeline, fc core.Forecast, fcErr error, loc *time.Loc
 	if end.Before(start) || end.Equal(start) {
 		end = start.Add(time.Second)
 	}
-	v.RowH, v.AxisH = tlRow, tlAxis
-	v.Height = tlAxis + float64(len(tl.Rows))*tlRow + tlBottom
-	v.Ticks = timelineTicks(start, end, tl.End.Sub(tl.Start), loc)
+	ax := newAxis(tl, stops, start, end)
+	axisH := tlAxis
+	if len(ax.gaps) > 0 {
+		axisH += tlGapBand
+	}
+	if len(ax.gaps) > 0 {
+		worked := tl
+		worked.Sessions -= ax.hidden(tl.Rows)
+		v.Summary = timelineSummary(worked, tl.Wall-ax.idle())
+	}
+	v.RowH, v.AxisH = tlRow, axisH
+	v.Height = axisH + float64(len(tl.Rows))*tlRow + tlBottom
+	v.TickY, v.TickTop = strconv.FormatFloat(axisH-tlAxis+tlTickY, 'f', -1, 64), strconv.FormatFloat(axisH-tlTickUp, 'f', -1, 64)
+	v.PlotH = num(v.Height - axisH)
+	v.Ticks = timelineTicks(ax, tl.End.Sub(tl.Start), loc)
+	v.Gaps = ax.breaks(loc)
 	present := map[string]bool{}
 	for i, row := range tl.Rows {
-		top := tlAxis + float64(i)*tlRow
+		top := axisH + float64(i)*tlRow
 		rv := TimelineRowView{Label: rowLabel(row), Title: rowTitle(row), Y: num(top), TextY: num(top + tlRow/2 + 4),
-			LineY: num(top + tlRow)}
+			LineY: num(top + tlRow), H: num(tlRow)}
 		if row.Kind != core.RowIntegration {
 			rv.Link = "/runs/" + urlPath(tl.Run) + "/" + urlPath(string(row.Pkg))
 		}
 		for _, sp := range drawOrder(row.Spans) {
-			bar := timelineBar(sp, start, end, top, loc)
-			present[bar.key] = true
-			rv.Bars = append(rv.Bars, bar)
+			pieces := ax.pieces(sp)
+			for _, p := range pieces {
+				bar := timelineBar(sp, p, ax, top, loc)
+				present[bar.key] = true
+				rv.Bars = append(rv.Bars, bar)
+			}
+			if len(pieces) == 0 { // all of it is in a break, whose title then says it
+				for j, g := range ax.gaps {
+					if !sp.Start.Before(g.from) && !sp.End.After(g.to) {
+						v.Gaps[j].Title += "; " + rv.Label + " " + spanTitle(sp, loc)
+						break
+					}
+				}
+			}
 		}
 		v.Rows = append(v.Rows, rv)
 	}
@@ -223,20 +307,183 @@ func drawOrder(spans []core.Span) []core.Span {
 	return out
 }
 
-// tlX is the x of t on the axis from start to end, in per cent of the plot's width.
-func tlX(t, start, end time.Time) float64 {
-	if t.Before(start) {
-		t = start
-	}
-	if t.After(end) {
-		t = end
-	}
-	return 100 * float64(t.Sub(start)) / float64(end.Sub(start))
+// tlGap is one stretch of time: idle, stopped, or a piece of a bar.
+type tlGap struct{ from, to time.Time }
+
+func (g tlGap) took() time.Duration { return g.to.Sub(g.from) }
+
+// tlAxisMap is the time axis: from start to end, less its idle gaps, which are in order and do not touch.
+type tlAxisMap struct {
+	start, end time.Time
+	gaps       []tlGap
 }
 
-// timelineBar is one span: a full-height bar, or a thinner one centred over the running bar for a check.
-func timelineBar(sp core.Span, start, end time.Time, top float64, loc *time.Location) TimelineBar {
-	x0, x1 := tlX(sp.Start, start, end), tlX(sp.End, start, end)
+// newAxis finds the idle gaps of a timeline: the stretches in which nothing works, also before the first bar and
+// after the last. A queued or paused package does not work, and nothing does while the run is stopped, whatever
+// bar spans it. A timeline in which nothing worked yet is not cut.
+func newAxis(tl core.Timeline, stops []tlGap, start, end time.Time) tlAxisMap {
+	ax := tlAxisMap{start: start, end: end}
+	var work []tlGap
+	for _, row := range tl.Rows {
+		for _, sp := range row.Spans {
+			if sp.State != core.SpanQueued && sp.State != core.SpanPaused {
+				work = append(work, without(tlGap{sp.Start, sp.End}, stops)...)
+			}
+		}
+	}
+	if len(work) == 0 {
+		return ax
+	}
+	sort.Slice(work, func(i, j int) bool { return work[i].from.Before(work[j].from) })
+	least := max(tlGapMin, end.Sub(start)/tlGapShare)
+	busy := start // up to here the axis is covered or a gap was looked at
+	look := func(to time.Time) {
+		if g := (tlGap{busy, to}); g.took() > least {
+			ax.gaps = append(ax.gaps, g)
+		}
+	}
+	for _, w := range work {
+		if w.from.After(busy) {
+			look(earlier(w.from, end))
+		}
+		if w.to.After(busy) {
+			busy = w.to
+		}
+	}
+	look(end)
+	if ax.idle() >= end.Sub(start) {
+		ax.gaps = nil
+	}
+	return ax
+}
+
+// without is what is left of a stretch outside the cuts, which are in order. A stretch of no length stays whole
+// unless it is inside a cut.
+func without(s tlGap, cuts []tlGap) []tlGap {
+	var out []tlGap
+	from, cut := s.from, false
+	for _, c := range cuts {
+		if !c.to.After(from) {
+			continue
+		}
+		if !c.from.Before(s.to) {
+			break
+		}
+		if c.from.After(from) {
+			out = append(out, tlGap{from, c.from})
+		}
+		from, cut = c.to, true
+	}
+	if !cut || from.Before(s.to) {
+		out = append(out, tlGap{from, s.to})
+	}
+	return out
+}
+
+// pieces are the parts of a span that are drawn: a bar is clipped at the breaks.
+func (ax tlAxisMap) pieces(sp core.Span) []tlGap { return without(tlGap{sp.Start, sp.End}, ax.gaps) }
+
+// hidden is the time the running bars claim inside the gaps: a session whose end was never recorded, as the
+// supervisor was killed, seems to run until the resume.
+func (ax tlAxisMap) hidden(rows []core.TimelineRow) time.Duration {
+	var d time.Duration
+	for _, row := range rows {
+		for _, sp := range row.Spans {
+			if sp.State != core.SpanRunning {
+				continue
+			}
+			d += sp.End.Sub(sp.Start)
+			for _, p := range ax.pieces(sp) {
+				d -= p.took()
+			}
+		}
+	}
+	return d
+}
+
+func earlier(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+// idle is the time of the gaps together.
+func (ax tlAxisMap) idle() time.Duration {
+	var d time.Duration
+	for _, g := range ax.gaps {
+		d += g.took()
+	}
+	return d
+}
+
+// x is the x of t, in per cent of the plot's width: the working time before it, to scale, and the breaks.
+func (ax tlAxisMap) x(t time.Time) float64 {
+	if t.Before(ax.start) {
+		t = ax.start
+	}
+	if t.After(ax.end) {
+		t = ax.end
+	}
+	worked, breaks := t.Sub(ax.start), 0.0
+	for _, g := range ax.gaps {
+		if !t.After(g.from) {
+			break
+		}
+		in := earlier(t, g.to).Sub(g.from)
+		worked -= in
+		breaks += tlGapW * float64(in) / float64(g.took())
+	}
+	return (100-tlGapW*float64(len(ax.gaps)))*float64(worked)/float64(ax.end.Sub(ax.start)-ax.idle()) + breaks
+}
+
+// parts are the stretches of the axis between its gaps, which the ticks are set in.
+func (ax tlAxisMap) parts() []tlGap {
+	var out []tlGap
+	from := ax.start
+	for _, g := range ax.gaps {
+		if g.from.After(from) {
+			out = append(out, tlGap{from, g.from})
+		}
+		from = g.to
+	}
+	if ax.end.After(from) {
+		out = append(out, tlGap{from, ax.end})
+	}
+	return out
+}
+
+// breaks are the gaps as the timeline draws them.
+func (ax tlAxisMap) breaks(loc *time.Location) []TimelineGap {
+	var out []TimelineGap
+	last := -100.0
+	for _, g := range ax.gaps {
+		x := ax.x(g.from)
+		b := TimelineGap{X: num(x), W: num(tlGapW), Mid: num(x + tlGapW/2),
+			Title: "idle for " + fmtDur(g.took()) + ", from " + fmtTimeIn(g.from, loc) + " to " + fmtTimeIn(g.to, loc)}
+		if x-last >= tlGapLabel {
+			b.Label, last = "idle "+roughDur(g.took()), x
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// roughDur is a long time as a person says it: "45 min", "27 h", "3 days".
+func roughDur(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Round(time.Minute)/time.Minute)) + " min"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d.Round(time.Hour)/time.Hour)) + " h"
+	}
+	return strconv.Itoa(int(d.Round(24*time.Hour)/(24*time.Hour))) + " days"
+}
+
+// timelineBar is one piece of a span, with the times of the whole span in its title: a full-height bar, or a thinner
+// one centred over the running bar for a check.
+func timelineBar(sp core.Span, piece tlGap, ax tlAxisMap, top float64, loc *time.Location) TimelineBar {
+	x0, x1 := ax.x(piece.from), ax.x(piece.to)
 	w := x1 - x0
 	if w < tlMinBar {
 		w = tlMinBar
@@ -308,19 +555,24 @@ func rowTitle(row core.TimelineRow) string {
 	return t + ": not ended yet"
 }
 
-// timelineSummary is the line above the timeline: wall time and session time, and the speed-up and the most
+// timelineSummary is the line above the timeline: wall time, the working time (the wall time less the idle gaps
+// that were cut out) when it is less, and session time; and the speed-up over the working time and the most
 // sessions at once only when more than one session ran at once (a ratio under one sessions is no fault).
-func timelineSummary(tl core.Timeline) []string {
-	out := []string{"Wall time " + fmtDur(tl.Wall), "session time " + fmtDur(tl.Sessions)}
-	if tl.MaxAtOnce > 1 && tl.Wall > 0 {
-		out = append(out, "speed-up "+strconv.FormatFloat(float64(tl.Sessions)/float64(tl.Wall), 'f', 1, 64)+"×",
+func timelineSummary(tl core.Timeline, working time.Duration) []string {
+	out := []string{"Wall time " + tookWords(tl.Wall)}
+	if working < tl.Wall {
+		out = append(out, "working time "+tookWords(working))
+	}
+	out = append(out, "session time "+tookWords(tl.Sessions))
+	if tl.MaxAtOnce > 1 && working > 0 {
+		out = append(out, "speed-up "+strconv.FormatFloat(float64(tl.Sessions)/float64(working), 'f', 1, 64)+"×",
 			"at most "+strconv.Itoa(tl.MaxAtOnce)+" sessions at once")
 	}
 	return out
 }
 
 // forecastView is the forecast block: the values, or the reason there are none.
-func forecastView(fc core.Forecast, err error, loc *time.Location) *ForecastView {
+func forecastView(fc core.Forecast, err error, now time.Time, loc *time.Location) *ForecastView {
 	if err != nil {
 		return &ForecastView{Reason: capSentence(err.Error())}
 	}
@@ -340,15 +592,19 @@ func forecastView(fc core.Forecast, err error, loc *time.Location) *ForecastView
 	if fc.Basis == 1 {
 		basis = "from 1 past package"
 	}
-	return &ForecastView{Finish: fcTime(fc.Finish, loc), FinishLow: fcTime(fc.FinishLow, loc), FinishHigh: fcTime(fc.FinishHigh, loc),
+	return &ForecastView{Finish: fcTime(fc.Finish, now, loc), FinishLow: fcTime(fc.FinishLow, now, loc), FinishHigh: fcTime(fc.FinishHigh, now, loc),
 		Cost: usd(fc.Cost), CostLow: usd(fc.CostLow), CostHigh: usd(fc.CostHigh), Remaining: left, Basis: basis, Overdue: overdue}
 }
 
-func fcTime(t time.Time, loc *time.Location) string {
+// fcTime is a time of the forecast: the hour alone when it is today.
+func fcTime(t, now time.Time, loc *time.Location) string {
 	if t.IsZero() {
 		return "not known"
 	}
-	return t.In(loc).Format("2006-01-02 15:04")
+	if t = t.In(loc); t.Format(time.DateOnly) == now.In(loc).Format(time.DateOnly) {
+		return t.Format("15:04")
+	}
+	return t.Format("2 Jan 15:04")
 }
 
 func usd(c float64) string { return fmt.Sprintf("$%.2f", c) }
@@ -361,10 +617,11 @@ var tickSteps = []time.Duration{10 * time.Second, 30 * time.Second, time.Minute,
 	10 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 3 * time.Hour, 6 * time.Hour,
 	12 * time.Hour, 24 * time.Hour, 48 * time.Hour, 7 * 24 * time.Hour}
 
-// timelineTicks marks the axis from the run's start, every step of tickSteps that gives at most tlTicks
-// marks, each labelled with its clock time.
-func timelineTicks(start, end time.Time, wall time.Duration, loc *time.Location) []TimelineTick {
-	span := end.Sub(start)
+// timelineTicks marks the axis from the run's start, every step of tickSteps that gives at most tlTicks marks
+// over the working time, each labelled with its real clock time. After a gap the steps start again where the work
+// does; there a tick whose label would run into the next one is left out.
+func timelineTicks(ax tlAxisMap, wall time.Duration, loc *time.Location) []TimelineTick {
+	span := ax.end.Sub(ax.start) - ax.idle()
 	step := tickSteps[len(tickSteps)-1]
 	for _, s := range tickSteps {
 		if span/s < tlTicks {
@@ -372,20 +629,32 @@ func timelineTicks(start, end time.Time, wall time.Duration, loc *time.Location)
 			break
 		}
 	}
-	layout := "15:04"
+	layout, room := "15:04", tlTickRoom
 	if step < time.Minute {
 		layout = "15:04:05"
 	} else if wall >= 24*time.Hour {
-		layout = "Jan 2 15:04"
+		layout, room = "Jan 2 15:04", 2*tlTickRoom
 	}
 	var out []TimelineTick
-	for d := time.Duration(0); d <= span; d += step {
-		t := start.Add(d)
-		tk := TimelineTick{X: num(tlX(t, start, end)), Label: t.In(loc).Format(layout), Anchor: "middle"}
-		if d == 0 {
-			tk.Anchor = "start"
+	parts, last := ax.parts(), -100.0
+	for i, p := range parts {
+		next := 200.0 // where the next part's first label starts
+		if i+1 < len(parts) {
+			next = ax.x(parts[i+1].from)
 		}
-		out = append(out, tk)
+		for t := p.from; !t.After(p.to); t = t.Add(step) {
+			x := ax.x(t)
+			if len(ax.gaps) > 0 && (x-last < room || (next-x < room && !t.Equal(ax.start))) {
+				continue
+			}
+			tk := TimelineTick{X: num(x), Label: t.In(loc).Format(layout), Anchor: "middle"}
+			if t.Equal(p.from) {
+				tk.Anchor = "start"
+			} else if len(ax.gaps) > 0 && x > 100-tlTickRoom/2 {
+				tk.Anchor = "end"
+			}
+			out, last = append(out, tk), x
+		}
 	}
 	return out
 }
