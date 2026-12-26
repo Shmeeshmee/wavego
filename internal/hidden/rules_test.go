@@ -36,6 +36,7 @@ func TestTicketID(t *testing.T) {
 	for want, got := range map[string]string{
 		"github:19":   hidden.TicketID("", 19, ""),
 		"github:7":    hidden.TicketID(core.TicketSourceGitHub, 7, ""),
+		"jira:APP-13": hidden.TicketID("", 10043, "APP-13"),
 		"jira:APP-12": hidden.TicketID(core.TicketSourceJira, 10042, "APP-12"),
 	} {
 		if got != want {

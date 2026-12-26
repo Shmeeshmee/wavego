@@ -3,7 +3,8 @@
 // page (above its report) and of the Tickets page from the view's fragment (/questions?part=list). And it sends every answer box:
 // a click on its button, or Ctrl+Enter in its text, posts {text, verdict} with the page's token to the box's
 // address and shows the answer in words under the box: what answering did, or why it was refused. What is
-// typed in a box survives the page's refresh. The server checks everything.
+// typed in a box survives the page's refresh. A button for several questions (Confirm all, Remove all, Remove old
+// ones; v2.28 SPEC S5) asks with a second button and says how many worked. The server checks everything.
 (function () {
   'use strict';
 
@@ -43,8 +44,31 @@
     return '/questions?part=list&' + by + '=' + encodeURIComponent(value);
   }
 
+  // idsOf reads the ids a button for several questions carries; [] when they do not read.
+  function idsOf(text) {
+    try {
+      var l = JSON.parse(text || '[]');
+      return Array.isArray(l) ? l.filter(function (x) { return typeof x === 'string' && x !== ''; }) : [];
+    } catch (e) { return []; }
+  }
+
+  // chunks cuts a list into parts of at most n, the most one request takes.
+  function chunks(list, n) {
+    var out = [];
+    for (var i = 0; i < list.length; i += n) { out.push(list.slice(i, i + n)); }
+    return out;
+  }
+
+  // bulkText is the line after such a button: how many were done, and what was refused with the first reason.
+  function bulkText(action, done, refused) {
+    var n = done === 1 ? '1 question' : done + ' questions';
+    var s = (action === 'confirm' ? 'Confirmed ' : 'Removed ') + n + '.';
+    if (refused.length > 0) { s += ' ' + refused.length + ' refused: ' + refused[0].error; }
+    return s;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { sendKey: sendKey, resultText: resultText, request: request, blocking: blocking, fragmentURL: fragmentURL };
+    module.exports = { idsOf: idsOf, chunks: chunks, bulkText: bulkText, sendKey: sendKey, resultText: resultText, request: request, blocking: blocking, fragmentURL: fragmentURL };
   }
   if (typeof document === 'undefined') { return; }
 
@@ -142,10 +166,80 @@
     });
   }
 
+  // confirmAll sends the ids in as many requests as it takes, one after the other, and gives {done, refused, error}:
+  // error is why it stopped early, or ''.
+  function confirmAll(ids) {
+    var all = { done: [], refused: [], error: '' };
+    return chunks(ids, 200).reduce(function (before, part) {
+      return before.then(function () {
+        if (all.error) { return null; }
+        return fetch('/api/questions/confirm', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Wavego-Token': token() },
+          body: JSON.stringify({ ids: part })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (b) {
+            if (!r.ok || !b) { all.error = resultText(false, r.status, b); return; }
+            all.done = all.done.concat(b.done || []);
+            all.refused = all.refused.concat(b.refused || []);
+          });
+        }, function () { all.error = 'The page could not reach wavego serve.'; });
+      });
+    }, Promise.resolve()).then(function () { return all; });
+  }
+
+  // removeAll takes the questions off the board as their own Remove buttons do, with an Undo each (remove.js).
+  function removeAll(ids) {
+    return window.wavego.removeItems(ids.map(function (id) { return { kind: 'question', project: '', id: id }; })).then(function (a) {
+      return { done: a.done, refused: a.refused, error: '' };
+    }, function (err) {
+      return { done: [], refused: [], error: err && err.message ? err.message : 'The page could not reach wavego serve.' };
+    });
+  }
+
+  function bulk(btn) {
+    var box = btn.closest('.q-bulk'), line = box ? box.querySelector('.q-bulk-result') : null;
+    var action = btn.getAttribute('data-bulk'), ids = idsOf(btn.getAttribute('data-ids'));
+    if (!line || btn.disabled || ids.length === 0) { return; }
+    btn.disabled = true;
+    line.textContent = 'Asking wavego…';
+    (action === 'confirm' ? confirmAll(ids) : removeAll(ids)).then(function (all) {
+      btn.disabled = false;
+      btn.hidden = !all.error;
+      var said = all.done.length + all.refused.length > 0 ? [bulkText(action, all.done.length, all.refused)] : [];
+      line.textContent = said.concat(all.error || []).join(' ');
+      if (action === 'confirm') { // the next refresh takes them away for good
+        all.done.forEach(function (id) {
+          var q = document.getElementById(id);
+          if (q) { q.hidden = true; }
+          delete drafts[id];
+        });
+      }
+      refreshBadge();
+    });
+  }
+
+  // grow makes a text box as tall as its text where the browser does not (field-sizing).
+  function grow(ta) {
+    if (!ta.style || (window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'))) { return; }
+    ta.style.height = 'auto';
+    ta.style.height = (ta.scrollHeight + 2) + 'px';
+  }
+
   // Listeners on the document survive the shared refresh replacing the sections.
   document.addEventListener('click', function (ev) {
     var t = ev.target;
-    if (t && t.classList && t.classList.contains('q-send')) { send(t); }
+    if (!t || !t.classList) { return; }
+    if (t.classList.contains('q-send')) { send(t); }
+    if (t.classList.contains('q-bulk-do')) { bulk(t); }
+    if (t.classList.contains('q-ask')) {
+      var sure = t.nextElementSibling;
+      if (sure && sure.classList.contains('q-bulk-do')) {
+        sure.hidden = !sure.hidden;
+        t.setAttribute('aria-expanded', sure.hidden ? 'false' : 'true');
+      }
+    }
   });
   document.addEventListener('keydown', function (ev) {
     var t = ev.target;
@@ -159,6 +253,7 @@
     if (!t || !t.classList || !t.classList.contains('q-input')) { return; }
     var item = t.closest('.question');
     if (item) { drafts[item.getAttribute('data-id')] = t.value; }
+    grow(t);
   });
 
   var body = document.body;

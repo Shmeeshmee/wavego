@@ -56,9 +56,14 @@ func QuestionRule(kind string) error {
 	return fmt.Errorf("a question of kind %q cannot be removed", kind)
 }
 
-// TicketID is the Item.ID of a ticket: "github:19", or "jira:APP-12" with its key. An empty source is GitHub.
+// TicketID is the Item.ID of a ticket: "github:19", or "jira:APP-12" with its key. Without a source a key
+// says Jira, as in a ticket written before the source was kept, and a number GitHub.
 func TicketID(source string, number int, key string) string {
-	if source == "" {
+	switch {
+	case source != "":
+	case key != "":
+		source = "jira"
+	default:
 		source = "github"
 	}
 	if key != "" {

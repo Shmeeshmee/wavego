@@ -3,9 +3,11 @@
 package questions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,6 +18,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/triage"
 )
 
 // Env is what List and Answer read and run.
@@ -158,7 +161,7 @@ func Inbox(ctx context.Context, e Env, all bool) ([]Listed, error) {
 				q.Asked = sum.Started
 			}
 			if st.Triage != nil && st.Triage.Finished {
-				q.Cause, q.NextStep = st.Triage.Kind, st.Triage.Next
+				q.Cause, q.NextStep = diagnosis(run.Dir(), st.Triage)
 			}
 			closed := answeredSince(last, q.ID, q.Asked)
 			if !closed || all {
@@ -182,7 +185,12 @@ func Inbox(ctx context.Context, e Env, all bool) ([]Listed, error) {
 				if fi, err := os.Stat(path); err == nil {
 					asked = fi.ModTime()
 				}
+				// Every item is numbered, those that ask nothing too: the number is in the ids already answered.
 				for i, item := range defaults(string(body)) {
+					if !report.Asks(item) {
+						continue
+					}
+					item = report.AskText(item)
 					q := base
 					q.ID, q.Kind, q.Pkg, q.Text, q.Asked = DefaultID(sum.ID, id, i+1), core.QuestionDefault, id, item, asked
 					_, closed := last[q.ID]
@@ -328,6 +336,22 @@ func stoppedOpen(st core.RunState) bool {
 		return false
 	}
 	return st.Status == core.RunStopped || st.Status == core.RunInterrupted
+}
+
+// maxTriageFile is how much of triage.md the inbox reads.
+const maxTriageFile = 64 << 10
+
+// diagnosis is the cause and the whole next step of a run's triage, from triage.md in its folder; when the
+// file is gone or names neither, what the event kept: the kind and the start of the next step.
+func diagnosis(dir string, t *core.TriageState) (cause, next string) {
+	if f, err := os.Open(filepath.Join(dir, core.TriageFile)); err == nil {
+		defer f.Close()
+		if md, err := io.ReadAll(io.LimitReader(f, maxTriageFile)); err == nil {
+			r, _ := triage.Parse(md) // what it found is returned beside the error of what is missing
+			cause, next = r.Cause, r.Next
+		}
+	}
+	return cmp.Or(cause, t.Kind), cmp.Or(next, t.Next)
 }
 
 func stoppedText(st core.RunState) string {
