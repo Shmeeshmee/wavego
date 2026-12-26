@@ -18,6 +18,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/session"
 	"github.com/Shmeeshmee/wavego/internal/shared"
 )
@@ -38,7 +39,7 @@ const (
 )
 
 // SharedPkg is the package that the lease of the shared services names: they are no single package's.
-const SharedPkg = core.PackageID("shared")
+const SharedPkg = queue.SharedPkg
 
 const (
 	sharedCommandLimit = 10 * time.Minute // for one create, drop or prepare
@@ -91,6 +92,9 @@ func ownServices(names []string) (plain, own []string) {
 // what the plan gives the package as its own; asked is what the check itself wants as its own. An error is the
 // worktree's file's; what keeps a run from sharing at all is a note for the log, and the services are the package's own.
 func (s *Services) findShared(pkgDir string, apart, asked []string) error {
+	if os.Getenv(SharedEnv) == "" {
+		return nil // the supervisor found that this run cannot share, and said why
+	}
 	path := filepath.Join(s.Worktree, filepath.FromSlash(shared.Path))
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {

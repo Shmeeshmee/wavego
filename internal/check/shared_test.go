@@ -153,6 +153,7 @@ func newSharedEnv(t *testing.T, conf string) *sharedEnv {
 	t.Setenv("WAVEGO_RUN_ID", "r1")
 	t.Setenv(OwnerEnv, fmt.Sprintf("%d:1", testOwner))
 	t.Setenv(MainEnv, main)
+	t.Setenv(SharedEnv, "db,cache")
 	for _, v := range []string{"DATABASE_URL", "CACHE_URL", "CACHE_PREFIX"} {
 		t.Setenv(v, "") // restored at the end
 		os.Unsetenv(v)
@@ -353,7 +354,7 @@ func TestSharedAndOwnTogether(t *testing.T) {
 		classes = append(classes, fmt.Sprintf("%s %s idle=%v", l.Pkg, l.Class, !l.Idle.IsZero()))
 	}
 	slices.Sort(classes)
-	if got := strings.Join(classes, "; "); got != "1.1 svc:web idle=true; shared svc:cache,db idle=false" {
+	if got := strings.Join(classes, "; "); got != string(SharedPkg)+" svc:cache,db idle=false; 1.1 svc:web idle=true" {
 		t.Fatalf("leases %s", got)
 	}
 	// "all" is every shared service, and the rest as the package's own.
@@ -559,6 +560,7 @@ func TestSharedNotUsed(t *testing.T) {
 		log            string
 	}{
 		"no file":                 {},
+		"the supervisor says no":  {base: sharedConf, set: func(e *sharedEnv) { e.t.Setenv(SharedEnv, "") }},
 		"the run began without":   {worktree: sharedConf},
 		"the worktree removed it": {base: sharedConf, worktree: "-"},
 		"another service":         {base: "# shared: cache\n"},

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/report"
 	"github.com/Shmeeshmee/wavego/internal/store"
 	"github.com/Shmeeshmee/wavego/internal/store/storetest"
@@ -100,6 +101,14 @@ func TestSharedText(t *testing.T) {
 
 // A run's lease for its shared services has no package, or the run's state file names it; the packages that share
 // are those of the plan that may use one of the services and do not have it as their own.
+// The lease as a check asks for it: with queue.SharedPkg, also before the run folder names it.
+func TestSharedLeaseByItsPackage(t *testing.T) {
+	l := core.Lease{ID: "L1", LeaseRequest: core.LeaseRequest{RunID: "r1", Kind: core.KindContainers, Pkg: queue.SharedPkg, Class: "svc:db"}}
+	if got := report.SharedLeaseText(l, ""); got != "shared by the packages of r1" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestSharedLeaseText(t *testing.T) {
 	v := sharedView(t, false)
 	if err := os.Mkdir(filepath.Join(v.Dir, "shared"), 0o755); err != nil {

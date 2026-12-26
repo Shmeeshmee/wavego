@@ -46,12 +46,24 @@ func ServerProject(project, prefix string) string {
 	return "wavego-" + clean(project) + "-" + clean(prefix)
 }
 
-// checkProject refuses a compose project that cannot be the shared services' own.
-func checkProject(project, dir string) error {
-	if !serverForm.MatchString(project) || project == dockerx.ProjectName(dir) {
+// CheckProject refuses a compose project that cannot be the shared services' own: another form than ServerProject
+// gives, or the project of one of the checkouts, such as the main one or a package's worktree.
+func CheckProject(project string, checkouts ...string) error {
+	own := func(dir string) bool { return project == dockerx.ProjectName(dir) }
+	if !serverForm.MatchString(project) || slices.ContainsFunc(checkouts, own) {
 		return fmt.Errorf("%q is not the compose project of a run's shared services (wavego-<project>-<prefix>)", project)
 	}
 	return nil
+}
+
+// RemoveServer is Server.Remove for services of which only the run is known: its project and prefix. It refuses the
+// compose project of each of the checkouts too.
+func RemoveServer(d core.Docker, project, prefix string, checkouts ...string) error {
+	name := ServerProject(project, prefix)
+	if err := CheckProject(name, checkouts...); err != nil {
+		return err
+	}
+	return d.RemoveProject(name)
 }
 
 // Prepare writes the override file for the shared services of f into runDir and returns their Server; nothing is
@@ -61,7 +73,7 @@ func Prepare(d core.Docker, f *File, checkout, runDir, project string) (*Server,
 	if f == nil || len(f.Shared) == 0 {
 		return nil, errors.New("no shared services are named")
 	}
-	if err := checkProject(project, checkout); err != nil {
+	if err := CheckProject(project, checkout); err != nil {
 		return nil, err
 	}
 	version, err := d.ComposeVersion()
@@ -305,7 +317,7 @@ func (s *Server) docker() core.Docker {
 // Up starts the services with what they depend on and waits up to wait until they are healthy; services that run
 // already are left as they are. The error of a service that did not get there has the last lines of its log.
 func (s *Server) Up(ctx context.Context, wait time.Duration) error {
-	if err := checkProject(s.Project, s.Dir); err != nil {
+	if err := CheckProject(s.Project, s.Dir); err != nil {
 		return err
 	}
 	return s.docker().UpProject(ctx, s.Dir, s.Project, s.Override, s.Services, wait)
@@ -320,7 +332,7 @@ func (s *Server) Port(service string, port int) (int, error) {
 // Remove removes the project with its networks and volumes. It refuses a project whose name is not of the form
 // ServerProject gives, and one that has a container started in another way.
 func (s *Server) Remove() error {
-	if err := checkProject(s.Project, s.Dir); err != nil {
+	if err := CheckProject(s.Project, s.Dir); err != nil {
 		return err
 	}
 	return s.docker().RemoveProject(s.Project)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -83,17 +84,39 @@ func (r *runner) servicesOf(names []string, set bool) services {
 	return svc
 }
 
+// words is the plan's value as `wavego check` reads it: "none", "all" or the names, each once. A service that the
+// package has for itself keeps its "own:", also beside "all" (v2.35 SPEC H3).
+func (svc services) words() string {
+	var own []string
+	for _, w := range svc.names {
+		if s, isOwn := core.OwnService(strings.TrimSpace(w)); isOwn {
+			own = append(own, s)
+		}
+	}
+	slices.Sort(own)
+	own = slices.Compact(own)
+	var words []string
+	switch svc.stack {
+	case core.ClassBare:
+		return core.ServicesNone
+	case core.ClassStack:
+		words = append([]string{core.ServicesAll}, own...)
+	default:
+		words = strings.Split(strings.TrimPrefix(svc.stack, core.ClassSvc), ",")
+	}
+	for i, w := range words {
+		if slices.Contains(own, w) {
+			words[i] = core.OwnPrefix + w
+		}
+	}
+	return strings.Join(words, ",")
+}
+
 // stackEnv is the environment by which `wavego check` inside a session asks for containers: the process that owns
-// their leases, the services the session may start ("none", "all" or names) and the main checkout. Without the
+// their leases, the services the session may start (words) and the main checkout. Without the
 // services setting the session's own lease counts its containers: it names no owner, and the check asks for no lease.
 func (r *runner) stackEnv(svc services) []string {
-	may := strings.TrimPrefix(svc.stack, core.ClassSvc)
-	switch svc.stack {
-	case core.ClassStack:
-		may = core.ServicesAll
-	case core.ClassBare:
-		may = core.ServicesNone
-	}
+	may := svc.words()
 	if !svc.set {
 		return []string{"WAVEGO_SERVICES=" + may, "WAVEGO_MAIN=" + r.root}
 	}

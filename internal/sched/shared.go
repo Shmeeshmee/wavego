@@ -51,6 +51,7 @@ const (
 type sharedState struct {
 	State string `json:"state"`
 	Lease string `json:"lease"`
+	Start string `json:"start"` // names this start of the services; a package's note has that of its part
 }
 
 // sharedRun is what the supervisor knows of its shared services beside the files.
@@ -85,6 +86,9 @@ func (r *runner) startShared() {
 		if err = os.MkdirAll(dir, 0o755); err == nil {
 			_, err = shared.Prepare(r.d.Docker, f, r.work, dir, r.sharedProject())
 		}
+		if err == nil {
+			err = shared.CheckProject(r.sharedProject(), r.checkouts()...)
+		}
 		if err != nil {
 			f = nil
 			r.warn(0, "", fmt.Sprintf("no services are shared in this run, every package gets its own: %v", err))
@@ -97,6 +101,15 @@ func (r *runner) startShared() {
 }
 
 func (r *runner) dockerUp() bool { return r.d.Docker != nil && r.d.Docker.Available() }
+
+// checkouts is the folders with compose projects of their own: the main checkout, the run's and the worktrees.
+func (r *runner) checkouts() []string {
+	dirs := []string{r.root, r.work}
+	for _, id := range slices.Concat(r.batches...) {
+		dirs = append(dirs, r.d.Repo.WorktreePath(r.plan.Prefix, id))
+	}
+	return dirs
+}
 
 // sharedProject is the compose project of the run's shared services.
 func (r *runner) sharedProject() string { return shared.ServerProject(r.project, r.shr.prefix) }
@@ -251,7 +264,7 @@ func (r *runner) endShared() {
 func (r *runner) downShared(why string) {
 	st, start := readShared(r.run), r.d.Clock.Now()
 	lease := r.sharedLeases()
-	if err := removeShared(r.d.Docker, r.run, r.shr.prefix); err != nil {
+	if err := removeShared(r.d.Docker, r.run, r.shr.prefix, r.root); err != nil {
 		r.log.Warn("remove the shared services failed", "err", err)
 		r.shr.mu.Lock()
 		first := !r.shr.warned
@@ -305,9 +318,14 @@ func (r *runner) releaseLeases(ls []core.Lease) {
 // note, wt its worktree, where the command runs. One that fails leaves its part until the services go.
 func (r *runner) dropShared(n int, id core.PackageID, dir, wt string) {
 	note := filepath.Join(dir, sharedNoteFile)
-	if _, err := os.Stat(note); err != nil {
+	b, err := os.ReadFile(note)
+	if err != nil {
 		return
 	}
+	var part struct {
+		Start string `json:"start"`
+	}
+	_ = json.Unmarshal(b, &part) // a damaged note is a part of this start
 	unlock, err := lockFile(r.d.Clock, r.sharedPath(sharedLockFile), sharedLockWait)
 	defer unlock()
 	if err != nil {
@@ -318,8 +336,12 @@ func (r *runner) dropShared(n int, id core.PackageID, dir, wt string) {
 	if err != nil || f == nil {
 		f = r.sharedNow() // the package broke or removed its own
 	}
-	if f == nil || f.Drop == "" || readShared(r.run).State != core.SharedUp {
+	st := readShared(r.run)
+	if f == nil || f.Drop == "" || st.State != core.SharedUp {
 		return
+	}
+	if part.Start != "" && part.Start != st.Start {
+		return // made on an earlier start of the services, and gone with it
 	}
 	d := core.SharedData{State: core.SharedDropped, Project: r.sharedProject(), Package: id}
 	start := time.Now()
@@ -383,12 +405,13 @@ func readShared(run core.Run) sharedState {
 }
 
 // removeShared removes the compose project of run's shared services with its volumes, and then what the run folder
-// says of it: the next check that needs the services starts them and makes its database.
-func removeShared(d core.Docker, run core.Run, prefix string) error {
+// says of it: the next check that needs the services starts them and makes its database. root is the main checkout,
+// whose own project is never removed.
+func removeShared(d core.Docker, run core.Run, prefix, root string) error {
 	if d == nil || !d.Available() {
 		return errors.New("Docker does not answer")
 	}
-	if err := d.RemoveProject(shared.ServerProject(projectOf(run.Dir()), prefix)); err != nil {
+	if err := shared.RemoveServer(d, projectOf(run.Dir()), prefix, root); err != nil {
 		return err
 	}
 	return forgetShared(run)
@@ -431,7 +454,7 @@ func (r *runner) sweepOwnShared() {
 		if !sharedLeft(run) {
 			continue
 		}
-		if err := removeShared(r.d.Docker, run, r.plan.Prefix); err != nil {
+		if err := removeShared(r.d.Docker, run, r.plan.Prefix, r.root); err != nil {
 			r.warn(0, "", fmt.Sprintf("removing the shared services that run %s left up (compose project %s) failed: %v",
 				run.ID(), r.sharedProject(), err))
 			continue
@@ -441,11 +464,11 @@ func (r *runner) sweepOwnShared() {
 }
 
 // rollbackShared removes what a run that is rolled back left up; its supervisor is not alive.
-func rollbackShared(d Deps, run core.Run, prefix string) {
+func rollbackShared(d Deps, run core.Run, prefix, root string) {
 	if !sharedLeft(run) {
 		return
 	}
-	if err := removeShared(d.Docker, run, prefix); err != nil {
+	if err := removeShared(d.Docker, run, prefix, root); err != nil {
 		fmt.Fprintf(d.Out, "warning: the shared services of run %s were not removed: %v\n", run.ID(), err)
 		return
 	}
@@ -463,6 +486,7 @@ func SweepShared(st core.Store, d core.Docker, dryRun bool) ([]string, error) {
 	type key struct{ project, prefix string }
 	runs := map[key][]core.Run{}
 	left := map[key]bool{}
+	repo := map[key]string{}
 	var order []key
 	for _, s := range sums {
 		run, err := st.OpenRun(s.ID)
@@ -471,6 +495,7 @@ func SweepShared(st core.Store, d core.Docker, dryRun bool) ([]string, error) {
 		}
 		k := key{projectOf(run.Dir()), s.Prefix}
 		runs[k] = append(runs[k], run)
+		repo[k] = s.Repo
 		if sharedLeft(run) && !left[k] {
 			left[k] = true
 			order = append(order, k)
@@ -487,7 +512,7 @@ func SweepShared(st core.Store, d core.Docker, dryRun bool) ([]string, error) {
 				continue
 			}
 			if !dryRun {
-				if err := removeShared(d, run, k.prefix); err != nil {
+				if err := removeShared(d, run, k.prefix, repo[k]); err != nil {
 					errs = append(errs, fmt.Errorf("the shared services of run %s: %w", run.ID(), err))
 					continue
 				}

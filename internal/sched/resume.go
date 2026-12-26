@@ -670,7 +670,7 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 	}
 	fmt.Fprintf(w, "rollback of run %s, %s: %s goes from %s back to %s (%s), %s\n", runID, part, feature, head, pre, at, where)
 	if len(dropped) == 0 && !merging {
-		rollbackShared(d, run, started.Prefix)
+		rollbackShared(d, run, started.Prefix, started.Repo)
 		fmt.Fprintf(w, "nothing to drop; the branch is at %s already\n", at)
 		return nil
 	}
@@ -709,7 +709,7 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 	if err := wr.ResetHard(pre); err != nil {
 		return err
 	}
-	rollbackShared(d, run, started.Prefix)
+	rollbackShared(d, run, started.Prefix, started.Repo)
 	emit := func(typ string, n int, data any) {
 		e := core.NewEvent(typ, data)
 		e.Batch = n

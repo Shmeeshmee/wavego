@@ -223,10 +223,39 @@ func TestRemoveRefusesOtherProjects(t *testing.T) {
 	}
 }
 
+// What the supervisor, a rollback and gc remove has the name made from the run alone, and is neither the main
+// checkout's project nor a worktree's, also where such a folder has a name of the same form.
+func TestRemoveServerRefusesCheckouts(t *testing.T) {
+	for name, c := range map[string]struct{ project, prefix, checkout string }{
+		"main checkout": {"example-app", "ab1", "/work/wavego-example-app-ab1"},
+		"worktree":      {"ab1", "1", "/work/wavego-ab1-1"},
+		"dotted":        {"ab1-1", "2", "/work/Wavego-ab1-1.2"},
+		"no prefix":     {"example-app", "", "/work/example-app"},
+		"no project":    {"", "ab1", "/work/example-app"},
+	} {
+		f, d := upFake(t, "2.24.6")
+		if err := RemoveServer(d, c.project, c.prefix, "/work/other", c.checkout); err == nil || len(f.Lines()) != 0 {
+			t.Errorf("%s: %v after %v", name, err, f.Lines())
+		}
+	}
+	f, d := upFake(t, "2.24.6")
+	if err := RemoveServer(d, "example-app", "ab1", "/work/example-app", "/work/example-app-ab1-1.2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range f.Lines() {
+		if !strings.Contains(l, "label=com.docker.compose.project="+testProject+" ") && !strings.HasSuffix(l, "="+testProject) {
+			t.Errorf("a call for another project: %s", l)
+		}
+	}
+	if len(f.Lines()) != 3 {
+		t.Errorf("calls %v", f.Lines())
+	}
+}
+
 func TestServerProject(t *testing.T) {
 	for _, c := range [][3]string{{"example-app", "ab1", testProject}, {"Example.App_2", "AB1", "wavego-example-app_2-ab1"}, {"-x--y.", "p", "wavego-x-y-p"}} {
 		got := ServerProject(c[0], c[1])
-		if got != c[2] || checkProject(got, "/work/example-app-ab1-run") != nil {
+		if got != c[2] || CheckProject(got, "/work/example-app-ab1-run") != nil {
 			t.Errorf("ServerProject(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
 		}
 	}

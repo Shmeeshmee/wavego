@@ -11,6 +11,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/gitx"
 	"github.com/Shmeeshmee/wavego/internal/pr"
 	"github.com/Shmeeshmee/wavego/internal/purge"
+	"github.com/Shmeeshmee/wavego/internal/sched"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
@@ -24,7 +25,7 @@ func newGCCmd() *cobra.Command {
 			"With purge.transcripts = \"read\" it also removes the session files of every read run.\n" +
 			"It also removes the stored plans whose last run ended longer ago than retention.plans (720h), and the\n" +
 			"run checkouts of finished runs that are clean, with their compose projects; one with uncommitted files\n" +
-			"is kept and listed.\n" +
+			"is kept and listed. Shared services that a killed run left up are removed first.\n" +
 			"--reindex first rebuilds the history file (history.jsonl) from the run folders.",
 		Args: usageArgs(0, 0),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -52,6 +53,18 @@ func newGCCmd() *cobra.Command {
 				}
 				fmt.Fprintf(out, "reindexed %d run(s) from %s\n", n, cfg.Home)
 			}
+			// While the run folders say which runs left shared services up (v2.35).
+			swept, err := sched.SweepShared(st, checkDocker(), dryRun)
+			for _, id := range swept {
+				if dryRun {
+					fmt.Fprintf(out, "would remove the shared services of run %s\n", id)
+				} else {
+					fmt.Fprintf(out, "removed the shared services of run %s\n", id)
+				}
+			}
+			if err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", err)
+			}
 			// The run checkouts go first: gc may remove the run folders that name them.
 			co, err := purge.Checkouts(core.ExecRunner{}, st, "", dryRun, out)
 			if err != nil {
@@ -75,7 +88,7 @@ func newGCCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if len(ids) == 0 && plans == 0 && len(co.Checkouts) == 0 {
+			if len(ids) == 0 && plans == 0 && len(co.Checkouts) == 0 && len(swept) == 0 {
 				fmt.Fprintln(out, "nothing to remove")
 			}
 			return nil

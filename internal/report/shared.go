@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
@@ -17,9 +18,10 @@ import (
 
 // SharedLease says who uses the containers of lease l when they are a run's shared services: "7 packages", or "the
 // packages" when the plan is not known; ok is false for the containers of one package or check. dir is the folder
-// of the lease's run, "" when it has none. Such a lease has no package, or shared/state.json of the run names it.
+// of the lease's run, "" when it has none. Such a lease has queue.SharedPkg or no package, or shared/state.json of the run
+// names it.
 func SharedLease(l core.Lease, dir string) (users string, ok bool) {
-	if l.Kind != core.KindContainers || l.RunID == "" || (l.Pkg != "" && !sharedStateNames(dir, l.ID)) {
+	if l.Kind != core.KindContainers || l.RunID == "" || (l.Pkg != "" && l.Pkg != queue.SharedPkg && !sharedStateNames(dir, l.ID)) {
 		return "", false
 	}
 	services := l.Services

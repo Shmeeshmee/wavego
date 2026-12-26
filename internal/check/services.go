@@ -36,7 +36,8 @@ const MaxHold = 30 * time.Minute
 // The variables a supervisor gives a session, besides WAVEGO_PKG_DIR, WAVEGO_RUN_ID and WAVEGO_PKG.
 const (
 	OwnerEnv    = "WAVEGO_OWNER"    // <pid>:<start> of the supervisor, which owns the leases
-	ServicesEnv = "WAVEGO_SERVICES" // what the package may start: none, all or a,b
+	ServicesEnv = "WAVEGO_SERVICES" // what the package may start: none, all or a,b; own:a is its own (v2.35)
+	SharedEnv   = "WAVEGO_SHARED"   // the services the run shares, a,b; unset: it shares none (v2.35)
 	MainEnv     = "WAVEGO_MAIN"     // the main checkout
 )
 
