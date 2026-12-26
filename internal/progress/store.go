@@ -34,6 +34,9 @@ func (s Store) Dir(project string) string {
 // HTML is the path of a report's page.
 func (s Store) HTML(project, id string) string { return filepath.Join(s.Dir(project), id+".html") }
 
+// Log is the path of the output of the background process that writes a report's story.
+func (s Store) Log(project, id string) string { return filepath.Join(s.Dir(project), id+".log") }
+
 func checkProject(p string) error {
 	if p == "" || strings.HasPrefix(p, ".") || strings.ContainsAny(p, "/\\\x00") {
 		return fmt.Errorf("progress: %w: the project %q", ErrName, p)
@@ -186,7 +189,7 @@ func (s Store) Keep(project string, n int) error {
 	}
 	var errs []error
 	for _, id := range ids[min(max(n, 0), len(ids)):] {
-		for _, p := range []string{s.HTML(project, id), filepath.Join(s.Dir(project), id+".json")} {
+		for _, p := range []string{s.HTML(project, id), s.Log(project, id), filepath.Join(s.Dir(project), id+".json")} {
 			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 			}

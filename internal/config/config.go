@@ -30,6 +30,7 @@ type Config struct {
 	Land      Land
 	Check     Check
 	Triage    Triage
+	Progress  Progress
 	Tickets   Tickets
 	Deploy    Deploy
 	Tests     Tests
@@ -307,6 +308,11 @@ var DefaultSensitive = []string{
 // DefaultCheckMemory is check.memory when the config file does not set it.
 const DefaultCheckMemory = 4 << 30
 
+// Progress is the [progress] table: the progress reports of a project (v2.28 SPEC S8).
+type Progress struct {
+	Story bool // one read-only session writes the story of a report; off: the numbers and charts alone
+}
+
 // Triage is the [triage] table: the read-only session that diagnoses a run that ended badly (v2.0 SPEC §4).
 type Triage struct {
 	Mode     string        // "on" | "off"
@@ -409,8 +415,9 @@ func Default() Config {
 		Land: Land{Reviewers: []string{}, Merge: "squash", DeleteBranch: true, CITimeout: 30 * time.Minute, Rounds: 2, BotComments: true,
 			CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: DefaultCopilotWait,
 			RerunFailed: DefaultRerunFailed, BaseWait: DefaultBaseWait, BasePoll: DefaultBasePoll, MergeByRepo: map[string]string{}},
-		Check:  Check{Max: 2, Nice: 10, Procs: 0, Memory: DefaultCheckMemory},
-		Triage: Triage{Mode: "on", Timeout: 10 * time.Minute, MaxTurns: 25},
+		Check:    Check{Max: 2, Nice: 10, Procs: 0, Memory: DefaultCheckMemory},
+		Progress: Progress{Story: true},
+		Triage:   Triage{Mode: "on", Timeout: 10 * time.Minute, MaxTurns: 25},
 		Tickets: Tickets{Repos: []string{}, Trusted: []string{}, Sensitive: append([]string{}, DefaultSensitive...),
 			Label: "wavego", MergeLabel: "wavego:merge", MaxLines: 400, MaxRuns: 3, StartRetries: 3,
 			JiraProjects: map[string]string{}, JiraTokenFile: DefaultJiraTokenFile(), JiraTrusted: []string{}},
@@ -543,6 +550,9 @@ type file struct {
 		Procs  *int
 		Memory *string
 	}
+	Progress struct {
+		Story *bool
+	}
 	Triage struct {
 		Mode     *string
 		Timeout  *string
@@ -661,6 +671,7 @@ func (f *file) fields() map[string]struct {
 		"check.nice":               num(&f.Check.Nice),
 		"check.procs":              num(&f.Check.Procs),
 		"check.memory":             str(&f.Check.Memory),
+		"progress.story":           flag(&f.Progress.Story),
 		"triage.mode":              str(&f.Triage.Mode),
 		"triage.timeout":           str(&f.Triage.Timeout),
 		"triage.max_turns":         num(&f.Triage.MaxTurns),
@@ -969,6 +980,9 @@ func Parse(c *Config, text string) error {
 	}
 	if f.Notify.Questions != nil {
 		c.Notify.Questions = *f.Notify.Questions
+	}
+	if f.Progress.Story != nil {
+		c.Progress.Story = *f.Progress.Story
 	}
 	if f.Land.Reviewers != nil {
 		c.Land.Reviewers = []string{}

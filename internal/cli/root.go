@@ -79,7 +79,7 @@ func NewRoot(version string) *cobra.Command {
 		newQueueCmd(), newCheckCmd(), newServeCmd(), newMCPCmd(), newDoctorCmd(), newGCCmd(),
 		newPurgeCmd(), newInitCmd(), newAllowCmd(), newPathCmd(), newLandCmd(),
 		newPlanCmd(), newWatchCmd(), newVersionCmd(), newTicketsCmd(), newSetupCmd(), newQuestionsCmd(),
-		newAnswerCmd(), newFlowCmd(), newSyncCmd(), newDeployCmd(), newPairCmd(), newTestCmd(),
+		newAnswerCmd(), newFlowCmd(), newSyncCmd(), newDeployCmd(), newPairCmd(), newTestCmd(), newProgressCmd(),
 	)
 	return root
 }

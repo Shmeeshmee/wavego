@@ -36,6 +36,14 @@ const KindTicketPlan = "ticketplan"
 // estimates it as a "bare" session, 2 GB by default.
 const KindTest = "test"
 
+// KindProgress is the kind of the session that writes the story of a progress report (v2.28 SPEC S8). Its
+// lease's package is ProgressPkg, shown as ProgressLabel, and its run ProgressPkg, a dash and the project.
+const (
+	KindProgress  = "progress"
+	ProgressPkg   = "progress"
+	ProgressLabel = "progress report"
+)
+
 // TicketPlanPkg is the run and package of the planning session of issue n in the queue: "issue-<n>".
 func TicketPlanPkg(n int) PackageID { return PackageID("issue-" + strconv.Itoa(n)) }
 

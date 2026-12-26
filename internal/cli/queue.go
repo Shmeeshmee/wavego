@@ -129,6 +129,9 @@ func leasePkg(l core.Lease) string {
 	if l.Kind == core.KindTicketPlan {
 		return core.TicketPlanLabel(l.Pkg)
 	}
+	if l.Kind == core.KindProgress {
+		return core.ProgressLabel
+	}
 	return string(l.Pkg)
 }
 
