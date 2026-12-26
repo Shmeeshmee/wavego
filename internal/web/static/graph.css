@@ -1,0 +1,50 @@
+/* The graph of a flow and of a run (graphdraw.go), on the Flows page and the run page. */
+.fg-title { fill: var(--muted); font-size: 12px; }
+.fg-track { fill: var(--muted-bg); }
+.fg-fill { fill: var(--running); }
+.flow-graph { overflow-x: auto; max-width: 100%; margin: .4em 0 .8em; }
+.flow-graph svg { display: block; }
+@media (max-width: 900px) { .flow-graph { -webkit-overflow-scrolling: touch; } }
+.fg-box { fill: var(--surface-2, var(--surface)); stroke: var(--line); }
+.now .fg-box { fill: var(--surface-3); }
+.fg-name { fill: var(--fg); font-size: 13px; font-weight: 600; }
+.fg-pill { fill: var(--muted-bg); }
+.fg-pill-text { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.fg-done .fg-pill { fill: var(--done-bg); } .fg-done .fg-pill-text { fill: var(--done); }
+.fg-running .fg-pill { fill: var(--running-bg); } .fg-running .fg-pill-text { fill: var(--running); }
+.fg-waiting .fg-pill { fill: var(--waiting-bg); } .fg-waiting .fg-pill-text { fill: var(--waiting); }
+.fg-failed .fg-pill { fill: var(--failed-bg); } .fg-failed .fg-pill-text { fill: var(--failed); }
+.fg-muted .fg-pill { fill: var(--muted-bg); } .fg-muted .fg-pill-text { fill: var(--muted); }
+.fg-link text { fill: var(--accent); font-size: 12px; text-decoration: underline; }
+.fg-line { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.fg-hit { fill: none; stroke: transparent; stroke-width: 10; }
+.fg-arrow { fill: var(--muted); }
+.fg-edge:hover .fg-line { stroke: var(--accent); } .fg-edge:hover .fg-arrow { fill: var(--accent); }
+
+/* A run's graph (rungraph.go). It has the page's whole width, as the timeline below it, and scrolls sideways in its
+   own part, whose heading and legend stay in view; the part itself is never replaced, so a refresh keeps its place. */
+#run-graph { overflow-x: auto; overscroll-behavior-x: contain; }
+body:not([data-wide]) main > #run-graph { width: 100%; }
+#run-graph > :is(h2, p) { position: sticky; left: 0; }
+.run-graph-svg { display: block; }
+.rg-open { cursor: pointer; }
+.rg-open:is(:hover, :focus-visible) .fg-name { text-decoration: underline; }
+.rg-holds { fill: var(--muted); font-size: 11px; }
+.rg-waiting .fg-box { stroke: color-mix(in srgb, var(--muted) 50%, var(--surface)); }
+.rg-running .fg-box { stroke: var(--running); } .rg-running .fg-pill { fill: var(--running-bg); } .rg-running .fg-pill-text { fill: var(--running); }
+.rg-merged .fg-box { fill: var(--done-bg); stroke: var(--done-bg); } .rg-merged .fg-pill { fill: var(--done-bg); } .rg-merged .fg-pill-text { fill: var(--done); }
+.rg-done .fg-box { stroke: var(--done); } .rg-done .fg-pill-text { fill: var(--done); }
+.rg-stuck .fg-box { stroke: var(--failed); } .rg-stuck .fg-pill { fill: var(--failed-bg); } .rg-stuck .fg-pill-text { fill: var(--failed); }
+.rg-asks .fg-box { stroke: var(--waiting); } .rg-asks .fg-pill { fill: var(--waiting-bg); } .rg-asks .fg-pill-text { fill: var(--waiting); }
+.rg-held .fg-box { stroke: var(--muted); stroke-dasharray: 4 3; }
+.rg-chain .fg-box { stroke-width: 2.5; }
+.rg-strong .fg-line { stroke: var(--fg); stroke-width: 3.5; } .rg-strong .fg-arrow { fill: var(--fg); }
+.run-graph-legend { color: var(--muted); font-size: var(--text-sm); }
+.rg-key { display: inline-block; width: 12px; height: 12px; border: 2px solid color-mix(in srgb, var(--muted) 50%, var(--surface)); border-radius: 3px; background: var(--surface-2); vertical-align: middle; }
+.rg-key-running { border-color: var(--running); background: var(--running-bg); }
+.rg-key-merged { border-color: var(--done); background: var(--done); }
+.rg-key-done { border-color: var(--done); background: transparent; }
+.rg-key-stuck { border-color: var(--failed); background: var(--failed-bg); }
+.rg-key-asks { border-color: var(--waiting); background: var(--waiting-bg); }
+.rg-key-held { border-color: var(--muted); border-style: dashed; }
+.rg-key-chain { display: inline-block; width: 20px; height: 4px; background: var(--fg); vertical-align: middle; }
