@@ -745,9 +745,13 @@ func (r *runner) finalize(ev evFn, n int, id core.PackageID, wt, verdict, stage,
 		line += " (" + reason + ")"
 	}
 	r.say("%s", line)
+	if verdict != core.VerdictDone {
+		defer r.overShared(id)
+	}
 	if wt == "" {
 		return
 	}
+	r.dropShared(n, id, r.run.PkgDir(id), wt) // while its worktree is there
 	docker := r.d.Docker != nil && r.d.Docker.Available()
 	if verdict == core.VerdictDone {
 		r.endStacks(id, "", func() {

@@ -148,6 +148,7 @@ func (r *runner) inCheckout(s checkoutSession) *sessionStop {
 		return fail(core.StageQueue, why, false)
 	}
 	defer r.endStacks(s.pkg, s.span, nil)
+	defer func() { r.dropShared(s.n, s.pkg, s.dir, r.work) }()
 	set := r.integrationSettings()
 	spec := core.SessionSpec{
 		Kind: core.KindIntegration, Name: "wavego-" + r.plan.Prefix + "-" + s.name, Dir: r.work,
