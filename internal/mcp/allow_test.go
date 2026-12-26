@@ -91,7 +91,10 @@ func TestToolCallSeesAChangedConfig(t *testing.T) {
 		if !ok {
 			t.Fatal("wave_projects unknown")
 		}
-		return out, err
+		if err != nil {
+			return "", err
+		}
+		return out[0].Text, nil
 	}
 	if out, err := call(""); err != nil || !strings.Contains(out, "no repository is allowed") {
 		t.Fatalf("empty: %s %v", out, err)

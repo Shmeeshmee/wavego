@@ -31,7 +31,7 @@ func TestProjectsAnswersVersion(t *testing.T) {
 		}
 	}
 	empty := newServer(Deps{Store: e.st, Build: mcpBuild})
-	got, _, err := empty.call(context.Background(), ToolProjects, []byte(`{}`))
+	got, _, err := empty.callText(context.Background(), ToolProjects, []byte(`{}`))
 	if err != nil || !strings.Contains(got, "no repository is allowed") ||
 		!strings.HasSuffix(got, "wavego_version: v2.1.0 (a1b2c3d4e5f6, 2026-12-09 09:50 UTC)") {
 		t.Fatalf("empty: %q %v", got, err)
