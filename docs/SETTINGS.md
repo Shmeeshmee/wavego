@@ -41,7 +41,8 @@ inline_total = "60K"          # all the files put in one brief together; past it
 turn_budget_margin = 1.5      # a package past its turn budget times this is asked to wrap up; 0: never, else 1.1 to 5
 turn_too_big = 60             # a plan check warns about a package estimated over this many turns, 10 to 500
 cache = "5m"                  # how long a session's prompt cache lives: "5m", "1h", or "" to leave it to claude;
-                              # an hour's cache costs more to write
+                              # sessions work without long pauses, and an hour's cache costs more to write;
+                              # CLAUDE_CODE_PROMPT_CACHE_TTL in the environment wins over it
 path = []                     # folders put in front of the PATH of sessions, checks and integrations
 
 [memory]

@@ -187,10 +187,10 @@ a test that used too much memory: fix it or, when the work needs it, set a large
 
 The integration prompt is built in: it merges each `wt/<prefix>/<pkg>` into `feat/<prefix>` with `--no-ff`,
 applies the reports' `integration:` notes, runs the plan's full check set, commits and writes the batch report.
-It does not push. No plan needs `INTEGRATE.md`: write none. Add `INTEGRATE_EXTRA.md` only for
-what an integration must do beyond that; a part headed `## Batch <n> only` goes to that batch alone. An
-`INTEGRATE.md` replaces the prompt whole, with `{batch}`, `{packages}`, `{prefix}`, `{run_dir}`, `{reports_dir}`
-and `{report}` filled in.
+It resolves a conflict only when both changes are independent lines or the packages' reports or notes say what the
+result must be; else it stops, and its `STOPPED FOR:` sentence is the run's reason: put it to the user.
+Add `INTEGRATE_EXTRA.md` only for what an integration must do beyond that; a part headed `## Batch <n> only` goes
+to that batch alone. Write no `INTEGRATE.md`: it replaces the prompt whole and must ask for that line itself.
 
 ## Packages that can run at the same time
 
@@ -389,8 +389,8 @@ A ticket is a GitHub issue wavego works on by itself, in a repository of the con
 `merge: true` also puts the merge label on, so wavego lands the pull request after the merge guard (at most
 `tickets.max_lines` changed lines, no sensitive file such as migrations, auth code or `go.mod`). Pass it only
 when the user said in this conversation that wavego may merge that change without them. A ticket without it
-stops at `review`: land it with `wave_land` once the user reviewed it, as any pull request. The states and the
-comments wavego writes on the issue are in `docs/tickets.md` of the wavego repository.
+stops at `review`: land it with `wave_land` once the user reviewed it, as any pull request. States and comments:
+docs/tickets.md.
 
 On a repository in `tickets.jira_projects` the steps are the same: `create` makes a Jira Task; `list` and `show` give the key (`APP-12`) and link. No `Closes` line; the issue gets a link and moves on merge.
 
@@ -417,7 +417,7 @@ There is none after an owner stop, a budget stop, for a cancelled waiting run or
 
 A run whose status reads "stopped: on hold before 1.1 (batch 2)" did not fail: the plan marks that package `hold`
 for a person's decision; its batch and package are `held`, its integration `not started`, and there is no triage.
-Do not treat it as an error or propose a fix.
+Propose no fix.
 
 Tell the owner which package is held and what the hold is for (the plan's notes for it, and the reports of the
 batches before). Release it with `wave_resume` and `unhold: ["1.1"]` (or `["all"]`) **only after the owner says
@@ -426,7 +426,7 @@ refused: read the refusal to the owner.
 
 ### Rate limits
 
-A rate limit pauses the machine's queue until it resets; the sessions it stopped resume by themselves once. A stuck run may be paused: `wave_queue` says until when.
+A rate limit pauses the machine's queue; the sessions it stopped resume by themselves once. `wave_queue` says until when.
 
 ### Memory
 
