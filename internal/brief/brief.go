@@ -12,6 +12,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	sharedsvc "github.com/Shmeeshmee/wavego/internal/shared"
 )
 
 //go:embed runner.md
@@ -46,6 +47,10 @@ type PackageInput struct {
 	// SessionContainers is containers.mode = "session": the session starts its services itself and keeps them
 	// (v2.34 SPEC C4). False, the default mode: they run only while a check needs them.
 	SessionContainers bool
+
+	// Shared is the repository's services.conf when this run shares services (v2.35 SPEC H1); nil: it shares
+	// none, also where Docker Compose is too old for it. It is not used with SessionContainers.
+	Shared *sharedsvc.File
 }
 
 // ContinueInfo is what the "Continue from here" section of a continued package's brief says (v2.5 SPEC §3).
@@ -209,7 +214,7 @@ func Package(in PackageInput) (Output, error) {
 
 	// The services rule, only for a plan that uses the setting (v1.4 SPEC §6).
 	if svc, set := in.Plan.ServicesFor(in.Pkg.ID); set {
-		part(ServicesRule(svc, in.SessionContainers))
+		part(ServicesRule(svc, in.SessionContainers, in.Shared))
 	}
 
 	if in.NoProgress {
@@ -267,69 +272,6 @@ func Package(in PackageInput) (Output, error) {
 	return Output{Brief: text, Prompt: prompt(in), Bytes: len(text) - len(reads.text), Biggest: biggest(sizes),
 		Inlined: reads.inlined, Outlined: reads.outlined, Missing: reads.missing, BytesWithInlined: len(text),
 		SharedBytes: shared}, nil
-}
-
-// ServicesRule is a prompt's one rule on what a session may start with Docker: nothing for "none", the whole
-// stack for "all", else exactly the named services of the repository's compose file, always in the worktree's
-// own compose project. Services run only while a check needs them (v2.34 SPEC C1 to C3), so the rule gives the
-// check's flag; heldBySession is containers.mode = "session", where the session starts them itself.
-func ServicesRule(services []string, heldBySession bool) string {
-	var names []string
-	all := false
-	for _, s := range services {
-		switch s {
-		case core.ServicesAll:
-			all = true
-		case core.ServicesNone, "":
-		default:
-			names = append(names, s)
-		}
-	}
-	const head = "## Services\n\n"
-	if !all && len(names) == 0 {
-		return head + "Start no container: no `docker compose up`, no `docker run`. This package needs none; tests " +
-			"that need a service are out of its scope, so say so in the report instead."
-	}
-	quoted := make([]string, len(names))
-	for i, n := range names {
-		quoted[i] = "`" + n + "`"
-	}
-	list := strings.Join(quoted, ", ")
-	switch {
-	case !heldBySession && all:
-		return head + "You may use the whole stack of the repository's compose file, in this worktree's own compose " +
-			"project. " + checkServicesRule("all", "Name single services instead of `all` when the command needs only those.")
-	case !heldBySession:
-		return head + fmt.Sprintf("You may use exactly these services of the repository's compose file: %s, in this "+
-			"worktree's own compose project. ", list) +
-			checkServicesRule(strings.Join(names, ","), "Any other service is refused; leave out those the command does not need.")
-	case all:
-		return head + "You may start the whole stack of the repository's compose file, in this worktree's own compose " +
-			"project: run `docker compose up -d` from the worktree, never from another checkout."
-	}
-	return head + fmt.Sprintf("You may start exactly these services of the repository's compose file: %s, in this "+
-		"worktree's own compose project: run `docker compose up -d %s` from the worktree. Start nothing else, no "+
-		"other service and no `docker run`.", list, strings.Join(names, " "))
-}
-
-// checkServicesRule is how a session uses its services through `wavego check`: value is the longest --services
-// value it may give, which says what else it may put there.
-func checkServicesRule(value, which string) string {
-	flag := "wavego check --services " + value
-	return "wavego starts them for the check that needs them and stops them when they are idle:\n\n" +
-		"- Never start or stop a container by hand: no `docker compose up`, no `docker compose down`, no `docker run`.\n" +
-		"- Run every command that needs a service as `" + flag + " -- <command>`, also where a plan or a prompt gives " +
-		"the check without the flag. " + which + " Run checks that need no service without it.\n" +
-		"- Give the command tool its longest time limit for such a check: it may first wait for room, then for the " +
-		"services to start.\n" +
-		"- Exit status 75 is not a failed check: there was no room for the containers yet. Run the same command again, " +
-		"at once and unchanged, until it runs; your place in the queue is kept for a few minutes only.\n" +
-		"- \"Connection refused\", or a host name that is not found, in a test means that the `--services` flag is " +
-		"missing or does not name that service. Fix the command, not the code.\n" +
-		"- Write the code and the unit tests first, then run the checks that need services together, one right after " +
-		"the other: the services stay up for a short time between them, and other packages wait for their memory.\n" +
-		"- For work by hand with a service, such as a look into a database, add `--hold`: `" + flag +
-		" --hold 10m -- <command>` keeps it up that long after the command, at most 30m. Hold only for that."
 }
 
 // biggest returns the part with the most bytes; a tie goes to the earlier part of the brief.
@@ -454,7 +396,8 @@ type IntegrationInput struct {
 	// Finish is set for the finishing session of a graph run, whose packages are merged already (v2.33 SPEC G3).
 	Finish *Finishing
 
-	SessionContainers bool // as in PackageInput
+	SessionContainers bool            // as in PackageInput
+	Shared            *sharedsvc.File // as in PackageInput
 }
 
 // Integration builds the prompt of a batch's integration session: a header with the absolute report paths,
@@ -494,7 +437,7 @@ func Integration(in IntegrationInput) (string, error) {
 	fmt.Fprintf(&h, "- Write the batch report to: `%s` (it must contain `STATUS: done` on its own line when the "+
 		"batch is integrated; your final message is the whole report)\n", in.ReportPath)
 	if svc, set := plan.IntegrationServices(in.Plan); set {
-		h.WriteString("\n" + ServicesRule(svc, in.SessionContainers) + "\n")
+		h.WriteString("\n" + ServicesRule(svc, in.SessionContainers, in.Shared) + "\n")
 	}
 	if len(in.Digests) > 0 {
 		h.WriteString("\n## Digests of the reports\n\nEach package's `STATUS`, `COMMIT`, `integration:` and " +
