@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/config"
+	"github.com/Shmeeshmee/wavego/internal/core"
 	bg "github.com/Shmeeshmee/wavego/internal/detach"
+	"github.com/Shmeeshmee/wavego/internal/flow"
 	"github.com/Shmeeshmee/wavego/internal/progress"
 	"github.com/Shmeeshmee/wavego/internal/store/storetest"
 )
@@ -24,8 +26,9 @@ func progressHome(t *testing.T) (home string, started *int) {
 	t.Setenv("WAVEGO_CONFIG", filepath.Join(home, "config.toml"))
 	storetest.Seed(t, home)
 	started = new(int)
-	old := progressExec
-	t.Cleanup(func() { progressExec = old })
+	old, pictures := progressExec, progressPictures
+	t.Cleanup(func() { progressExec, progressPictures = old, pictures })
+	progressPictures = func(context.Context, config.Config, string, string) []string { return nil }
 	progressExec = func(_ context.Context, _ string, _, _ []string, line func([]byte)) (int, string, error) {
 		*started++
 		b, _ := json.Marshal(map[string]any{"type": "result", "result": "## Moved\n- The export moved.\n## Stuck\n- Nothing.\n## Next\n- Nothing.\n", "total_cost_usd": 0.1})
@@ -169,5 +172,20 @@ func TestProgressRange(t *testing.T) {
 		if err != nil || a.Format("2006-01-02 15:04") != c.a || b.Format("2006-01-02 15:04") != c.b {
 			t.Errorf("%q to %q: %s to %s, %v", c.from, c.to, a, b, err)
 		}
+	}
+}
+
+func TestProgressPages(t *testing.T) {
+	flows := []flow.State{
+		{Meta: flow.Meta{ID: "f1", Project: "alpha"}, Status: flow.FlowRunning},
+		{Meta: flow.Meta{ID: "f2", Project: "alpha", Created: time.Now()}, Status: flow.FlowRunning},
+		{Meta: flow.Meta{ID: "f3", Project: "beta", Created: time.Now().Add(time.Hour)}, Status: flow.FlowRunning},
+	}
+	p := progressPages("alpha", flows, []core.RunSummary{{ID: "r3", Status: core.RunFinished}, {ID: "r2", Status: core.RunRunning}, {ID: "r1", Status: core.RunRunning}})
+	if len(p) != 3 || !strings.Contains(p[0].Path, "alpha") || p[1].Selector != "flow-f2" || p[2].Path != "/runs/r2" {
+		t.Errorf("%+v", p)
+	}
+	if p = progressPages("alpha", nil, nil); len(p) != 1 {
+		t.Errorf("%+v", p)
 	}
 }
