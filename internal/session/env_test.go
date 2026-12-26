@@ -18,6 +18,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv("WAVEGO_CONFIG", filepath.Join(dir, "none.toml"))
+	os.Unsetenv(cacheVar)
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -155,5 +156,37 @@ func TestConfigEnvWithoutOwnersFile(t *testing.T) {
 	t.Setenv("WAVEGO_CONFIG", t.TempDir()) // there, and not readable as a file
 	if _, err := ConfigEnv(dir); err == nil {
 		t.Error("a config file that cannot be read gave no error")
+	}
+}
+
+// TestSessionCacheLifetime: run.cache reaches the session's environment, and does not replace a variable that is
+// set, in wavego's environment or by the caller (v2.32 SPEC S5).
+func TestSessionCacheLifetime(t *testing.T) {
+	run := func(cache string, env ...string) string {
+		t.Helper()
+		f := newFixture(t, `echo "${`+cacheVar+`-unset}" > ttl.txt`)
+		f.l.cfg.Run.Cache = cache
+		f.wait(f.start(core.SessionSpec{Env: env}))
+		b, err := os.ReadFile(filepath.Join(f.dir, "ttl.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	if got := run(config.Default().Run.Cache); got != "5m" {
+		t.Errorf("by default: %q, want 5m", got)
+	}
+	if got := run("1h"); got != "1h" {
+		t.Errorf("run.cache = 1h: %q", got)
+	}
+	if got := run(""); got != "unset" {
+		t.Errorf("run.cache empty: %q, want no variable", got)
+	}
+	if got := run("5m", cacheVar+"=1h"); got != "1h" {
+		t.Errorf("set by the caller: %q, want 1h", got)
+	}
+	t.Setenv(cacheVar, "1h")
+	if got := run("5m"); got != "1h" {
+		t.Errorf("set in wavego's environment: %q, want 1h", got)
 	}
 }

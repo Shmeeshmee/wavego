@@ -155,7 +155,7 @@ func runStory(ctx context.Context, d Deps, lease core.SessionLease, dir, prompt 
 	if err != nil {
 		return "", 0, "it could not start: " + err.Error()
 	}
-	env = session.Env(append(env, own), d.Cfg.Run)
+	env = session.Env(session.CacheEnv(append(env, own), d.Cfg.Run), d.Cfg.Run)
 
 	tctx, cancel := context.WithTimeout(ctx, storyTimeout)
 	defer cancel()

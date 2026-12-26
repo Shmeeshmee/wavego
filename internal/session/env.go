@@ -63,6 +63,23 @@ func CheckMemEnv(checkMem string) []string {
 	return []string{"WAVEGO_CHECK_MEM=" + checkMem}
 }
 
+// cacheVar is the variable that sets how long the prompt cache lives (docs/CLAUDE_CLI.md).
+const cacheVar = "CLAUDE_CODE_PROMPT_CACHE_TTL"
+
+// CacheEnv returns env with the lifetime of the prompt cache, run.cache, added. A variable that env or wavego's own
+// environment already has is left alone, and an empty run.cache adds nothing (v2.32 SPEC S5).
+func CacheEnv(env []string, cfg config.Run) []string {
+	if _, set := os.LookupEnv(cacheVar); set || cfg.Cache == "" {
+		return env
+	}
+	for _, kv := range env {
+		if strings.HasPrefix(kv, cacheVar+"=") {
+			return env
+		}
+	}
+	return append(env, cacheVar+"="+cfg.Cache)
+}
+
 // ConfigFile is the name of a session's own copy of the config file, in its package folder.
 const ConfigFile = "config.toml"
 

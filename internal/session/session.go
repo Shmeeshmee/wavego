@@ -152,6 +152,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 		env = append(env, "WAVEGO_HOME="+l.cfg.Home)
 	}
 	env = append(env, spec.Env...)
+	env = CacheEnv(env, l.cfg.Run)
 	env = append(env, ownConfig) // last, so that it counts: never the owner's file
 	if scope != "" {
 		env = mem.SessionEnv(env) // systemd-run --user needs the user's manager

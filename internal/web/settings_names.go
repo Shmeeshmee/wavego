@@ -17,6 +17,7 @@ var settingNames = map[string]string{
 	"memory.floor":            "Memory at which a session is stopped",
 	"run.inline_file":         "Largest file put in a brief",
 	"run.inline_total":        "Most file text in one brief",
+	"run.cache":               "Lifetime of the prompt cache",
 	"memory.require_cap":      "Only start sessions with a memory cap",
 	"triage.mode":             "Look into a stopped run",
 	"triage.timeout":          "Time for looking into a stopped run",

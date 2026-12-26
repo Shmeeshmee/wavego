@@ -243,7 +243,7 @@ func session1(ctx context.Context, d Deps, tc config.Triage, root, dir, sid, pro
 	if err != nil {
 		return outcome{}, "it could not start: " + err.Error()
 	}
-	env = session.Env(append(env, own), d.Cfg.Run)
+	env = session.Env(session.CacheEnv(append(env, own), d.Cfg.Run), d.Cfg.Run)
 
 	stream, _ := os.OpenFile(filepath.Join(dir, StreamFile), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if stream != nil {

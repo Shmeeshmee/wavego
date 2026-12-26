@@ -320,7 +320,11 @@ func run(ctx context.Context, o Options, work, tree, prompt string, m *sampler) 
 	if err != nil {
 		return 0, "it could not start: " + err.Error()
 	}
-	env := append([]string{"CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "WAVEGO_HOME=" + o.Home, own}, o.Env...)
+	env := []string{"CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "WAVEGO_HOME=" + o.Home, own}
+	if cfg, err := config.Load(); err == nil {
+		env = session.CacheEnv(env, cfg.Run)
+	}
+	env = append(env, o.Env...)
 
 	stream, _ := os.OpenFile(filepath.Join(work, StreamFile), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if stream != nil {

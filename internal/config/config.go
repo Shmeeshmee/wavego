@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,7 +81,16 @@ type Run struct {
 	// TurnTooBig is the estimated turns above which a plan check warns that a package should be split.
 	TurnTooBig int
 	Path       []string // absolute folders put in front of the PATH of sessions
+	// Cache is how long the prompt cache of headless sessions lives, one of CacheTTLs; "": claude decides (v2.32).
+	Cache string
 }
+
+// CacheTTLs are the values of run.cache.
+var CacheTTLs = []string{"", "5m", "1h"}
+
+// DefaultCache is run.cache without a setting: sessions work without long pauses, and an hour's cache costs more
+// to write.
+const DefaultCache = "5m"
 
 // Serve is the [serve] table.
 type Serve struct {
@@ -405,7 +415,7 @@ func Default() Config {
 	c := Config{
 		Memory: Memory{Reserve: 6 << 30, DefaultEstimate: 6 << 30, MaxSessions: 4, Cap: true, Floor: 2 << 30, BareEstimate: 2 << 30},
 		Run: Run{Max: 3, Timeout: 4 * time.Hour, StallTimeout: 15 * time.Minute, IdleTimeout: 20 * time.Minute, IdleToolLimit: 90 * time.Minute, MCP: "none", BriefWarn: 24 << 10,
-			InlineFile: 12 << 10, InlineTotal: 60 << 10, Path: []string{}, TurnBudgetMargin: DefaultTurnBudgetMargin, TurnTooBig: DefaultTurnTooBig},
+			InlineFile: 12 << 10, InlineTotal: 60 << 10, Path: []string{}, TurnBudgetMargin: DefaultTurnBudgetMargin, TurnTooBig: DefaultTurnTooBig, Cache: DefaultCache},
 		Serve:     Serve{Addr: "127.0.0.1:7878", RefreshLive: 3 * time.Second, RefreshIdle: 15 * time.Second},
 		Retention: Retention{ReadDays: 7, UnreadDays: 30, Plans: 720 * time.Hour, Questions: 336 * time.Hour},
 		MCP:       MCP{AllowRepos: []string{}, AllowParents: []string{}},
@@ -494,6 +504,7 @@ type file struct {
 		Path             *[]string
 		TurnBudgetMargin *float64
 		TurnTooBig       *int
+		Cache            *string
 	}
 	Serve struct {
 		Addr        *string
@@ -635,6 +646,7 @@ func (f *file) fields() map[string]struct {
 		"run.path":                 list(&f.Run.Path),
 		"run.turn_budget_margin":   number(&f.Run.TurnBudgetMargin),
 		"run.turn_too_big":         num(&f.Run.TurnTooBig),
+		"run.cache":                str(&f.Run.Cache),
 		"serve.addr":               str(&f.Serve.Addr),
 		"serve.refresh_live":       str(&f.Serve.RefreshLive),
 		"serve.refresh_idle":       str(&f.Serve.RefreshIdle),
@@ -878,6 +890,13 @@ func Parse(c *Config, text string) error {
 		errs = append(errs, fmt.Errorf("%s = %q: use %s", key, *s, strings.Join(values, ", ")))
 	}
 	oneOf("run.mcp", f.Run.MCP, &c.Run.MCP, "none", "inherit")
+	if v := f.Run.Cache; v != nil {
+		if slices.Contains(CacheTTLs, *v) {
+			c.Run.Cache = *v
+		} else {
+			errs = append(errs, fmt.Errorf(`run.cache = %q: use "5m", "1h", or "" to leave it to claude`, *v))
+		}
+	}
 	size("run.brief_warn", f.Run.BriefWarn, &c.Run.BriefWarn)
 	if f.Run.Budget != nil {
 		if b := *f.Run.Budget; b < 0 || math.IsNaN(b) || math.IsInf(b, 0) {
