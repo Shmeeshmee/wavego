@@ -31,6 +31,7 @@ type JoinInput struct {
 	RepoRoot, PlanDir  string
 	Services           []string // what it may start; read when ServicesSet
 	ServicesSet        bool
+	SessionContainers  bool // as in PackageInput
 	NoProgress         bool
 	NoteFromOwner      string
 }
@@ -75,7 +76,7 @@ func Join(in JoinInput) (string, error) {
 	}
 	h.WriteString("\n## Open notes\n\n" + noteList(in.Notes))
 	if in.ServicesSet {
-		h.WriteString("\n" + ServicesRule(in.Services) + "\n")
+		h.WriteString("\n" + ServicesRule(in.Services, in.SessionContainers) + "\n")
 	}
 	if note := OwnerNote(in.NoteFromOwner); note != "" {
 		h.WriteString("\n" + note + "\n")
