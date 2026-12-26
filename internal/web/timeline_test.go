@@ -48,7 +48,7 @@ var tlStart = time.Date(2026, 12, 5, 9, 0, 0, 0, time.Local)
 func tlAt(m int) time.Time { return tlStart.Add(time.Duration(m) * time.Minute) }
 
 // sampleTimeline is an active run of 100 minutes: two packages in batch 1 (one resumed, one with a failed
-// check and a rate-limit pause), the integration of batch 1, and a package of batch 2 still queued.
+// check and a rate-limit pause), the integration of batch 1, and a package of batch 2 that was queued and runs.
 func sampleTimeline() core.Timeline {
 	return core.Timeline{
 		Start: tlStart, End: tlAt(100), Active: true,
@@ -69,7 +69,8 @@ func sampleTimeline() core.Timeline {
 				{State: core.SpanRunning, Start: tlAt(60), End: tlAt(80), OK: true},
 			}},
 			{Pkg: "2.1", Batch: 2, Kind: core.RowPackage, Spans: []core.Span{
-				{State: core.SpanQueued, Start: tlAt(80), End: tlAt(100), OK: true},
+				{State: core.SpanQueued, Start: tlAt(80), End: tlAt(90), OK: true},
+				{State: core.SpanRunning, Start: tlAt(90), End: tlAt(100), OK: true},
 			}},
 		},
 		Missing: []string{"the waits for a check slot were not recorded before v1.6"},
