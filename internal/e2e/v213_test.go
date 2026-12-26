@@ -119,8 +119,13 @@ func assertUnitCall(t *testing.T, h *Harness, argv []string, id string) {
 // startedPIDs returns the supervisor pid of every run.started event of the one run.
 func startedPIDs(t *testing.T, h *Harness) []int {
 	t.Helper()
+	return pidsOf(readEvents(t, onlyRun(t, h)))
+}
+
+// pidsOf are the processes a run's events say ran it.
+func pidsOf(evs []core.Event) []int {
 	var pids []int
-	for _, e := range readEvents(t, onlyRun(t, h)) {
+	for _, e := range evs {
 		var d core.RunStartedData
 		if e.Type == core.EvRunStarted && e.Decode(&d) == nil && d.PID > 0 {
 			pids = append(pids, d.PID)
