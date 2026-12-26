@@ -127,7 +127,7 @@ func TestTakeRefusesAnotherHost(t *testing.T) {
 		t.Error("the browser ran")
 		return nil
 	}}
-	for _, p := range []Page{{Path: "//example.com/"}, {Path: "http://example.com/"}, {Path: "overview"}, {Path: ""}, {Path: "/", Selector: "a{}</style>"}} {
+	for _, p := range []Page{{Path: "//example.com/"}, {Path: "http://example.com/"}, {Path: "overview"}, {Path: ""}, {Path: "/", Selector: "a{}</style>"}, {Path: "/", Selector: "a", Leave: []string{"b,a"}}} {
 		if _, err := tk.Take(context.Background(), "http://127.0.0.1:1/", p); err == nil {
 			t.Errorf("%+v was taken", p)
 		}
@@ -216,13 +216,13 @@ func TestSelectorAddsTheStyle(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, "<html><head></head><body></body></html>")
+		fmt.Fprint(w, "<html><head></head><body><p id=\"timeline\"></p></body></html>")
 	}))
 	defer srv.Close()
 	var addr string
 	tk := Taker{Browser: "browser", Run: func(_ context.Context, _ string, args ...string) error {
 		addr = args[len(args)-1]
-		if got := get(t, addr); got != "<html><head>"+onlyStyle("timeline")+"</head><body></body></html>" {
+		if got := get(t, addr); got != "<html><head>"+onlyStyle("timeline", []string{"side"})+"</head><body><p id=\"timeline\"></p></body></html>" {
 			t.Errorf("page = %s", got)
 		}
 		if got := get(t, strings.Replace(addr, "/runs/r1", "/a.js", 1)); got != "'</head>'" {
@@ -230,7 +230,7 @@ func TestSelectorAddsTheStyle(t *testing.T) {
 		}
 		return os.WriteFile(screenshot(t, args), picture(t, 10, 10, 5), 0o600)
 	}}
-	if _, err := tk.Take(context.Background(), srv.URL, Page{Path: "/runs/r1", Selector: "timeline"}); err != nil {
+	if _, err := tk.Take(context.Background(), srv.URL, Page{Path: "/runs/r1", Selector: "timeline", Leave: []string{"side"}}); err != nil {
 		t.Fatal(err)
 	}
 	if "http://"+host != srv.URL {
@@ -239,6 +239,24 @@ func TestSelectorAddsTheStyle(t *testing.T) {
 	if r, err := http.Get(addr); err == nil {
 		r.Body.Close()
 		t.Error("the relay still answers")
+	}
+}
+
+// TestSelectorMissing: a page without the element gives no picture, and the browser sees nothing of it.
+func TestSelectorMissing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<html><head></head><body>another project</body></html>")
+	}))
+	defer srv.Close()
+	tk := Taker{Browser: "browser", Run: func(_ context.Context, _ string, args ...string) error {
+		if got := get(t, args[len(args)-1]); got != "" {
+			t.Errorf("page = %s", got)
+		}
+		return os.WriteFile(screenshot(t, args), picture(t, 10, 10, 5), 0o600)
+	}}
+	if _, err := tk.Take(context.Background(), srv.URL, Page{Path: "/flows", Selector: "flow-1"}); !errors.Is(err, ErrNoElement) {
+		t.Errorf("err = %v", err)
 	}
 }
 

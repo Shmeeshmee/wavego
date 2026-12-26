@@ -51,9 +51,10 @@ func Find(look func(string) (string, error)) (string, error) {
 
 // Page is what to take a picture of.
 type Page struct {
-	Path          string // the path and query of the page, such as /overview?range=7d
-	Width, Height int    // of the picture in pixels; 0: the defaults
-	Selector      string // the id of the one element to show; empty, or not on the page: the page from its top
+	Path          string   // the path and query of the page, such as /overview?range=7d
+	Width, Height int      // of the picture in pixels; 0: the defaults
+	Selector      string   // the id of the one element to show; empty: the page from its top
+	Leave         []string // the ids of elements inside Selector's to leave out
 }
 
 // Taker takes pictures with Browser.
@@ -71,14 +72,14 @@ func (t Taker) Take(ctx context.Context, base string, p Page) ([]byte, error) {
 	if t.Browser == "" {
 		return nil, ErrNoBrowser
 	}
-	from := base
+	from, missing := base, func() bool { return false }
 	if p.Selector != "" {
-		r, stop, err := relay(base, p.Selector)
+		r, miss, stop, err := relay(base, p)
 		if err != nil {
 			return nil, err
 		}
 		defer stop()
-		from = r
+		from, missing = r, miss
 	}
 	addr, err := address(from, p.Path)
 	if err != nil {
@@ -126,6 +127,9 @@ func (t Taker) Take(ctx context.Context, base string, p Page) ([]byte, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("the browser %s failed: %s", filepath.Base(t.Browser), hide(err.Error(), addr, from, base))
+	}
+	if missing() {
+		return nil, ErrNoElement
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {

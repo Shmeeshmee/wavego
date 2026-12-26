@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // A page grows while its scripts fetch parts, so scrolling to an element once shows the wrong place. Instead
@@ -20,26 +21,37 @@ import (
 
 var elementID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 
-// onlyStyle hides everything but the element id, what it is in and what is in it. A page without the element
-// stays whole.
-func onlyStyle(id string) string {
-	return fmt.Sprintf(`<style>html:has(#%[1]s) body *:not(:has(#%[1]s)):not(#%[1]s):not(#%[1]s *){display:none!important}</style>`, id)
+// ErrNoElement is returned by Take when the page does not have the element asked for.
+var ErrNoElement = errors.New("the page does not show it")
+
+// onlyStyle hides everything but the element id, what it is in and what is in it, and of that the ids of leave.
+func onlyStyle(id string, leave []string) string {
+	s := fmt.Sprintf("body *:not(:has(#%[1]s)):not(#%[1]s):not(#%[1]s *)", id)
+	for _, l := range leave {
+		s += ",#" + l
+	}
+	return "<style>" + s + "{display:none!important}</style>"
 }
 
-// relay serves base with the style of element id in every page, and returns its address and its end.
-func relay(base, id string) (addr string, stop func(), err error) {
-	if !elementID.MatchString(id) {
-		return "", nil, fmt.Errorf("%q is not the id of an element", id)
+// relay serves base with the style of p in every page. It returns its address, whether a page without the
+// element was asked for, and its end. Such a page is not passed on: it may show what nobody asked to see.
+func relay(base string, p Page) (addr string, missing func() bool, stop func(), err error) {
+	id := p.Selector
+	for _, e := range append([]string{id}, p.Leave...) {
+		if !elementID.MatchString(e) {
+			return "", nil, nil, fmt.Errorf("%q is not the id of an element", e)
+		}
 	}
+	var miss atomic.Bool
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" {
-		return "", nil, errors.New("the page server gave no address")
+		return "", nil, nil, errors.New("the page server gave no address")
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", nil, fmt.Errorf("a port for the picture: %w", err)
+		return "", nil, nil, fmt.Errorf("a port for the picture: %w", err)
 	}
-	p := &httputil.ReverseProxy{
+	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(u) // also the Host header, which the page server checks
 			r.Out.Header.Del("Accept-Encoding")
@@ -54,14 +66,18 @@ func relay(base, id string) (addr string, stop func(), err error) {
 			if err != nil {
 				return err
 			}
-			b = bytes.Replace(b, []byte("</head>"), []byte(onlyStyle(id)+"</head>"), 1)
+			b = bytes.Replace(b, []byte("</head>"), []byte(onlyStyle(id, p.Leave)+"</head>"), 1)
+			if !bytes.Contains(b, []byte(`id="`+id+`"`)) {
+				miss.Store(true)
+				b = nil
+			}
 			r.Body = io.NopCloser(bytes.NewReader(b))
 			r.ContentLength = int64(len(b))
 			r.Header.Set("Content-Length", strconv.Itoa(len(b)))
 			return nil
 		},
 	}
-	srv := &http.Server{Handler: p}
+	srv := &http.Server{Handler: proxy}
 	go func() { _ = srv.Serve(ln) }()
-	return "http://" + ln.Addr().String() + "/", func() { _ = srv.Close() }, nil
+	return "http://" + ln.Addr().String() + "/", miss.Load, func() { _ = srv.Close() }, nil
 }
