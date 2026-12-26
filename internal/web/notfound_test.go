@@ -89,7 +89,7 @@ func TestNotFoundPageListsEveryPage(t *testing.T) {
 			t.Errorf("the not-found page does not name %s:\n%s", p, body)
 		}
 	}
-	if !strings.Contains(body, "the pages are /, /overview, /compare, /flows, /questions, /tickets, /tests, /settings and /runs/&lt;id&gt;") {
+	if !strings.Contains(body, "the pages are /, /overview, /compare, /flows, /questions, /tickets, /tests, /reports, /removed, /settings and /runs/&lt;id&gt;") {
 		t.Errorf("the not-found page's list:\n%s", body)
 	}
 }

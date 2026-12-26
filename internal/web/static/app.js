@@ -40,7 +40,7 @@
   function remember(main, served) {
     var s = sections(main);
     if (!s) { return; }
-    s.order.forEach(function (id) { served[id] = s.byId[id].innerHTML; });
+    s.order.forEach(function (id) { served[id] = steady(s.byId[id].innerHTML); });
   }
 
   // filled is the html of the sections a script filled (the containers panel) that the server sends empty: a
@@ -73,11 +73,11 @@
     var changed = [];
     b.order.forEach(function (id) {
       var html = b.byId[id].innerHTML;
-      if (served[id] === html) { return; }
+      if (served[id] === steady(html)) { return; }
       var el = a.byId[id], open = openState(el);
       el.innerHTML = html;
       restoreOpen(el, open);
-      served[id] = html;
+      served[id] = steady(html);
       changed.push(id);
     });
     return changed;
@@ -97,10 +97,23 @@
     return b;
   }
 
-  // color is a project's colour: the 32-bit FNV-1a hash of its name's UTF-8 bytes, mixed as mix32 does,
-  // modulo twelve, as in ProjectColor.
+  // assigned is the colours the server gave its projects (ProjectColors), by name, from the page's
+  // wavego-colors meta tag: no two projects share one.
+  var assigned = {};
+
+  // setColors reads the meta tag's JSON; what does not read leaves the hashed colours.
+  function setColors(json) {
+    var m = null;
+    try { m = JSON.parse(json || '{}'); } catch (e) { m = null; }
+    assigned = m && typeof m === 'object' ? m : {};
+  }
+
+  // color is a project's colour: the assigned one, else (a project the server did not know) the 32-bit FNV-1a
+  // hash of its name's UTF-8 bytes, mixed as mix32 does, modulo twelve, as in ProjectColor.
   function color(project) {
-    var b = utf8(String(project == null ? '' : project)), h = 0x811c9dc5;
+    var name = String(project == null ? '' : project);
+    if (Object.prototype.hasOwnProperty.call(assigned, name)) { return assigned[name]; }
+    var b = utf8(name), h = 0x811c9dc5;
     for (var i = 0; i < b.length; i++) {
       h ^= b[i];
       h = Math.imul(h, 0x01000193) >>> 0;
@@ -111,6 +124,30 @@
     h = Math.imul(h, 0xc2b2ae35) >>> 0;
     h ^= h >>> 16;
     return PALETTE[(h >>> 0) % PALETTE.length];
+  }
+
+  // steady is a section's html without the words of its times, which change with the clock alone: a section is
+  // not replaced for "3 min ago" becoming "4 min ago" (keepTimes changes the words in place).
+  function steady(html) { return html.replace(/(<time class="ago"[^>]*>)[^<]*/g, '$1'); }
+
+  // agoText is a time's words now, as agoAt of parts.go says them within a day; after that the date of its
+  // exact time.
+  function agoText(at, now, exact) {
+    var min = Math.floor((now - at) / 60000);
+    if (min < 1) { return 'just now'; }
+    if (min < 60) { return min + ' min ago'; }
+    if (min < 1440) { return Math.floor(min / 60) + ' h ago'; }
+    return String(exact || '').slice(0, 10);
+  }
+
+  // keepTimes brings the words of the page's times up to now. A time already written as a date stays.
+  function keepTimes(root, now) {
+    Array.prototype.forEach.call(root.querySelectorAll('time.ago'), function (el) {
+      var at = Date.parse(el.getAttribute('datetime')), was = el.textContent;
+      if (isNaN(at) || !(was === 'just now' || / ago$/.test(was))) { return; }
+      var text = agoText(at, now, el.getAttribute('title'));
+      if (text && text !== was) { el.textContent = text; }
+    });
   }
 
   function group3(digits) { return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -149,7 +186,7 @@
   };
 
   // THEME is the stylesheet's colours, used when the page's variables cannot be read (outside a browser).
-  var THEME = { fg: '#e6e8ee', muted: '#9ba4b4', line: '#2c313c', surface: '#171a21', surface2: '#1f232c' };
+  var THEME = { fg: '#e8ecf4', muted: '#9aa6bb', line: '#253047', surface: '#121826', surface2: '#1a2233' };
 
   function theme() {
     if (typeof document === 'undefined' || typeof getComputedStyle === 'undefined') { return THEME; }
@@ -298,13 +335,20 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { swapParts: swapParts, remember: remember, wavego: wavego, themed: themed, legendClick: legendClick };
+    module.exports = { swapParts: swapParts, remember: remember, wavego: wavego, themed: themed, legendClick: legendClick,
+      setColors: setColors, agoText: agoText, keepTimes: keepTimes };
   }
   if (typeof document === 'undefined') { return; }
 
   window.wavego = wavego;
   var meta = document.querySelector('meta[name="wavego-token"]');
   wavego.token = meta ? meta.getAttribute('content') || '' : '';
+
+  function readColors(doc) {
+    var m = doc.querySelector('meta[name="wavego-colors"]');
+    if (m) { setColors(m.getAttribute('content')); }
+  }
+  readColors(document);
 
   var body = document.body;
   var served = {};
@@ -358,6 +402,7 @@
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var fresh = doc.getElementById('main');
     if (!fresh) { return; }
+    readColors(doc);
     var y = window.scrollY;
     var changed = swapParts(document.getElementById('main'), fresh, served);
     if (changed.length > 0) { window.scrollTo(0, y); }
@@ -384,6 +429,7 @@
 
   // The next poll is planned after each answer, so a page that becomes live (or idle) changes its rate.
   function tick() {
+    keepTimes(document, Date.now());
     setTimeout(function () { load(false).then(tick, tick); }, live ? FAST : SLOW);
   }
 

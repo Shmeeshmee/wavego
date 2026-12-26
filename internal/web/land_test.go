@@ -142,7 +142,7 @@ func TestRefreshScriptKeepsState(t *testing.T) {
 	js := string(b)
 	// Asserted on the code where no script runtime is there: the swap goes by section, compares against
 	// what the server last sent, restores every details element's open state and the scroll position.
-	for _, want := range []string{"function swapParts(cur, fresh, served)", "if (served[id] === html) { return; }",
+	for _, want := range []string{"function swapParts(cur, fresh, served)", "if (served[id] === steady(html)) { return; }",
 		"querySelectorAll('details')", "d.open = open[k]", "var y = window.scrollY;", "window.scrollTo(0, y);",
 		"swapParts(document.getElementById('main'), fresh, served)"} {
 		if !strings.Contains(js, want) {

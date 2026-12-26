@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
@@ -191,10 +190,11 @@ type ovReq struct {
 	probs      []filterq.Problem
 	sort, by   string
 	page       int
-	per        int           // runs a page: per= when it is one of PageSizes, else runsPageSize
-	r          *http.Request // the request, for the pagers (NewPager)
-	explicit   bool          // from= or to= given
-	types      []string      // the package types the insights met, for the Type picker
+	per        int                 // runs a page: per= when it is one of PageSizes, else runsPageSize
+	r          *http.Request       // the request, for the pagers (NewPager)
+	explicit   bool                // from= or to= given
+	types      []string            // the package types the insights met, for the Type picker
+	color      func(string) string // a project's colour (Server.color)
 }
 
 // keptParams are the parameters a link of the page carries over.
@@ -260,7 +260,7 @@ func (s *Server) readOverview(r *http.Request) (*ovReq, error) {
 		return nil, badRequest{"The address of this page cannot be read: " + err.Error() + "."}
 	}
 	v := r.Form
-	o := &ovReq{vals: v, now: s.clk.Now(), loc: time.Local, q: strings.TrimSpace(v.Get("q")), rng: v.Get("range"), r: r}
+	o := &ovReq{vals: v, now: s.clk.Now(), loc: time.Local, q: strings.TrimSpace(v.Get("q")), rng: v.Get("range"), r: r, color: s.color}
 	from, to, bucket := v.Get("from"), v.Get("to"), v.Get("bucket")
 	o.explicit = from != "" || to != ""
 	start, end, size, rng, one, err := ovRange(o.now, o.loc, o.rng, from, to, bucket)
@@ -349,7 +349,7 @@ func (s *Server) overviewPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	t, err := overviewTemplate()
+	t, err := s.overviewTemplate()
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -428,15 +428,10 @@ func overviewJSON(p *OverviewPage) OverviewJSON {
 	return j
 }
 
-var overviewTemplate = sync.OnceValues(func() (*template.Template, error) {
-	t, err := template.New("layout.html").Funcs(funcs).Funcs(paletteFuncs).Funcs(template.FuncMap{"dotClass": dotClass}).
-		ParseFS(templateFS, "templates/layout.html", "templates/overview.html",
-			"templates/ov_bar.html", "templates/ov_side.html", "templates/ov_body.html", "templates/pager.html")
-	if err != nil {
-		return nil, fmt.Errorf("web: template overview: %w", err)
-	}
-	return t, nil
-})
+func (s *Server) overviewTemplate() (*template.Template, error) {
+	return s.pageTemplate(template.FuncMap{"dotClass": dotClass}, "templates/overview.html",
+		"templates/ov_bar.html", "templates/ov_side.html", "templates/ov_body.html")
+}
 
 // dotClass is the class that gives a dot its colour: p0 to p11 for the project colours of static/overview.css,
 // po for any other.
@@ -1045,7 +1040,7 @@ func (o *ovReq) bySeries(ov core.Overview, n int, val func(core.Bucket) map[stri
 	for _, k := range keep {
 		s := ovSeries{Name: k, Data: make([]float64, len(ov.Buckets))}
 		if key == "project" {
-			s.Color, s.Link, s.Off = ProjectColor(k), o.toggle("project", k, false), o.toggle("project", k, true)
+			s.Color, s.Link, s.Off = o.color(k), o.toggle("project", k, false), o.toggle("project", k, true)
 		} else {
 			s.Link = o.toggle(key, k, false)
 		}
@@ -1824,7 +1819,7 @@ func (o *ovReq) runsTable(rows []core.RunSummary, totals core.Totals) ovRuns {
 			plan = r.Feature
 		}
 		row := ovRun{ID: r.ID, Link: "/runs/" + url.PathEscape(r.ID), Project: r.Project, ProjectLink: o.toggle("project", r.Project, false),
-			Color: ProjectColor(r.Project), Plan: plan, Status: r.Status, Badge: badgeOf(r.Status),
+			Color: o.color(r.Project), Plan: plan, Status: r.Status, Badge: badgeOf(r.Status),
 			Started: fmtTime(r.Started), Packages: fmt.Sprintf("%d of %d done", r.Done, r.Packages), Cost: fmtUSD(r.Usage.CostUSD)}
 		end := r.Ended
 		if end.IsZero() {
@@ -1948,3 +1943,6 @@ func (o *ovReq) inlinedChart(b store.Budgets) *ovChart {
 	}
 	return c
 }
+
+// wide gives the Overview the full width of the window (body data-wide).
+func (p *OverviewPage) wide() bool { return true }
