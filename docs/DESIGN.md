@@ -40,6 +40,7 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 | Removing something from the board is a mark in `hidden.json`, never a deletion; what is active cannot be removed, and every number still counts what is marked. | A board full of old runs hides what matters, and history that can be deleted by a click cannot be trusted. |
 | The pictures of `wave_look` come from a page server of their own, on a free loopback port, that refuses every write. | A browser that only takes a picture needs no way to act, and the owner's page need not be running. |
 | The page can stop, resume, cancel and answer questions; it never starts a plan, lands or rolls back. | What is safe to undo may be a click away; the rest stays in the terminal. |
+| The packages of a run can share a compose server, as `.wavego/services.conf` of the repository says; wavego knows no database. | One server per run costs a fraction of one per package, and only the repository knows how to keep packages apart. |
 | A session may end with a question when the choice is the owner's and a wrong guess would waste most of its work. It waits without a timeout and holds no memory; the answer resumes the same session. | A wrong guess costs a whole package, while a waiting worktree costs nothing and the session still has its context. |
 | A budget drains a run; it never kills a session. | Spending stops at a known point and the work done so far is kept and resumable. |
 | A run that ends or needs a person sends a notification; a failed notification is never a failed run. | Nobody watches an overnight run; a notification is a convenience, not part of the work. |
@@ -70,11 +71,13 @@ $WAVEGO_HOME                      default ~/.local/share/wavego (tests always se
       stream.jsonl  stderr.log    the transcript and raw output
       mem.jsonl                   memory samples
       checks/<n>-<slug>.log       full output of every `wavego check`
+      shared.json                 what the package has in the shared services
       containers/                 a package that did not end done: containers.json and <service>.log
       config.toml                 the session's own copy of the settings
     batches/<n>/
       prompt.md  report.md  stream.jsonl  stderr.log  pre-head
       joins/<k>/                  a graph run's join session k: the same files, and notes.txt, the notes it was given
+    shared/                       shared services: state.json, locks, wavego-shared.compose.yaml
     strays/                       files a session left in the run checkout
     plan/                         a stored plan's copy, from the start; a repository plan folder, after the purge
 ~/.config/wavego/config.toml      optional; every key has a default; the Settings page writes tuning keys
@@ -392,6 +395,14 @@ package or the run ends. Among requests of one run the highest score of the mome
 come; a container request goes before a session request, since finishing work frees more than starting it.
 
 - Leases of dead owners are released by whoever looks next.
+
+**Shared services** ([setup](SETUP.md#sharing-a-database-between-packages)). Which services are shared comes from
+the feature branch's `services.conf` at the run's start; the other lines from the worktree's. They run in the
+compose project `wavego-<project>-<prefix>`, from the run checkout, with an override file: free ports on 127.0.0.1,
+no fixed container names or addresses, no restart, networks and volumes of the project's own. The first check that
+needs them starts them under a lock, with one container lease `svc:<names>` owned by the supervisor, so no other
+check holds a second one. That lease is never stopped to make room. Checks and supervisor agree through files in
+`shared/`; `shared` events record each start, database made or dropped, stop and failure.
 - With systemd user scopes each session runs in one with `MemoryMax = max(1.5 × estimate, 8 GB)` and swap off.
   `--force` skips the memory test, never the cap.
 - Every start gets a scope name of its own: the asked name, a dash and a random part before `.scope`. A name stays
@@ -613,7 +624,7 @@ and whether MCP servers were left out), `session.rate_limited`, `session.exited`
 `tool.finished`, `check.finished`, `mem.peak`, `main.strays`, `integration.started`, `integration.finished`,
 `pkg.merged` (the commit, the feature branch's head after it and who merged: wavego or a join), `join.started`
 (its number, why, what is left to merge, how many notes), `join.finished`, `push.done`, `pr.opened`, `triage.started`, `triage.finished`, `queue.paused`, `purge.done`, `land.read`, `land.pushed`, `land.replied`, `land.ci`,
-`land.merged`, `land.retargeted`, `settings.changed`, `warning`, `mem.pressure` (available memory, the floor,
+`land.merged`, `land.retargeted`, `shared`, `settings.changed`, `warning`, `mem.pressure` (available memory, the floor,
 the session stopped and its usage) and `notify.sent`. `session.started` also says whether the session is
 capped and how its memory is measured; `session.exited` says whether the pressure guard stopped it.
 

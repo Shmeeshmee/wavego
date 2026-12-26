@@ -13,7 +13,9 @@ address and both periods on its `page` line. Nothing is loaded from another host
   far, cost, expected finish, open questions and running sessions, then other sessions (a ticket's planning, a
   triage). While containers are up or waited for, a line such as "Containers: 3 stacks, 7.8 GB, 2 waiting"
   ([services of a check](COMMANDS.md#services-of-a-check)), with who holds what, for how long, testing or idle, and
-  who waits and why. Then **Waiting**: runs that wait for another run, and sessions that wait for a place, with why. Then the
+  who waits and why; a run's [shared services](COMMANDS.md#services-of-a-check) read "shared by 7 packages of
+  <run>" (`shared_by` in `/api/queue`). The run page has a line "Shared services: db up for 12 min, 3 databases
+  made", and its timeline a thin row for them. Then **Waiting**: runs that wait for another run, and sessions that wait for a place, with why. Then the
   **recent runs**, paged, with a filter box in the language below. "Stored plans" has a folded group per project
   (name, packages, last run, when it was put), those whose last run finished behind a button of their own. The
   memory estimates are folded at the end, grouped by project, with their own filter box.
