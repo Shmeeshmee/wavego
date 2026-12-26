@@ -696,8 +696,8 @@ func (f *fake) updateBranch(args []string) (int, error) {
 
 // edit answers `gh pr edit N` with --base B (it points the pull request at B), --title, --body-file and
 // --add-reviewer (each login, or several split by commas, is recorded as a change request_review; as the REST
-// request does, it leaves "requested" alone, which a test sets itself), and prints the pull request's URL as
-// gh does.
+// request does, it leaves "requested" alone, which a test sets itself; Copilot reviews at once, see
+// copilotAnswers), and prints the pull request's URL as gh does.
 func (f *fake) edit(args []string) (int, error) {
 	base, hasBase := flagValue(args, "--base")
 	title, hasTitle := flagValue(args, "--title")
@@ -729,6 +729,7 @@ func (f *fake) edit(args []string) (int, error) {
 	}
 	for _, r := range reviewers {
 		f.change(Change{Op: "request_review", Number: p.Number, Login: r})
+		p.copilotAnswers(r)
 	}
 	if err := f.savePR(p); err != nil {
 		return 1, err

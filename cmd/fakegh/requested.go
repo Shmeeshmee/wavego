@@ -27,6 +27,20 @@ func isCopilot(login string) bool {
 	return false
 }
 
+// copilotAnswers adds Copilot's review, without a comment, when login asks for Copilot: a land waits for a review
+// that a run requested, so it has to come. A test that sets Copilot or names Copilot in Requested keeps its own.
+func (p *PR) copilotAnswers(login string) {
+	if !isCopilot(strings.TrimPrefix(login, "@")) || p.Copilot != nil {
+		return
+	}
+	for _, l := range p.Requested {
+		if isCopilot(l) {
+			return
+		}
+	}
+	p.Reviews = append(p.Reviews, Review{Author: CopilotLogin, Bot: true, State: "COMMENTED", At: time.Now().UTC()})
+}
+
 // requested answers GET pulls/<n>/requested_reviewers, bringing a Copilot review that is due.
 func (f *fake) requested(arg string) (int, error) {
 	p, err := f.pr(arg)
