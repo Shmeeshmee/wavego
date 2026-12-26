@@ -26,6 +26,9 @@ func Resume(ctx context.Context, d Deps, runID string, o Options) error {
 		r.printResume(rp)
 		return nil
 	}
+	if err := r.abortHalfMerge(); err != nil {
+		return err
+	}
 	if err := d.Store.SetActive(r.root, r.plan.Prefix, r.id); err != nil {
 		return err
 	}
@@ -41,6 +44,9 @@ func Resume(ctx context.Context, d Deps, runID string, o Options) error {
 func prepareResume(d Deps, runID string, o Options) (*runner, *resumePlan, error) {
 	reloaded := false
 	r, rp, err := resumeChecks(d, runID, o, &reloaded)
+	if err == nil && !reloaded && !o.DryRun {
+		err = r.keepGraphPlan()
+	}
 	if err != nil || !reloaded || o.DryRun {
 		return r, rp, err
 	}
@@ -175,8 +181,23 @@ func resumeChecks(d Deps, runID string, o Options, reloaded *bool) (*runner, *re
 			"`wavego resume %s --budget <dollars>`", runID, cost, r.budget, runID))
 	}
 
-	// Batches: those that have started stay; a run of --all takes the rest from RUN.tsv again.
 	r.batches = started.Batches
+	// A graph run is one batch, resumed package by package (v2.33).
+	if p.Graph || graphRun(run, &st) {
+		if err := r.graphPlan(&st, run, events); err != nil {
+			return nil, nil, err
+		}
+		if r.unhold, err = r.resolveUnhold(&st, o.UnholdPkgs); err != nil {
+			return nil, nil, err
+		}
+		rp, err := r.resumeGraph(&st, run, events)
+		if err != nil {
+			return nil, nil, err
+		}
+		return r, rp, nil
+	}
+
+	// Batches: those that have started stay; a run of --all takes the rest from RUN.tsv again.
 	first := len(r.batches) + 1
 	for i, b := range st.Batches {
 		if b.Status != core.BatchDone {
@@ -528,6 +549,10 @@ func (r *runner) printResume(rp *resumePlan) {
 		fmt.Fprintln(w, "every batch is done; the run would only finish")
 		return
 	}
+	if r.plan.Graph {
+		r.printResumeGraph(rp)
+		return
+	}
 	fmt.Fprintf(w, "batch %d from %s:\n", rp.first, rp.baseHead)
 	if rp.integrateOnly {
 		fmt.Fprintln(w, "  every package is done; the integration runs again")
@@ -535,25 +560,7 @@ func (r *runner) printResume(rp *resumePlan) {
 	}
 	released := r.released()
 	for _, id := range r.batches[rp.first-1] {
-		m := rp.modes[id]
-		what := "fresh session"
-		pk, _ := r.plan.Package(id)
-		switch {
-		case r.resumeExtra().asked[id].waiting():
-			what = "asked the owner, no answer yet: it stays in question and the run waits for the answer"
-		case r.resumeExtra().asked[id].answered():
-			what = "asked the owner and was answered: its session is resumed with the answer"
-		case pk.Hold && !r.o.Unhold && !m.skip && !released[id]:
-			what = fmt.Sprintf("on hold: the run stops here; release it with --unhold %s", id)
-		case m.skip:
-			what = "done, nothing to do"
-		case m.finalize:
-			what = "finished: finalize it, no session"
-		case m.cont != nil:
-			what = fmt.Sprintf("continue from its branch, %d commits beyond the base (%s)", len(m.cont.Log), m.cont.Reason)
-		case m.resumeID != "":
-			what = fmt.Sprintf("resume session %s (%s)", m.resumeID, m.reason)
-		}
+		what := r.resumeWhat(id, rp.modes[id], released)
 		fmt.Fprintf(w, "  %-8s %s\n", id, what)
 	}
 	for n := rp.first + 1; n <= len(r.batches); n++ {
@@ -561,8 +568,33 @@ func (r *runner) printResume(rp *resumePlan) {
 	}
 }
 
+// resumeWhat says what a resume does with package id, in mode m; released are the holds the run no longer has.
+func (r *runner) resumeWhat(id core.PackageID, m mode, released map[core.PackageID]bool) string {
+	pk, _ := r.plan.Package(id)
+	switch {
+	case r.resumeExtra().asked[id].waiting():
+		return "asked the owner, no answer yet: it stays in question and the run waits for the answer"
+	case r.resumeExtra().asked[id].answered():
+		return "asked the owner and was answered: its session is resumed with the answer"
+	case pk.Hold && !r.o.Unhold && !m.skip && !released[id]:
+		if r.plan.Graph {
+			return fmt.Sprintf("on hold: it does not start, nor does what waits on it; release it with --unhold %s", id)
+		}
+		return fmt.Sprintf("on hold: the run stops here; release it with --unhold %s", id)
+	case m.skip:
+		return "done, nothing to do"
+	case m.finalize:
+		return "finished: finalize it, no session"
+	case m.cont != nil:
+		return fmt.Sprintf("continue from its branch, %d commits beyond the base (%s)", len(m.cont.Log), m.cont.Reason)
+	case m.resumeID != "":
+		return fmt.Sprintf("resume session %s (%s)", m.resumeID, m.reason)
+	}
+	return "fresh session"
+}
+
 // Rollback moves the feature branch back to before batch's integration (SPEC §9). batch 0 is the last batch
-// that integrated. It asks on in unless yes.
+// that integrated. A graph run goes back to the commit before the run (v2.33 SPEC D2). It asks on in unless yes.
 func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 	d = onMain(withDefaults(d))
 	run, err := d.Store.OpenRun(runID)
@@ -586,6 +618,16 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 			return core.UsageErr(fmt.Errorf("run %s of %s is active (pid %d); stop it first", a.ID(), started.Prefix, pid))
 		}
 	}
+	// What the messages call the part undone, the commit it goes back to and the flag that names the part.
+	graph := graphRun(run, &st)
+	part, at, flag := "", "pre-head", ""
+	pre := ""
+	if graph {
+		if pre, err = graphRollback(events, runID, batch); err != nil {
+			return err
+		}
+		batch, part, at = 1, "the whole graph", "the commit before the run"
+	}
 	if batch == 0 {
 		for n := len(st.Batches); n >= 1; n-- {
 			if readPreHead(run, n, "") != "" {
@@ -597,7 +639,9 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 			return core.UsageErr(fmt.Errorf("run %s has no integration to roll back", runID))
 		}
 	}
-	pre := readPreHead(run, batch, "")
+	if !graph {
+		pre, part, flag = readPreHead(run, batch, ""), fmt.Sprintf("batch %d", batch), fmt.Sprintf(" --batch %d", batch)
+	}
 	if pre == "" {
 		return core.UsageErr(fmt.Errorf("batch %d of run %s has no pre-head: its integration never started", batch, runID))
 	}
@@ -624,9 +668,9 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 	if work == "" {
 		where = "in its run checkout " + d.Repo.RunCheckoutPath(started.Prefix) + ", rebuilt from " + feature
 	}
-	fmt.Fprintf(w, "rollback of run %s, batch %d: %s goes from %s back to %s (pre-head), %s\n", runID, batch, feature, head, pre, where)
+	fmt.Fprintf(w, "rollback of run %s, %s: %s goes from %s back to %s (%s), %s\n", runID, part, feature, head, pre, at, where)
 	if len(dropped) == 0 && !merging {
-		fmt.Fprintln(w, "nothing to drop; the branch is at pre-head already")
+		fmt.Fprintf(w, "nothing to drop; the branch is at %s already\n", at)
 		return nil
 	}
 	fmt.Fprintf(w, "these %d commit(s) are dropped from %s (package branches stay):\n", len(dropped), feature)
@@ -636,9 +680,9 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 	if d.Repo.HasRemote() {
 		remote := "origin/" + feature
 		if rh, err := d.Repo.Head(remote); err == nil && !d.Repo.Contains(pre, rh) {
-			fmt.Fprintf(w, "%s (at %s) was pushed past pre-head; rollback changes only the local branch and never force-pushes\n", remote, rh)
+			fmt.Fprintf(w, "%s (at %s) was pushed past %s; rollback changes only the local branch and never force-pushes\n", remote, rh, at)
 			if !yes {
-				return core.UsageErr(fmt.Errorf("the branch was pushed past pre-head; run `wavego rollback %s --batch %d --yes` to roll back the local branch anyway", runID, batch))
+				return core.UsageErr(fmt.Errorf("the branch was pushed past %s; run `wavego rollback %s%s --yes` to roll back the local branch anyway", at, runID, flag))
 			}
 		}
 	}
@@ -669,17 +713,21 @@ func Rollback(d Deps, runID string, batch int, yes bool, in io.Reader) error {
 		e.Batch = n
 		_ = run.Emit(e)
 	}
-	emit(core.EvWarning, batch, core.WarningData{Text: fmt.Sprintf("rolled back: %s reset from %s to %s, the pre-head of batch %d", feature, head, pre, batch)})
+	to, before, again := fmt.Sprintf("the pre-head of batch %d", batch), part, fmt.Sprintf("Run batch %d again", batch)
+	if graph {
+		to, before, again = at, "the run", "Its packages are merged again"
+	}
+	emit(core.EvWarning, batch, core.WarningData{Text: fmt.Sprintf("%s %s reset from %s to %s, %s", rolledBack, feature, head, pre, to)})
 	for n := batch; n <= len(st.Batches); n++ {
 		if st.Batches[n-1].Status != core.BatchPending {
 			emit(core.EvBatchFinished, n, core.BatchFinishedData{OK: false})
 		}
 	}
 	if st.Status == core.RunFinished || st.Status == core.RunRunning || st.Status == core.RunDraining {
-		emit(core.EvRunFinished, 0, core.RunFinishedData{Status: core.RunStopped, Reason: fmt.Sprintf("rolled back to before batch %d", batch)})
+		emit(core.EvRunFinished, 0, core.RunFinishedData{Status: core.RunStopped, Reason: "rolled back to before " + before})
 	}
 	_ = d.Store.SetActive(d.Repo.Root(), started.Prefix, runID)
-	fmt.Fprintf(w, "%s is at %s. Run batch %d again with `wavego resume %s`.\n", feature, pre, batch, runID)
+	fmt.Fprintf(w, "%s is at %s. %s with `wavego resume %s`.\n", feature, pre, again, runID)
 	return nil
 }
 
@@ -786,6 +834,10 @@ func writeResumeFile(path, data string) error {
 type resumeExtras struct {
 	note  string
 	asked map[core.PackageID]*resumeAsked
+	// A graph run (v2.33): the package whose merge a killed wavego left half done, and what changed in the
+	// RUN.tsv of a repository plan since the run's copy of it was made.
+	halfMerge core.PackageID
+	replanned []string
 }
 
 // resumeExtrasOf holds the resumeExtras of each runner (*runner → *resumeExtras).
