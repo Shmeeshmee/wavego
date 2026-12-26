@@ -1,1 +1,45 @@
 /* The Flows page (v2.28), built from the tokens and components of style.css only. */
+.flow-form { display: grid; gap: var(--space-3); }
+.flow-form > * { min-width: 0; }
+.flow-form select { max-width: 100%; }
+.flow-repo { min-width: 0; margin: 0; padding: 0; border: 0; }
+.flow-name-hint { margin: 0; overflow-wrap: anywhere; }
+.flow-plans li { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-1) 0; }
+.flow-plans li > label { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; flex: 1; }
+.flow-moves { flex: none; }
+.flow-card { margin: var(--space-3) 0; }
+.flow-card h2 { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-2); }
+.flow-card p { overflow-wrap: anywhere; }
+.flow-details, .flow-add { margin-top: var(--space-3); }
+.flow-stuck { margin: var(--space-2) 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+/* a finished flow: one line that opens to its card */
+.flow-line > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3); cursor: pointer; }
+.flow-line > summary > .heading { flex: 1 1 18em; min-width: 0; }
+.flow-line[open] > summary { margin-bottom: var(--space-3); }
+.flow-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.fg-title { fill: var(--muted); font-size: 12px; }
+.fg-track { fill: var(--muted-bg); }
+.fg-fill { fill: var(--running); }
+.flow-plans { list-style: none; padding: 0; margin: .4em 0; }
+.flow-buttons { display: flex; gap: .5em; align-items: center; flex-wrap: wrap; margin-top: .6em; }
+.flow-lanes { display: flex; gap: 1em; flex-wrap: wrap; margin: .5em 0; }
+.flow-lane { border: 1px solid var(--line); border-radius: var(--radius); padding: .4em .8em; }
+.flow-finish { margin: 0 0 .3em; font-size: 1.1em; font-weight: 600; }
+.flow-confirm[hidden], .flow-repo[hidden] { display: none; }
+.flow-graph { overflow-x: auto; max-width: 100%; margin: .4em 0 .8em; }
+.flow-graph svg { display: block; }
+@media (max-width: 900px) { .flow-graph { -webkit-overflow-scrolling: touch; } }
+.fg-box { fill: var(--surface-2, var(--surface)); stroke: var(--line); }
+.fg-name { fill: var(--fg); font-size: 13px; font-weight: 600; }
+.fg-pill { fill: var(--muted-bg); }
+.fg-pill-text { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.fg-done .fg-pill { fill: var(--done-bg); } .fg-done .fg-pill-text { fill: var(--done); }
+.fg-running .fg-pill { fill: var(--running-bg); } .fg-running .fg-pill-text { fill: var(--running); }
+.fg-waiting .fg-pill { fill: var(--waiting-bg); } .fg-waiting .fg-pill-text { fill: var(--waiting); }
+.fg-failed .fg-pill { fill: var(--failed-bg); } .fg-failed .fg-pill-text { fill: var(--failed); }
+.fg-muted .fg-pill { fill: var(--muted-bg); } .fg-muted .fg-pill-text { fill: var(--muted); }
+.fg-link text { fill: var(--accent); font-size: 12px; text-decoration: underline; }
+.fg-line { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.fg-hit { fill: none; stroke: transparent; stroke-width: 10; }
+.fg-arrow { fill: var(--muted); }
+.fg-edge:hover .fg-line { stroke: var(--accent); } .fg-edge:hover .fg-arrow { fill: var(--accent); }
