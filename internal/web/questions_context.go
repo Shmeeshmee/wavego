@@ -183,4 +183,3 @@ func (c *questionContext) groups(rows []QuestionRow, open bool) []QuestionGroup 
 	slices.SortStableFunc(out, func(a, b QuestionGroup) int { return started[b.Run].Compare(started[a.Run]) })
 	return out
 }
-

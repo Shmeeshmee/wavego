@@ -88,21 +88,21 @@ type QuestionRow struct {
 // flow questions) and "To review" (defaults), each in the order List gave; Blocking counts the first group, the
 // navigation's badge.
 type QuestionsPage struct {
-	Run       string        `json:"run,omitempty"`  // ?run=
-	Kind      string        `json:"kind,omitempty"` // ?kind=
-	All       bool          `json:"all,omitempty"`  // ?all=1
-	Waiting   []QuestionRow `json:"waiting"`
-	Review    []QuestionRow `json:"review"`
-	Blocking  int           `json:"blocking"`
+	Run      string        `json:"run,omitempty"`  // ?run=
+	Kind     string        `json:"kind,omitempty"` // ?kind=
+	All      bool          `json:"all,omitempty"`  // ?all=1
+	Waiting  []QuestionRow `json:"waiting"`
+	Review   []QuestionRow `json:"review"`
+	Blocking int           `json:"blocking"`
 	// Groups are the rows of Review by run, newest run first; Removed is how many the owner removed.
 	Groups  []QuestionGroup `json:"groups"`
 	Removed Removed         `json:"removed"`
 	// RemoveOld takes the ticket and stopped-run questions asked more than questionOld ago, RemoveAll the
 	// defaults; nil when there are none, or nothing can be removed here.
-	RemoveOld *Bulk `json:"-"`
-	RemoveAll *Bulk `json:"-"`
-	Available bool          `json:"available"`
-	Error     string        `json:"error,omitempty"` // why the list could not be read, or that it is not available
+	RemoveOld *Bulk  `json:"-"`
+	RemoveAll *Bulk  `json:"-"`
+	Available bool   `json:"available"`
+	Error     string `json:"error,omitempty"` // why the list could not be read, or that it is not available
 }
 
 // QuestionGroup is the defaults of one run.

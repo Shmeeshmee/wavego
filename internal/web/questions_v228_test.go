@@ -249,7 +249,7 @@ func TestSeveralQuestions(t *testing.T) {
 }
 
 // TestQuestionsBulkScript drives a button for several questions in a small fake document: the first click shows
-// the second button, which sends every id, says what was refused, hides the rows and offers Undo.
+// the second button, which sends every id and says what was refused; confirmed rows go, and a removal goes through remove.js.
 func TestQuestionsBulkScript(t *testing.T) {
 	path, err := filepath.Abs(filepath.Join("static", "questions.js"))
 	if err != nil {
@@ -269,7 +269,7 @@ assert.deepStrictEqual(q.idsOf('["a","",3,"b"]'), ['a', 'b']);
 assert.deepStrictEqual(q.idsOf('nope'), []);
 assert.deepStrictEqual(q.chunks([1, 2, 3], 2), [[1, 2], [3]]);
 assert.strictEqual(q.bulkText('confirm', 1, []), 'Confirmed 1 question.');
-assert.strictEqual(q.bulkText('hide', 2, [{error: 'it runs'}]), 'Removed 2 questions from the board. 1 refused: it runs');
+assert.strictEqual(q.bulkText('hide', 2, [{error: 'it runs'}]), 'Removed 2 questions. 1 refused: it runs');
 
 function el(cls, attrs, parent) {
   const has = new Set((cls || '').split(' '));
@@ -286,13 +286,15 @@ function el(cls, attrs, parent) {
 }
 const ids = []; for (let i = 0; i < 501; i++) { ids.push('d:r1:1.1:' + (i + 1)); }
 const box = el('q-bulk');
-const ask = el('q-ask', {}, box), yes = el('q-bulk-do', {'data-bulk': 'hide', 'data-ids': JSON.stringify(ids)}, box), line = el('q-bulk-result', {}, box);
+const ask = el('q-ask', {}, box), yes = el('q-bulk-do', {'data-bulk': 'confirm', 'data-ids': JSON.stringify(ids)}, box), line = el('q-bulk-result', {}, box);
 yes.hidden = true; ask.nextElementSibling = yes;
 const row = el('question'), kept = el('question');
 const on = {};
 global.document = {addEventListener: (k, fn) => { on[k] = fn; }, querySelector: () => ({getAttribute: () => 'tok'}), querySelectorAll: () => [],
   getElementById: id => (id === ids[0] ? row : id === ids[1] ? kept : null), createElement: () => el(''), body: {getAttribute: () => null}};
-global.window = {};
+const removed = [];
+let removal = items => Promise.resolve({done: items, refused: []});
+global.window = {wavego: {removeItems: items => { removed.push(items); return removal(items); }}};
 global.setTimeout = () => {};
 const posts = [];
 global.fetch = (url, opt) => {
@@ -300,7 +302,7 @@ global.fetch = (url, opt) => {
   if (opt.method === 'POST') {
     const b = JSON.parse(opt.body);
     posts.push({url, b, token: opt.headers['X-Wavego-Token']});
-    body = {done: b.items.filter(i => i.id !== ids[1]), refused: b.items.filter(i => i.id === ids[1]).map(i => ({id: i.id, error: 'it is gone'}))};
+    body = {done: b.ids.filter(i => i !== ids[1]), refused: b.ids.filter(i => i === ids[1]).map(i => ({id: i, error: 'it is gone'}))};
   }
   return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(body)});
 };
@@ -313,20 +315,25 @@ const wait = async () => { for (let i = 0; i < 10; i++) { await new Promise(r =>
   assert.strictEqual(posts.length, 0);
   on.click({target: yes});
   await wait();
-  assert.strictEqual(posts.length, 2);
-  assert.strictEqual(posts[0].url, '/api/hidden');
+  assert.deepStrictEqual(posts.map(p => p.b.ids.length), [200, 200, 101]);
+  assert.strictEqual(posts[0].url, '/api/questions/confirm');
   assert.strictEqual(posts[0].token, 'tok');
-  assert.strictEqual(posts[0].b.action, 'hide');
-  assert.strictEqual(posts[0].b.items.length, 500);
-  assert.deepStrictEqual(posts[1].b.items, [{kind: 'question', id: ids[500]}]);
-  assert.strictEqual(line.textContent, 'Removed 500 questions from the board. 1 refused: it is gone ');
+  assert.strictEqual(line.textContent, 'Confirmed 500 questions. 1 refused: it is gone');
   assert.strictEqual(row.hidden, true);
   assert.strictEqual(kept.hidden, false);
-  line.children[0].handlers.click();
+  assert.strictEqual(yes.hidden, true);
+
+  yes.attrs = {'data-bulk': 'hide', 'data-ids': JSON.stringify(ids.slice(0, 2))};
+  on.click({target: yes});
   await wait();
-  assert.strictEqual(posts[2].b.action, 'restore');
-  assert.strictEqual(posts[2].b.items.length, 500);
-  assert.strictEqual(row.hidden, false);
+  assert.deepStrictEqual(removed, [[{kind: 'question', project: '', id: ids[0]}, {kind: 'question', project: '', id: ids[1]}]]);
+  assert.strictEqual(posts.length, 3);
+  assert.strictEqual(line.textContent, 'Removed 2 questions.');
+  removal = () => Promise.reject(new Error('it is read only'));
+  on.click({target: yes});
+  await wait();
+  assert.strictEqual(line.textContent, 'it is read only');
+  assert.strictEqual(yes.hidden, false);
   console.log('bulk ok');
 })().catch(e => { console.error(e); process.exit(1); });
 `

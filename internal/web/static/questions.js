@@ -59,23 +59,16 @@
     return out;
   }
 
-  // bulkRequest is the address and body that confirm, hide or restore the questions ids.
-  function bulkRequest(action, ids) {
-    if (action === 'confirm') { return { url: '/api/questions/confirm', body: { ids: ids } }; }
-    return { url: '/api/hidden', body: { action: action, items: ids.map(function (id) { return { kind: 'question', id: id }; }) } };
-  }
-
   // bulkText is the line after such a button: how many were done, and what was refused with the first reason.
   function bulkText(action, done, refused) {
     var n = done === 1 ? '1 question' : done + ' questions';
-    var s = action === 'confirm' ? 'Confirmed ' + n + '.' : action === 'restore' ? 'Back on the board: ' + n + '.' :
-      'Removed ' + n + ' from the board.';
+    var s = (action === 'confirm' ? 'Confirmed ' : 'Removed ') + n + '.';
     if (refused.length > 0) { s += ' ' + refused.length + ' refused: ' + refused[0].error; }
     return s;
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { idsOf: idsOf, chunks: chunks, bulkRequest: bulkRequest, bulkText: bulkText, sendKey: sendKey, resultText: resultText, request: request, blocking: blocking, fragmentURL: fragmentURL };
+    module.exports = { idsOf: idsOf, chunks: chunks, bulkText: bulkText, sendKey: sendKey, resultText: resultText, request: request, blocking: blocking, fragmentURL: fragmentURL };
   }
   if (typeof document === 'undefined') { return; }
 
@@ -173,43 +166,35 @@
     });
   }
 
-  // postJSON answers {ok, body}; it never rejects.
-  function postJSON(url, body) {
-    return fetch(url, {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Wavego-Token': token() },
-      body: JSON.stringify(body)
-    }).then(function (r) {
-      return r.json().catch(function () { return null; }).then(function (b) {
-        return { ok: r.ok, body: b || {}, error: r.ok ? '' : resultText(false, r.status, b) };
-      });
-    }, function () { return { ok: false, body: {}, error: 'The page could not reach wavego serve.' }; });
-  }
-
-  // runBulk sends the ids in as many requests as it takes, one after the other, and gives what was done and what
-  // was refused; error is why it stopped early, or ''.
-  function runBulk(action, ids) {
+  // confirmAll sends the ids in as many requests as it takes, one after the other, and gives {done, refused, error}:
+  // error is why it stopped early, or ''.
+  function confirmAll(ids) {
     var all = { done: [], refused: [], error: '' };
-    return chunks(ids, 500).reduce(function (before, part) {
+    return chunks(ids, 200).reduce(function (before, part) {
       return before.then(function () {
-        if (all.error) { return; }
-        var q = bulkRequest(action, part);
-        return postJSON(q.url, q.body).then(function (r) {
-          if (!r.ok) { all.error = r.error; return; }
-          (r.body.done || []).forEach(function (d) { all.done.push(typeof d === 'string' ? d : d.id); });
-          all.refused = all.refused.concat(r.body.refused || []);
-        });
+        if (all.error) { return null; }
+        return fetch('/api/questions/confirm', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Wavego-Token': token() },
+          body: JSON.stringify({ ids: part })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (b) {
+            if (!r.ok || !b) { all.error = resultText(false, r.status, b); return; }
+            all.done = all.done.concat(b.done || []);
+            all.refused = all.refused.concat(b.refused || []);
+          });
+        }, function () { all.error = 'The page could not reach wavego serve.'; });
       });
     }, Promise.resolve()).then(function () { return all; });
   }
 
-  // showDone shows or hides the questions a bulk button was done with; the next refresh brings the page's own state.
-  function showDone(ids, gone) {
-    ids.forEach(function (id) {
-      var q = document.getElementById(id);
-      if (q && q.classList.contains('question')) { q.hidden = gone; }
-      if (gone) { delete drafts[id]; }
+  // removeAll takes the questions off the board as their own Remove buttons do, with an Undo each (remove.js).
+  function removeAll(ids) {
+    return window.wavego.removeItems(ids.map(function (id) { return { kind: 'question', project: '', id: id }; })).then(function (a) {
+      return { done: a.done, refused: a.refused, error: '' };
+    }, function (err) {
+      return { done: [], refused: [], error: err && err.message ? err.message : 'The page could not reach wavego serve.' };
     });
   }
 
@@ -219,26 +204,19 @@
     if (!line || btn.disabled || ids.length === 0) { return; }
     btn.disabled = true;
     line.textContent = 'Asking wavego…';
-    runBulk(action, ids).then(function (all) {
+    (action === 'confirm' ? confirmAll(ids) : removeAll(ids)).then(function (all) {
       btn.disabled = false;
-      btn.hidden = all.done.length > 0;
-      line.textContent = (all.done.length > 0 || !all.error ? bulkText(action, all.done.length, all.refused) + ' ' : '') + all.error;
-      showDone(all.done, true);
-      refreshBadge();
-      if (action !== 'hide' || all.done.length === 0) { return; }
-      var undo = document.createElement('button');
-      undo.type = 'button';
-      undo.className = 'btn btn-quiet btn-small';
-      undo.textContent = 'Undo';
-      undo.addEventListener('click', function () {
-        undo.disabled = true;
-        runBulk('restore', all.done).then(function (back) {
-          line.textContent = back.error || bulkText('restore', back.done.length, back.refused);
-          showDone(back.done, false);
-          refreshBadge();
+      btn.hidden = !all.error;
+      var said = all.done.length + all.refused.length > 0 ? [bulkText(action, all.done.length, all.refused)] : [];
+      line.textContent = said.concat(all.error || []).join(' ');
+      if (action === 'confirm') { // the next refresh takes them away for good
+        all.done.forEach(function (id) {
+          var q = document.getElementById(id);
+          if (q) { q.hidden = true; }
+          delete drafts[id];
         });
-      });
-      line.appendChild(undo);
+      }
+      refreshBadge();
     });
   }
 
