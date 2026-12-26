@@ -82,7 +82,7 @@ func TestQuestionsViewGroups(t *testing.T) {
 	for _, w := range []string{
 		"<title>Questions - wavego</title>", `<a href="/questions" class="here" aria-current="page">Questions`,
 		`<section id="q-waiting"`, `<section id="q-review"`,
-		`id="p:r1:2.1"`, `<a href="/runs/r1">r1</a>`, `<a href="/runs/r1/2.1">2.1</a>`, "asked " + askedAt.In(time.Local).Format("2006-01-02 15:04:05"),
+		`id="p:r1:2.1"`, `<a href="/runs/r1">r1</a>`, `<a href="/runs/r1/2.1">2.1</a>`, `asked <time class="ago"`, `title="` + askedAt.In(time.Local).Format("2006-01-02 15:04:05") + `"`,
 		`<span class="meta">Default:</span> keep the old name`,
 		`<a href="https://github.com/acme/app/issues/7">#7</a>`,
 		`<dd class="triage-cause">a test timed out</dd>`, `<dd class="triage-next">raise the timeout</dd>`, "Resume with this note",

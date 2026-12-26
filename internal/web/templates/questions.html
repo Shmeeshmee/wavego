@@ -1,5 +1,5 @@
-{{/* The Questions view (questions.go, v2.12 SPEC Q9): "Waiting on you" (package, ticket, stopped and flow questions)
-     and "To review" (defaults), each question with where it comes from, its text (shown as text: nothing in it
+{{/* The Questions view (questions.go, v2.12 SPEC Q9): "Waiting on you" (package, ticket, stopped and flow questions),
+     a card each, and "To review" (defaults), a closed group per run (v2.28 SPEC S5), each question with where it comes from, its text (shown as text: nothing in it
      becomes HTML), its default, and its answer box. qgroups alone is the fragment the run page and the Tickets
      page show (?part=list). questions.js sends the boxes. */}}
 {{define "head"}}<link rel="stylesheet" href="/static/pages.css">
@@ -9,34 +9,49 @@
 <section id="questions-head">
 <h1>Questions</h1>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-<p class="meta">{{if .Run}}The questions of run <a href="/runs/{{.Run}}">{{.Run}}</a>. <a href="/questions">All questions</a>{{else if .Kind}}The {{.Kind}} questions. <a href="/questions">All questions</a>{{else}}Every open question of every allowed repository, blocking first, oldest first.{{end}}
+<p class="meta">{{if .Run}}The questions of run <a href="/runs/{{.Run}}">{{.Run}}</a>. <a href="/questions">All questions</a>{{else if .Kind}}The {{.Kind}} questions. <a href="/questions">All questions</a>{{else}}Every open question of every allowed repository, what waits on you first, oldest first.{{end}}
 {{if .All}} Older ones included. <a href="/questions">Only recent</a>{{else}} <a href="/questions?all=1">Include older ones</a>{{end}}</p>
 </section>
 {{template "qgroups" .}}
+{{if .Removed.Count}}<section id="q-removed">{{template "removed" .Removed}}</section>{{end}}
 {{end}}
 
 {{define "qgroups"}}<section id="q-waiting" class="q-group">
-<h2>Waiting on you <span class="meta q-count">({{len .Waiting}})</span></h2>
-{{if .Waiting}}<ul class="questions">
+<div class="q-head"><h2>Waiting on you <span class="meta q-count">({{len .Waiting}})</span></h2>{{template "qbulk" .RemoveOld}}</div>
+{{if .RemoveOld}}<p class="meta q-bulk-note js-only">Old ones: tickets and stopped runs that asked more than 3 days ago.</p>
+{{end}}{{if .Waiting}}<ul class="questions">
 {{range .Waiting}}{{template "qitem" .}}{{end}}</ul>
 {{else}}<p class="empty">{{.NoneWaiting}}</p>
 {{end}}</section>
 <section id="q-review" class="q-group">
-<h2>To review <span class="meta q-count">({{len .Review}})</span></h2>
-{{if .Review}}<ul class="questions">
-{{range .Review}}{{template "qitem" .}}{{end}}</ul>
+<div class="q-head"><h2>To review <span class="meta q-count">({{len .Review}})</span></h2>{{template "qbulk" .RemoveAll}}</div>
+{{range .Groups}}<div class="q-run card project-card {{projectClass .Heading.Project}}">
+<details id="q-run-{{.Run}}"{{if .Open}} open{{end}}><summary>{{template "heading" .Heading}} <span class="tally" title="defaults to review">{{.Count}}</span></summary>
+<ul class="questions">
+{{range .Rows}}{{template "qitem" .}}{{end}}</ul>
+</details>
+<div class="q-run-acts">{{template "qbulk" .Confirm}}{{template "qbulk" .Remove}}</div>
+</div>
 {{else}}<p class="empty">{{.NoneReview}}</p>
 {{end}}</section>
 {{end}}
 
-{{define "qitem"}}<li class="question q-{{.Kind}}" id="{{.ID}}" data-id="{{.ID}}" data-kind="{{.Kind}}">
-<p class="meta q-where"><span class="badge {{if .Blocking}}badge-waiting{{else}}badge-muted{{end}}">{{.Kind}}</span> <span class="q-project">{{.Project}}</span>{{if .Issue}} &middot; issue {{if .IssueURL}}<a href="{{.IssueURL}}">#{{.Issue}}</a>{{else}}#{{.Issue}}{{end}}{{end}}{{if .Run}} &middot; run <a href="{{.RunURL}}">{{.Run}}</a>{{end}}{{if .Pkg}} &middot; package <a href="{{.PkgURL}}">{{.Pkg}}</a>{{end}}{{if .Flow}} &middot; flow <a href="{{.FlowURL}}">{{.Flow}}</a> &middot; plan {{.Plan}}{{if .PRURL}} &middot; pull request <a href="{{.PRURL}}">{{if .PR}}#{{.PR}}{{else}}{{.PRURL}}{{end}}</a>{{else if .PR}} &middot; pull request #{{.PR}}{{end}}{{end}}{{with .Asked}} &middot; asked {{.}}{{end}}</p>
-<div class="q-text">{{.Text}}</div>
-{{if .Default}}<p class="q-default"><span class="meta">Default:</span> {{.Default}}</p>{{end}}
-{{if and (eq .Kind "stopped") (or .Cause .NextStep)}}<dl class="triage">
-{{with .Cause}}<dt>Cause</dt><dd class="triage-cause">{{.}}</dd>{{end}}
-{{with .NextStep}}<dt>Next step</dt><dd class="triage-next">{{.}}</dd>{{end}}
+{{/* A button for several questions: the first click shows the second button, which does it. The line after it
+     says what came of it. */}}
+{{define "qbulk"}}{{with .}}<span class="q-bulk js-only"><button class="btn btn-quiet btn-small q-ask" type="button" aria-expanded="false">{{.Label}}</button><button class="btn btn-small q-bulk-do" type="button" data-bulk="{{.Action}}" data-ids="{{.List}}" hidden>{{.Sure}}</button><span class="meta q-bulk-result" role="status"></span></span>{{end}}{{end}}
+
+{{define "qitem"}}<li class="question q-{{.Kind}}{{if ne .Kind "default"}} card project-card {{projectClass .Project}}{{end}}" id="{{.ID}}" data-id="{{.ID}}" data-kind="{{.Kind}}" data-removable>
+{{if ne .Kind "default"}}<h3 class="q-title">{{template "heading" .Heading}}</h3>
+{{end}}<p class="meta q-where">{{if ne .Kind "default"}}<span class="badge {{if .Blocking}}badge-waiting{{else}}badge-muted{{end}}">{{.Kind}}</span>{{end}}{{if .Issue}} issue {{if .IssueURL}}<a href="{{.IssueURL}}">#{{.Issue}}</a>{{else}}#{{.Issue}}{{end}} &middot;{{end}}{{if .Pkg}}{{if ne .Kind "package"}} package{{end}} <a href="{{.PkgURL}}">{{.Pkg}}</a> &middot;{{end}}{{if and .Run (ne .Kind "default")}} run <a href="{{.RunURL}}">{{.Run}}</a> &middot;{{end}}{{if .Flow}} <a href="{{.FlowURL}}">{{.Flow}}</a> &middot; plan {{.Plan}}{{if .PRURL}} &middot; pull request <a href="{{.PRURL}}">{{if .PR}}#{{.PR}}{{else}}{{.PRURL}}{{end}}</a>{{else if .PR}} &middot; pull request #{{.PR}}{{end}} &middot;{{end}}{{if .When.Exact}} asked {{template "ago" .When}}{{end}}</p>
+{{if .Items}}<ol class="q-text q-items">{{range .Items}}<li>{{.}}</li>{{end}}</ol>
+{{else}}<div class="q-text">{{.Text}}</div>
+{{end}}{{if .Default}}<p class="q-default"><span class="meta">Default:</span> {{.Default}}</p>{{end}}
+{{if eq .Kind "stopped"}}{{if or .Cause .NextStep}}<dl class="triage">
+{{with .Cause}}<dt>What happened</dt><dd class="triage-cause">{{.}}</dd>{{end}}
+{{with .NextStep}}<dt>What to do</dt><dd class="triage-next">{{.}}</dd>{{end}}
 </dl>{{end}}
+{{with .WaitingFlow}}<p class="q-flow-waits">The flow <strong>{{.}}</strong> waits for this run.</p>{{end}}
+<p class="meta q-resume">Resume continues the work that is left; what you write goes to its sessions.</p>{{end}}
 <div class="q-box" data-path="{{.AnswerPath}}">
 {{if eq .Kind "default"}}<textarea class="field q-input" rows="2" aria-label="why to overrule the default of {{.ID}}" placeholder="To overrule: what to do instead (Ctrl+Enter overrules)"></textarea>
 <button class="btn q-send" type="button" data-verdict="confirm">Confirm</button>
@@ -48,7 +63,8 @@
 <button class="btn q-send q-enter" type="button" data-verdict="answer">Resume with this note</button>
 {{else}}<textarea class="field q-input" rows="3" aria-label="the answer to {{.ID}}" placeholder="Your answer (Ctrl+Enter sends)"></textarea>
 <button class="btn q-send q-enter" type="button" data-verdict="answer" data-needs-text="1">Send</button>
-{{end}}<p class="meta q-result" role="status"></p>
+{{end}}{{template "remove" .Remove}}
+<p class="meta q-result" role="status"></p>
 </div>
 </li>
 {{end}}

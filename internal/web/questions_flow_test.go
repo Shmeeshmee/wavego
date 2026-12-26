@@ -86,7 +86,7 @@ func TestQuestionsFlowPage(t *testing.T) {
 
 	rec = a.do("GET", "/questions", "", "")
 	body := rec.Body.String()
-	for _, want := range []string{`data-kind="flow"`, `>flow</span>`, `flow <a href="/flows">flow-1</a> &middot; plan v1`,
+	for _, want := range []string{`data-kind="flow"`, `>flow</span>`, `</span> <a href="/flows">flow-1</a> &middot; plan v1`,
 		`pull request <a href="https://github.com/o/a/pull/40">#40</a>`, `data-verdict="confirm"`, `>Retry the land</button>`,
 		`data-verdict="overrule"`, `>Skip the plan</button>`} {
 		if !strings.Contains(body, want) {

@@ -3,7 +3,8 @@
 // page (above its report) and of the Tickets page from the view's fragment (/questions?part=list). And it sends every answer box:
 // a click on its button, or Ctrl+Enter in its text, posts {text, verdict} with the page's token to the box's
 // address and shows the answer in words under the box: what answering did, or why it was refused. What is
-// typed in a box survives the page's refresh. The server checks everything.
+// typed in a box survives the page's refresh. A button for several questions (Confirm all, Remove all, Remove old
+// ones; v2.28 SPEC S5) asks with a second button and says how many worked. The server checks everything.
 (function () {
   'use strict';
 
@@ -43,8 +44,38 @@
     return '/questions?part=list&' + by + '=' + encodeURIComponent(value);
   }
 
+  // idsOf reads the ids a button for several questions carries; [] when they do not read.
+  function idsOf(text) {
+    try {
+      var l = JSON.parse(text || '[]');
+      return Array.isArray(l) ? l.filter(function (x) { return typeof x === 'string' && x !== ''; }) : [];
+    } catch (e) { return []; }
+  }
+
+  // chunks cuts a list into parts of at most n, the most one request takes.
+  function chunks(list, n) {
+    var out = [];
+    for (var i = 0; i < list.length; i += n) { out.push(list.slice(i, i + n)); }
+    return out;
+  }
+
+  // bulkRequest is the address and body that confirm, hide or restore the questions ids.
+  function bulkRequest(action, ids) {
+    if (action === 'confirm') { return { url: '/api/questions/confirm', body: { ids: ids } }; }
+    return { url: '/api/hidden', body: { action: action, items: ids.map(function (id) { return { kind: 'question', id: id }; }) } };
+  }
+
+  // bulkText is the line after such a button: how many were done, and what was refused with the first reason.
+  function bulkText(action, done, refused) {
+    var n = done === 1 ? '1 question' : done + ' questions';
+    var s = action === 'confirm' ? 'Confirmed ' + n + '.' : action === 'restore' ? 'Back on the board: ' + n + '.' :
+      'Removed ' + n + ' from the board.';
+    if (refused.length > 0) { s += ' ' + refused.length + ' refused: ' + refused[0].error; }
+    return s;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { sendKey: sendKey, resultText: resultText, request: request, blocking: blocking, fragmentURL: fragmentURL };
+    module.exports = { idsOf: idsOf, chunks: chunks, bulkRequest: bulkRequest, bulkText: bulkText, sendKey: sendKey, resultText: resultText, request: request, blocking: blocking, fragmentURL: fragmentURL };
   }
   if (typeof document === 'undefined') { return; }
 
@@ -142,10 +173,95 @@
     });
   }
 
+  // postJSON answers {ok, body}; it never rejects.
+  function postJSON(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Wavego-Token': token() },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (b) {
+        return { ok: r.ok, body: b || {}, error: r.ok ? '' : resultText(false, r.status, b) };
+      });
+    }, function () { return { ok: false, body: {}, error: 'The page could not reach wavego serve.' }; });
+  }
+
+  // runBulk sends the ids in as many requests as it takes, one after the other, and gives what was done and what
+  // was refused; error is why it stopped early, or ''.
+  function runBulk(action, ids) {
+    var all = { done: [], refused: [], error: '' };
+    return chunks(ids, 500).reduce(function (before, part) {
+      return before.then(function () {
+        if (all.error) { return; }
+        var q = bulkRequest(action, part);
+        return postJSON(q.url, q.body).then(function (r) {
+          if (!r.ok) { all.error = r.error; return; }
+          (r.body.done || []).forEach(function (d) { all.done.push(typeof d === 'string' ? d : d.id); });
+          all.refused = all.refused.concat(r.body.refused || []);
+        });
+      });
+    }, Promise.resolve()).then(function () { return all; });
+  }
+
+  // showDone shows or hides the questions a bulk button was done with; the next refresh brings the page's own state.
+  function showDone(ids, gone) {
+    ids.forEach(function (id) {
+      var q = document.getElementById(id);
+      if (q && q.classList.contains('question')) { q.hidden = gone; }
+      if (gone) { delete drafts[id]; }
+    });
+  }
+
+  function bulk(btn) {
+    var box = btn.closest('.q-bulk'), line = box ? box.querySelector('.q-bulk-result') : null;
+    var action = btn.getAttribute('data-bulk'), ids = idsOf(btn.getAttribute('data-ids'));
+    if (!line || btn.disabled || ids.length === 0) { return; }
+    btn.disabled = true;
+    line.textContent = 'Asking wavego…';
+    runBulk(action, ids).then(function (all) {
+      btn.disabled = false;
+      btn.hidden = all.done.length > 0;
+      line.textContent = (all.done.length > 0 || !all.error ? bulkText(action, all.done.length, all.refused) + ' ' : '') + all.error;
+      showDone(all.done, true);
+      refreshBadge();
+      if (action !== 'hide' || all.done.length === 0) { return; }
+      var undo = document.createElement('button');
+      undo.type = 'button';
+      undo.className = 'btn btn-quiet btn-small';
+      undo.textContent = 'Undo';
+      undo.addEventListener('click', function () {
+        undo.disabled = true;
+        runBulk('restore', all.done).then(function (back) {
+          line.textContent = back.error || bulkText('restore', back.done.length, back.refused);
+          showDone(back.done, false);
+          refreshBadge();
+        });
+      });
+      line.appendChild(undo);
+    });
+  }
+
+  // grow makes a text box as tall as its text where the browser does not (field-sizing).
+  function grow(ta) {
+    if (!ta.style || (window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'))) { return; }
+    ta.style.height = 'auto';
+    ta.style.height = (ta.scrollHeight + 2) + 'px';
+  }
+
   // Listeners on the document survive the shared refresh replacing the sections.
   document.addEventListener('click', function (ev) {
     var t = ev.target;
-    if (t && t.classList && t.classList.contains('q-send')) { send(t); }
+    if (!t || !t.classList) { return; }
+    if (t.classList.contains('q-send')) { send(t); }
+    if (t.classList.contains('q-bulk-do')) { bulk(t); }
+    if (t.classList.contains('q-ask')) {
+      var sure = t.nextElementSibling;
+      if (sure && sure.classList.contains('q-bulk-do')) {
+        sure.hidden = !sure.hidden;
+        t.setAttribute('aria-expanded', sure.hidden ? 'false' : 'true');
+      }
+    }
   });
   document.addEventListener('keydown', function (ev) {
     var t = ev.target;
@@ -159,6 +275,7 @@
     if (!t || !t.classList || !t.classList.contains('q-input')) { return; }
     var item = t.closest('.question');
     if (item) { drafts[item.getAttribute('data-id')] = t.value; }
+    grow(t);
   });
 
   var body = document.body;
