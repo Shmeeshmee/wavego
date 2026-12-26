@@ -28,6 +28,8 @@ var toolInputs = map[string]any{
 	ToolSync:     SyncIn{},
 	ToolTickets:  TicketsIn{},
 	ToolTest:     TestIn{},
+	ToolLook:     LookIn{},
+	ToolTidy:     TidyIn{},
 }
 
 // schemaProp is the part of a property of an input schema the check reads.

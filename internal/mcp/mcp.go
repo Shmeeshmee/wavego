@@ -28,6 +28,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/shot"
 )
 
 // Tool names, in the order the server lists them.
@@ -45,7 +46,7 @@ const (
 )
 
 // Tools are the names of every tool the server offers.
-var Tools = []string{ToolProjects, ToolStart, ToolPlan, ToolStatus, ToolReport, ToolStop, ToolResume, ToolQueue, ToolLand, ToolAnswer, ToolFlow, ToolSync, ToolTickets, ToolTest}
+var Tools = []string{ToolProjects, ToolStart, ToolPlan, ToolStatus, ToolReport, ToolStop, ToolResume, ToolQueue, ToolLand, ToolAnswer, ToolFlow, ToolSync, ToolTickets, ToolTest, ToolLook, ToolTidy}
 
 // DefaultWait is how long a tool waits for a command it executes (run, resume, stop) before answering anyway.
 const DefaultWait = 1500 * time.Millisecond
@@ -98,6 +99,14 @@ type Deps struct {
 	// Progress gives the last progress of each running package of a run, kept by the run's supervisor (v2.5
 	// SPEC §2); nil: only what the run's state carries.
 	Progress func(runID string) map[core.PackageID]core.Progress
+	// Page starts a page server of its own for a picture, on a free loopback port, and returns its address and
+	// its end (v2.28 SPEC S7); nil: wave_look says it is not available.
+	Page func(ctx context.Context) (base string, stop func(), err error)
+	// Shoot takes the picture; nil: with the browser found on PATH.
+	Shoot func(ctx context.Context, base string, p shot.Page) (jpeg []byte, err error)
+	// Hidden keeps what the owner removed from the board (hidden.Store, v2.28 SPEC S1); nil: wave_tidy says it
+	// is not available.
+	Hidden Hidden
 	// Now is the clock of "last progress 2 min ago"; nil: time.Now.
 	Now func() time.Time
 }
@@ -896,6 +905,7 @@ type batchOut struct {
 
 type runOut struct {
 	ID      string `json:"id"`
+	Title   string `json:"title,omitempty"` // what the page calls it (v2.28 SPEC S3)
 	Project string `json:"project"`
 	Repo    string `json:"repo"`
 	Plan    string `json:"plan"`
@@ -968,6 +978,7 @@ func (s *server) status(_ context.Context, in StatusIn) (string, error) {
 	outs := make([]runOut, len(states))
 	for i, st := range states {
 		outs[i] = statusOut(st, pos, s.d.Now())
+		outs[i].Title = s.titleOfRun(st.ID, st.Repo)
 		s.forecast(&outs[i], st)
 	}
 	var v any = &outs[0]
