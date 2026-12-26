@@ -151,6 +151,9 @@ func TestV233OldEventsFoldAsBefore(t *testing.T) {
 	if s.Graph != nil {
 		t.Errorf("graph %v", s.Graph)
 	}
+	if !reflect.DeepEqual(s.Shared, SharedState{}) {
+		t.Errorf("shared %+v", s.Shared)
+	}
 	for _, b := range s.Batches {
 		if b.Joins != nil {
 			t.Errorf("batch %d has joins %+v", b.N, b.Joins)
@@ -177,6 +180,7 @@ func TestV233OldEventsFoldAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(got, "Graph")
+	delete(got, "Shared")
 	for _, b := range got["Batches"].([]any) {
 		b := b.(map[string]any)
 		delete(b, "Joins")

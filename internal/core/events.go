@@ -122,6 +122,7 @@ const (
 	EvJoinStarted         = "join.started"    // v2.33: a graph run needs a join session (JoinStartedData)
 	EvJoinFinished        = "join.finished"   // v2.33: a join session ended (JoinFinishedData)
 	EvContainers          = "containers"      // v2.34: a package's containers changed state (ContainersData)
+	EvShared              = "shared"          // v2.35: the run's shared services changed state, or a package's part of them (SharedData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -141,6 +142,7 @@ var EventTypes = []string{
 	EvLandStale, EvLandFlaky, EvLandBaseRed, EvLandBaseGreen,
 	EvPkgMerged, EvJoinStarted, EvJoinFinished,
 	EvContainers,
+	EvShared,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -368,6 +370,25 @@ type ContainersData struct {
 	Place    int      `json:"place,omitempty"`     // with waiting: the place in the queue
 	Why      string   `json:"why,omitempty"`       // with stopped one of the ContainersWhy*, with failed the error
 	Bytes    int64    `json:"bytes,omitempty"`     // with stopped: the peak
+}
+
+// The states of a run's shared services (SharedData.State).
+const (
+	SharedUp      = "up"      // the services run and are prepared
+	SharedCreated = "created" // what one package needs was made
+	SharedDropped = "dropped" // and removed
+	SharedStopped = "stopped"
+	SharedFailed  = "failed" // the services did not start; with a package, its create or drop failed and they still run
+)
+
+// SharedData is the data of shared (v2.35).
+type SharedData struct {
+	State    string    `json:"state"` // one of the Shared* states
+	Services []string  `json:"services,omitempty"`
+	Project  string    `json:"project,omitempty"` // the compose project
+	Package  PackageID `json:"package,omitempty"` // with created and dropped, and with failed when it is about one package
+	TookMS   int64     `json:"took_ms,omitempty"`
+	Why      string    `json:"why,omitempty"` // with stopped the reason, with failed the error
 }
 
 // SessionStartedData is the data of session.started.

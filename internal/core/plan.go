@@ -173,6 +173,13 @@ const (
 	ServicesAll  = "all"
 )
 
+// OwnPrefix before a service of a services value, as in "own:db", gives the package a server of its own where
+// the run would share one (v2.35 SPEC H3).
+const OwnPrefix = "own:"
+
+// OwnService returns the service that a word of a services value names, and whether it asks for the package's own.
+func OwnService(word string) (service string, own bool) { return strings.CutPrefix(word, OwnPrefix) }
+
 // The memory classes of a lease (v1.4 SPEC §6).
 const (
 	ClassBare  = "bare"
@@ -209,7 +216,7 @@ func (p *Plan) ServicesFor(id PackageID) (services []string, set bool) {
 }
 
 // ServiceClass returns the memory class of a lease: "stack" for a plan without the setting or for "all",
-// "bare" for "none" (or nothing), else "svc:" and the sorted names, such as "svc:db,redis".
+// "bare" for "none" (or nothing), else "svc:" and the sorted names, such as "svc:db,redis". "own:db" counts as db.
 func ServiceClass(services []string, set bool) string {
 	if !set {
 		return ClassStack
@@ -217,7 +224,7 @@ func ServiceClass(services []string, set bool) string {
 	var names []string
 	seen := map[string]bool{}
 	for _, s := range services {
-		s = strings.TrimSpace(s)
+		s, _ = OwnService(strings.TrimSpace(s))
 		switch {
 		case s == ServicesAll:
 			return ClassStack
