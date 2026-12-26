@@ -168,6 +168,9 @@ func (q query) Insights(f core.RunFilter) (core.Insights, error) {
 					s := causes[CauseCheck]
 					s.Count++
 					s.Time += c.Duration + c.Wait
+					if p.Verdict == core.VerdictDone {
+						in.ChecksFixed++
+					}
 				}
 			}
 			if c := pkgCause(p); c != "" {

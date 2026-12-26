@@ -236,8 +236,9 @@ func sampleOverview() core.Overview {
 func sampleQuery() *fakeOvQuery {
 	q := &fakeOvQuery{ov: sampleOverview(),
 		top: []core.PackageRow{{Run: "wgo-20261201-090000", Project: "example-app", Pkg: "1.4", Model: "claude-opus-5-5", Effort: "high",
-			Cost: 7.5, Duration: 20 * time.Minute, Tokens: 9000}},
-		other: core.PackageRow{Cost: 2}}
+			Title: "example-app v1: a demo",
+			Cost:  7.5, Duration: 20 * time.Minute, Tokens: 9000}},
+		other: core.PackageRow{Cost: 2, Packages: 209}}
 	for i := 0; i < 60; i++ {
 		q.runs = append(q.runs, core.RunSummary{ID: fmt.Sprintf("wgo-202612%02d-%06d", 1+i%4, i), Project: "example-app",
 			Plan: "docs/demo", Status: core.RunFinished, Started: day(1).Add(time.Duration(i) * time.Minute),
@@ -433,7 +434,7 @@ func TestOverviewChartsDataAndTables(t *testing.T) {
 	if tl := by["tools"]; strings.Join(tl.Labels, ",") != "Bash,Read,checks (wavego check)" || tl.Series[1].Data[2] != 600 || tl.Series[0].Data[0] != 180 {
 		t.Fatalf("tools %+v", tl)
 	}
-	if e := by["expensive"]; e.Series[0].Data[0] != 7.5 || e.Labels[1] != "other" || e.Series[0].Data[1] != 2 {
+	if e := by["expensive"]; e.Series[0].Data[0] != 7.5 || len(e.Labels) != 1 || e.Note != "The other 209 packages cost $2.00 together." {
 		t.Fatalf("expensive %+v", e)
 	}
 	if m := by["memory"]; m.Labels[0] != "example-app · stack" || m.Series[2].Data[0] != float64(3<<30) {
@@ -460,7 +461,7 @@ func TestOverviewChartsDataAndTables(t *testing.T) {
 		"chart-tools":          {"3 min 0 s", "10 min 0 s"},
 		"chart-checks_slow":    {"make test", "50 s", "1 min 10 s"},
 		"chart-checks_failing": {"make test", ">1<", ">3<"},
-		"chart-expensive":      {"1.4 of wgo-20261201-090000 (claude-opus-5-5, high)", "$7.50", "$2.00"},
+		"chart-expensive":      {"1.4 · example-app v1: a demo", "claude-opus-5-5, high", "$7.50", "$2.00"},
 		"chart-memory":         {"2.0 GiB", "1.0 GiB", "3.0 GiB"},
 		"chart-queue":          {"2 min 0 s"},
 		"chart-outcomes":       {"finished", ">9<", "stopped"},
@@ -604,7 +605,7 @@ func TestOverviewDrillLinks(t *testing.T) {
 		t.Fatalf("package page link %s", u)
 	}
 	runs := block(t, body, "ov-runs")
-	if u := linkWith(t, runs, "wgo-20261201-000000"); u.Path != "/runs/wgo-20261201-000000" {
+	if u := linkWith(t, runs, "demo"); u.Path != "/runs/wgo-20261201-000000" {
 		t.Fatalf("run link %s", u)
 	}
 	if u := linkWith(t, runs, "example-app"); u.Query().Get("q") != "status:stopped project:example-app" {
@@ -923,7 +924,7 @@ func sampleInsights() core.Insights {
 				ForecastDuration: time.Hour, Duration: 90 * time.Minute, Estimate: 2 << 30, Peak: 3 << 30, Basis: 14},
 			{Run: "wgo-20261202-090000", Project: "other-app", Started: day(2), Cost: 4, Duration: 20 * time.Minute},
 		},
-		CostErrMedian: 20, DurationErrMedian: 50,
+		CostErrMedian: 20, DurationErrMedian: 50, ChecksFixed: 2,
 		Causes: []core.CauseStat{{Cause: "check", Count: 3, Cost: 2.5, Time: 10 * time.Minute},
 			{Cause: "pressure", Count: 5, Cost: 1, Time: 2 * time.Minute}},
 		Rework: core.Rework{Cost: 6, Share: 0.2, Sessions: 4, Unknown: 2,
@@ -969,7 +970,7 @@ func TestOverviewInsightsCharts(t *testing.T) {
 	if c := by["accuracy-duration"]; c.Unit != "seconds" || c.Series[0].Data[0] != 3600 || c.Series[1].Data[0] != 5400 {
 		t.Fatalf("accuracy-duration %+v", c)
 	}
-	if c := by["causes"]; c.Labels[0] != "memory pressure stop" || c.Series[0].Data[0] != 5 || c.Labels[1] != "failed check" {
+	if c := by["causes"]; c.Labels[0] != "memory pressure stop" || c.Series[0].Data[0] != 5 || has(c.Labels, "failed check") {
 		t.Fatalf("causes %+v", c)
 	}
 	if c := by["rework"]; c.Unit != "usd" || c.Labels[0] != "example-app" || c.Series[0].Data[0] != 5 {
@@ -993,9 +994,10 @@ func TestOverviewInsightsCharts(t *testing.T) {
 	for id, want := range map[string][]string{
 		"chart-accuracy-cost":     {"$10.00", "$12.00", "+20%", "2.0 GiB", "3.0 GiB", "14 packages", "no forecast", "memory estimate"},
 		"chart-accuracy-duration": {"1 h 0 min", "1 h 30 min", "+50%"},
-		"chart-causes":            {"failed check", "memory pressure stop", ">5<", "$2.50", "10 min 0 s"},
-		"chart-rework":            {"$5.00", "$1.00", "$6.00 in all, 20.0% of all cost, over 4 sessions."},
-		"chart-parallel":          {"1 h 0 min", "3 h 0 min", "5 min 0 s", "3.0 sessions", "4 sessions"},
+		"chart-causes": {"memory pressure stop", ">5<", "$1.00", "2 min 0 s",
+			"2 checks failed and were fixed in the session; 1 more failed in packages that did not finish."},
+		"chart-rework":   {"$5.00", "$1.00", "$6.00 in all, 20.0% of all cost, over 4 sessions."},
+		"chart-parallel": {"1 h 0 min", "3 h 0 min", "5 min 0 s", "3.0 sessions", "4 sessions"},
 	} {
 		b := html.UnescapeString(block(t, body, id))
 		for _, w := range want {
@@ -1033,7 +1035,7 @@ func TestOverviewInsightsTopN(t *testing.T) {
 	for _, c := range j.Charts {
 		switch c.ID {
 		case "causes":
-			if len(c.Labels) != 6 || c.Labels[5] != "other" || c.Series[0].Data[5] != 15+14+13+12+11 {
+			if len(c.Labels) != 6 || c.Labels[5] != "other" || c.Series[0].Data[5] != 14+13+12+11 {
 				t.Fatalf("causes %+v", c)
 			}
 		case "accuracy-cost":

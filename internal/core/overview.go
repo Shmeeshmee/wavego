@@ -92,6 +92,8 @@ type PackageRow struct {
 	Cost          float64
 	Duration      time.Duration
 	Tokens        int64
+	Title         string // the title of its run (v2.28)
+	Packages      int    // of the summed other row only: how many packages it sums (v2.28)
 }
 
 // Container is one container of a package's compose project.

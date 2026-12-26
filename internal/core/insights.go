@@ -64,6 +64,7 @@ type Insights struct {
 	Accuracy                         []AccuracyRow // finished runs, newest first
 	CostErrMedian, DurationErrMedian float64       // per cent, absolute
 	Causes                           []CauseStat
+	ChecksFixed                      int // the failed checks of the cause check whose package was done in the end (v2.28)
 	Rework                           Rework
 	Parallel                         []ParallelRow
 	SpeedupMean                      float64

@@ -19,6 +19,7 @@ type wantIns struct {
 	causes            map[string]core.CauseStat
 	rework, known     float64
 	reworkSessions    int
+	checksFixed       int
 	byProject         map[string]float64
 	parallel          map[string]core.ParallelRow
 	accuracy          map[string]storetest.WideRun
@@ -86,6 +87,9 @@ func wantInsightsOf(ws []storetest.WideRun, keep func(storetest.WideRun) bool, f
 			for _, c := range p.Checks {
 				if !c.OK {
 					add(store.CauseCheck, 1, 0, c.Duration+c.Wait)
+					if p.Verdict == core.PkgDone {
+						w.checksFixed++
+					}
 				}
 			}
 			switch {
@@ -147,6 +151,9 @@ func checkInsights(t *testing.T, name string, q core.Query, ws []storetest.WideR
 		if c.Cause != store.Causes[i] || c.Count != want.Count || !near(c.Cost, want.Cost) || c.Time != want.Time {
 			t.Errorf("%s: cause %+v, want %+v", name, c, want)
 		}
+	}
+	if in.ChecksFixed != w.checksFixed || (name == "all" && w.checksFixed == 0) {
+		t.Errorf("%s: %d failed checks fixed, want %d", name, in.ChecksFixed, w.checksFixed)
 	}
 	rw := in.Rework
 	if !near(rw.Cost, w.rework) || rw.Sessions != w.reworkSessions || rw.Unknown != 0 || !near(rw.Share, w.rework/w.known) ||

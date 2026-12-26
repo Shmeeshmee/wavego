@@ -36,7 +36,7 @@ func TestOverviewCardNewPill(t *testing.T) {
 			}
 		}
 	}
-	if b := block(t, body, "card-cost"); !strings.Contains(b, `class="card-pill card-delta down good"`) || !strings.Contains(b, "▼ -25% better") {
+	if b := block(t, body, "card-cost"); !strings.Contains(b, `class="card-pill card-delta down flat"`) || !strings.Contains(b, "▼ -25%<") {
 		t.Errorf("a card with both values lost its colour: %s", b)
 	}
 	if b := block(t, body, "card-queue"); !strings.Contains(b, `class="card-pill card-delta up bad"`) {
@@ -198,7 +198,7 @@ console.log(JSON.stringify(out));`
 	got := nodeOverview(t, script, f)
 	for _, id := range []string{"tools", "expensive"} {
 		d := got[id].(map[string]any)
-		if d["sets"].(float64) < 1 || d["points"].(float64) < 1 || d["labels"].(float64) < 2 || d["state"] != "drawn" || d["hidden"] != false || d["msg"] != "" {
+		if d["sets"].(float64) < 1 || d["points"].(float64) < 1 || d["labels"].(float64) < 1 || d["state"] != "drawn" || d["hidden"] != false || d["msg"] != "" {
 			t.Errorf("%s: %v", id, d)
 		}
 		e := got[id+"_empty"].(map[string]any)

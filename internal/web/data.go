@@ -1733,12 +1733,12 @@ func waitingTotal(rows []RunRow) *TotalRow {
 		spanCell(countWords(pkgs, "package", "packages")+" to run", 3))
 }
 
-// ovRunsTotal is the total row of the Overview's runs (Run, Project, Plan, Status, Started, Duration,
+// ovRunsTotal is the total row of the Overview's runs (Run, Project, Status, Started, Duration,
 // Packages, Cost): the same as the recent runs of the queue, for the range and filter, times in hours.
 func ovRunsTotal(shown int, t core.Totals) *TotalRow {
 	tok := tokensCell(t.Tokens.Total())
 	tok.Text, tok.Num = tok.Text+" tokens", false
-	return newTotal(t.Rows, shown, "run", "runs", 3).add(
+	return newTotal(t.Rows, shown, "run", "runs", 2).add(
 		textCell(countWords(t.MergedPRs, "pull request", "pull requests")+" merged"),
 		tok,
 		TotalCell{Text: fmtSecs(t.Wall.Seconds()) + " wall, " + fmtSecs(t.Session.Seconds()) + " in sessions", Num: true,

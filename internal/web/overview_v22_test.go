@@ -40,10 +40,9 @@ func TestOverviewCardsLook(t *testing.T) {
 		ovRule(t, css, sel)
 	}
 	for id, want := range map[string][]string{
-		// runs grow: better, green
-		"card-runs": {`class="card-pill card-delta up good"`, ">▲ +50% better<"},
-		// cost falls: better, green
-		"card-cost": {`class="card-pill card-delta down good"`, ">▼ -25% better<"},
+		// more or less, not better or worse: grey, with the arrow (v2.28)
+		"card-runs": {`class="card-pill card-delta up flat"`, ">▲ +50%<"},
+		"card-cost": {`class="card-pill card-delta down flat"`, ">▼ -25%<"},
 		// the queue wait grows: worse, red
 		"card-queue": {`class="card-pill card-delta up bad"`, ">▲ +50% worse<"},
 		// no direction: grey, no arrow

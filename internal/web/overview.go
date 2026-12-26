@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"html/template"
 	"math"
@@ -31,6 +32,27 @@ const (
 	defaultTop    = 10 // series or rows a chart shows before the rest is summed as "other"
 	otherColor    = "#8a8f98"
 )
+
+// The colours of the charts by meaning (v2.28 SPEC S4), the values of style.css: a test keeps them equal. What is
+// neither a project, a model nor a type is drawn in one calm pair, accent and muted.
+const (
+	doneColor   = "#4ade80" // --done: finished, passed
+	failedColor = "#f87171" // --failed: not finished, failed
+	accentColor = "#5cc8f5" // --accent: the value a chart is about
+	mutedColor  = "#9aa6bb" // --muted: what it is compared with
+)
+
+// seriesColors are the colours of models and types, in their fixed order: none is a status or project colour.
+// Next to each other they stay apart for colour-blind readers too, on the page's --surface.
+var seriesColors = [...]string{"#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#9887ef"}
+
+// seriesColor is the colour of the i-th model; past the last one it is the grey of "other", never one again.
+func seriesColor(i int) string {
+	if i < 0 || i >= len(seriesColors) {
+		return otherColor
+	}
+	return seriesColors[i]
+}
 
 // topChoices are the values of a chart's "top N" control.
 var topChoices = []int{5, 10, 25}
@@ -93,11 +115,26 @@ type ovCard struct {
 	Exact string `json:"exact,omitempty"` // the exact figure of a shortened value, shown as its title
 }
 
+// Judged tells whether a change of the card is good or bad, not only more or less: rates and values per unit,
+// where less is better. More cost, tokens or hours is not worse, so every other card's change is grey (v2.28).
+func (c ovCard) Judged() bool {
+	return c.ID == "failure" || c.ID == "per_pr" || c.ID == "queue" || c.ID == "peak"
+}
+
 // ovInsights is the Insights part of the page: its cards and charts, or the sentence that says why there are none.
 type ovInsights struct {
 	Cards  []ovCard
 	Panels []ovPanel
 	Empty  string
+	Causes []ovCause
+}
+
+// ovCause is one cause of /api/overview, failed checks (check) included, which the chart leaves out.
+type ovCause struct {
+	Cause   string  `json:"cause"`
+	Count   int     `json:"count"`
+	Cost    float64 `json:"cost"`
+	Seconds float64 `json:"seconds"`
 }
 
 // ovPanel is one cell of the chart grid: one chart, or two that belong together.
@@ -172,7 +209,10 @@ type ovRuns struct {
 
 // ovRun is one row of the runs table.
 type ovRun struct {
-	ID, Link, Project, ProjectLink, Color, Plan, Status, Badge, Started, Duration, Packages, Cost string
+	ID, Link, Project, ProjectLink, Color, Status, Badge, Duration, Packages, Cost string
+
+	Name    Heading // the title, linking to the run, its id as small print
+	Started Ago
 }
 
 // ---- the request
@@ -399,12 +439,15 @@ type OverviewJSON struct {
 	Empty  string                       `json:"empty,omitempty"`
 	// InsightsEmpty says why the Insights show nothing; their charts and cards are then absent.
 	InsightsEmpty string `json:"insights_empty,omitempty"`
+	// Causes are the causes of a stop, and the failed checks (check), which the chart causes has as its note.
+	Causes []ovCause `json:"causes"`
 }
 
 func overviewJSON(p *OverviewPage) OverviewJSON {
 	j := OverviewJSON{From: p.From, To: p.To, Bucket: p.Bucket, Range: p.Range, Q: p.Q, Problems: p.Problems,
 		Cards: p.Cards, Totals: p.Core.Cards, Projects: p.Core.Projects, Models: p.Core.Models, Empty: p.Empty,
-		Charts: []*ovChart{}, InsightsEmpty: p.Insights.Empty, Facets: core.EmptyFacets()}
+		Charts: []*ovChart{}, InsightsEmpty: p.Insights.Empty, Facets: core.EmptyFacets(),
+		Causes: append([]ovCause{}, p.Insights.Causes...)}
 	for k, vs := range p.Core.Facets {
 		if vs != nil {
 			j.Facets[k] = vs
@@ -433,9 +476,24 @@ func (s *Server) overviewTemplate() (*template.Template, error) {
 		"templates/ov_bar.html", "templates/ov_side.html", "templates/ov_body.html")
 }
 
-// dotClass is the class that gives a dot its colour: p0 to p11 for the project colours of static/overview.css,
-// po for any other.
+// dotClass is the class of static/overview.css that gives a dot its colour: p0 to p11 for the project colours, s0
+// to s5 for those of models and types, one word for a colour by meaning, po for any other.
 func dotClass(c string) string {
+	switch strings.ToLower(c) {
+	case doneColor:
+		return "c-done"
+	case failedColor:
+		return "c-failed"
+	case accentColor:
+		return "c-accent"
+	case mutedColor:
+		return "c-muted"
+	}
+	for i, sc := range seriesColors {
+		if strings.EqualFold(sc, c) {
+			return "s" + strconv.Itoa(i)
+		}
+	}
 	for i, pc := range projectColors {
 		if strings.EqualFold(pc, c) {
 			return "p" + strconv.Itoa(i)
@@ -1036,13 +1094,20 @@ func (o *ovReq) bySeries(ov core.Overview, n int, val func(core.Bucket) map[stri
 		}
 	}
 	keep, rest := topKeys(totals, n)
+	// a model's colour goes by its name among all of the range, so ranking or filtering does not repaint it
+	names := slices.Clone(ov.Models)
+	for k := range totals {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
 	var out []ovSeries
 	for _, k := range keep {
 		s := ovSeries{Name: k, Data: make([]float64, len(ov.Buckets))}
 		if key == "project" {
 			s.Color, s.Link, s.Off = o.color(k), o.toggle("project", k, false), o.toggle("project", k, true)
 		} else {
-			s.Link = o.toggle(key, k, false)
+			s.Color, s.Link = seriesColor(slices.Index(names, k)), o.toggle(key, k, false)
 		}
 		for i, b := range ov.Buckets {
 			s.Data[i] = val(b)[k]
@@ -1074,8 +1139,8 @@ func (o *ovReq) packagesChart(ov core.Overview) *ovChart {
 	c := &ovChart{ID: "packages", Title: "Packages that ended", Kind: "stacked", Unit: "count", Axis: "Period",
 		Empty: "No package ended in this range."}
 	c.Labels, c.Links = o.timeAxis(ov)
-	done := ovSeries{Name: "finished", Data: make([]float64, len(ov.Buckets))}
-	not := ovSeries{Name: "not finished", Data: make([]float64, len(ov.Buckets))}
+	done := ovSeries{Name: "finished", Color: doneColor, Data: make([]float64, len(ov.Buckets))}
+	not := ovSeries{Name: "not finished", Color: failedColor, Data: make([]float64, len(ov.Buckets))}
 	for i, b := range ov.Buckets {
 		done.Data[i], not.Data[i] = float64(b.Done), float64(b.NotDone)
 	}
@@ -1110,8 +1175,8 @@ func (o *ovReq) toolsChart(ov core.Overview) *ovChart {
 		tools = append(tools, t)
 	}
 	sort.SliceStable(tools, func(i, j int) bool { return tools[i].Total > tools[j].Total })
-	tool := ovSeries{Name: "tools"}
-	checks := ovSeries{Name: "checks"}
+	tool := ovSeries{Name: "tools", Color: accentColor}
+	checks := ovSeries{Name: "checks", Color: mutedColor}
 	add := func(label string, d time.Duration, isCheck bool) {
 		c.Labels = append(c.Labels, label)
 		if isCheck {
@@ -1141,8 +1206,8 @@ func (o *ovReq) toolsChart(ov core.Overview) *ovChart {
 func (o *ovReq) checksSlowChart(ov core.Overview) *ovChart {
 	c := &ovChart{ID: "checks_slow", Title: "The slowest checks", Kind: "hbar", Unit: "seconds", Axis: "Check", Top: o.top("checks_slow"),
 		Empty: "No check ran in this range."}
-	mean := ovSeries{Name: "mean"}
-	max := ovSeries{Name: "longest"}
+	mean := ovSeries{Name: "mean", Color: accentColor}
+	max := ovSeries{Name: "longest", Color: mutedColor}
 	var other core.CheckStat
 	var otherSum time.Duration
 	for i, s := range ov.ChecksSlow {
@@ -1171,8 +1236,8 @@ func (o *ovReq) checksSlowChart(ov core.Overview) *ovChart {
 func (o *ovReq) checksFailingChart(ov core.Overview) *ovChart {
 	c := &ovChart{ID: "checks_failing", Title: "The checks that fail most", Kind: "hstacked", Unit: "count", Axis: "Check",
 		Top: o.top("checks_failing"), Empty: "No check failed in this range."}
-	failed := ovSeries{Name: "failed"}
-	passed := ovSeries{Name: "passed"}
+	failed := ovSeries{Name: "failed", Color: failedColor}
+	passed := ovSeries{Name: "passed", Color: doneColor}
 	var of, op int
 	for i, s := range ov.ChecksFailing {
 		if i >= c.Top {
@@ -1217,33 +1282,38 @@ func (o *ovReq) packagesTopChart(rows []core.PackageRow, other core.PackageRow) 
 		}
 		return r.Cost
 	}
-	s := ovSeries{Name: map[string]string{"cost": "cost", "duration": "duration", "tokens": "tokens"}[o.by]}
+	s := ovSeries{Name: map[string]string{"cost": "cost", "duration": "duration", "tokens": "tokens"}[o.by], Color: accentColor}
+	model := ovExtra{Name: "model"}
 	c.Open = []string{}
 	for _, r := range rows {
-		label := string(r.Pkg) + " of " + r.Run
-		if r.Model != "" {
-			label += " (" + r.Model
-			if r.Effort != "" {
-				label += ", " + r.Effort
-			}
-			label += ")"
+		m := r.Model
+		if m != "" && r.Effort != "" {
+			m += ", " + r.Effort
 		}
-		c.Labels = append(c.Labels, label)
+		model.Cells = append(model.Cells, m)
+		c.Labels = append(c.Labels, string(r.Pkg)+" · "+cmp.Or(r.Title, r.Run))
 		c.Links = append(c.Links, o.toggle("pkg", string(r.Pkg), false))
 		c.Open = append(c.Open, "/runs/"+url.PathEscape(r.Run)+"/"+url.PathEscape(string(r.Pkg)))
 		s.Data = append(s.Data, val(r))
 	}
 	if v := val(other); v != 0 {
-		c.Labels = append(c.Labels, "other")
-		c.Links = append(c.Links, "")
-		c.Open = append(c.Open, "")
-		s.Data = append(s.Data, v)
+		c.Note = othersNote(o.by, other.Packages, fmtUnit(unit, v))
 	}
 	c.Series = []ovSeries{s}
+	c.Extra = []ovExtra{model}
 	for _, b := range []struct{ key, label string }{{"cost", "by cost"}, {"duration", "by duration"}, {"tokens", "by tokens"}} {
 		c.Modes = append(c.Modes, ovLink{Label: b.label, Link: o.link("by", b.key), Here: o.by == b.key})
 	}
 	return c
+}
+
+// othersNote says what the packages under the shown ones come to; as a bar their sum would flatten every other.
+func othersNote(by string, n int, sum string) string {
+	verb := map[string]string{"cost": "cost", "duration": "took", "tokens": "used"}[by]
+	if n == 1 {
+		return "The other package " + verb + " " + sum + "."
+	}
+	return "The other " + fmtInt(int64(n)) + " packages " + verb + " " + sum + " together."
 }
 
 func (o *ovReq) memoryChart(ov core.Overview) *ovChart {
@@ -1251,9 +1321,9 @@ func (o *ovReq) memoryChart(ov core.Overview) *ovChart {
 		Empty: "No memory was measured in this range."}
 	mem := append([]core.MemStat(nil), ov.Memory...)
 	sort.SliceStable(mem, func(i, j int) bool { return mem[i].MaxPeak > mem[j].MaxPeak })
-	est := ovSeries{Name: "estimate"}
-	mean := ovSeries{Name: "mean peak"}
-	max := ovSeries{Name: "highest peak"}
+	est := ovSeries{Name: "estimate", Color: mutedColor}
+	mean := ovSeries{Name: "mean peak", Color: accentColor}
+	max := ovSeries{Name: "highest peak", Color: seriesColors[5]}
 	var other core.MemStat
 	var sumEst, sumMean float64
 	for i, m := range mem {
@@ -1291,7 +1361,7 @@ func (o *ovReq) queueChart(ov core.Overview) *ovChart {
 	c := &ovChart{ID: "queue", Title: "Mean queue wait", Kind: "line", Unit: "seconds", Axis: "Period",
 		Empty: "No package waited in the queue in this range."}
 	c.Labels, c.Links = o.timeAxis(ov)
-	s := ovSeries{Name: "mean wait", Data: make([]float64, len(ov.Buckets))}
+	s := ovSeries{Name: "mean wait", Color: accentColor, Data: make([]float64, len(ov.Buckets))}
 	for i, b := range ov.Buckets {
 		s.Data[i] = b.QueueWaitMean.Seconds()
 	}
@@ -1310,7 +1380,7 @@ func (o *ovReq) outcomesChart(ov core.Overview) *ovChart {
 		}
 	}
 	sort.Strings(extra)
-	s := ovSeries{Name: "runs"}
+	s := ovSeries{Name: "runs", Color: accentColor}
 	for _, k := range append(keys, extra...) {
 		c.Labels = append(c.Labels, k)
 		c.Links = append(c.Links, o.toggle("status", k, false))
@@ -1373,6 +1443,9 @@ func (o *ovReq) insights(q core.Query, diff bool) ovInsights {
 	}}
 	if budgets {
 		out.Panels = append(out.Panels, ovPanel{ID: "inlined", Title: "Inlined and never used", Charts: []*ovChart{o.inlinedChart(bs)}})
+	}
+	for _, c := range in.Causes {
+		out.Causes = append(out.Causes, ovCause{c.Cause, c.Count, c.Cost, c.Time.Seconds()})
 	}
 	for _, m := range in.Models {
 		o.types = append(o.types, m.Type)
@@ -1512,7 +1585,7 @@ func runLink(run string) string { return "/runs/" + url.PathEscape(run) }
 func (o *ovReq) accuracyCostChart(in core.Insights) *ovChart {
 	c := &ovChart{ID: "accuracy-cost", Title: "Cost: forecast and actual, newest runs", Kind: "bar", Unit: "usd", Axis: "Run",
 		Top: o.top("accuracy-cost"), Empty: "No run finished in this range."}
-	fc, ac := ovSeries{Name: "forecast"}, ovSeries{Name: "actual"}
+	fc, ac := ovSeries{Name: "forecast", Color: mutedColor}, ovSeries{Name: "actual", Color: accentColor}
 	e := ovExtra{Name: "actual against forecast"}
 	est, peak := ovExtra{Name: "memory estimate"}, ovExtra{Name: "memory peak"}
 	basis := ovExtra{Name: "forecast based on"}
@@ -1543,7 +1616,7 @@ func fmtEstimate(n int64) string {
 func (o *ovReq) accuracyDurationChart(in core.Insights) *ovChart {
 	c := &ovChart{ID: "accuracy-duration", Title: "Duration: forecast and actual, newest runs", Kind: "bar", Unit: "seconds", Axis: "Run",
 		Top: o.top("accuracy-duration"), Empty: "No run finished in this range."}
-	fc, ac := ovSeries{Name: "forecast"}, ovSeries{Name: "actual"}
+	fc, ac := ovSeries{Name: "forecast", Color: mutedColor}, ovSeries{Name: "actual", Color: accentColor}
 	e := ovExtra{Name: "actual against forecast"}
 	for _, a := range newest(in.Accuracy, c.Top) {
 		c.Labels = append(c.Labels, a.Run)
@@ -1559,9 +1632,16 @@ func (o *ovReq) accuracyDurationChart(in core.Insights) *ovChart {
 func (o *ovReq) causesChart(in core.Insights) *ovChart {
 	c := &ovChart{ID: "causes", Title: "Why packages stop", Kind: "hbar", Unit: "count", Axis: "Cause", Top: o.top("causes"),
 		Empty: "No package stopped in this range."}
-	causes := append([]core.CauseStat(nil), in.Causes...)
+	var causes []core.CauseStat
+	for _, s := range in.Causes {
+		if s.Cause == store.CauseCheck { // the session goes on after one: no stop
+			c.Note = failedChecksNote(s.Count, in.ChecksFixed)
+			continue
+		}
+		causes = append(causes, s)
+	}
 	sort.SliceStable(causes, func(i, j int) bool { return causes[i].Count > causes[j].Count })
-	n := ovSeries{Name: "stops"}
+	n := ovSeries{Name: "stops", Color: accentColor}
 	cost, tm := ovExtra{Name: "cost"}, ovExtra{Name: "time"}
 	var other core.CauseStat
 	for i, s := range causes {
@@ -1585,11 +1665,32 @@ func (o *ovReq) causesChart(in core.Insights) *ovChart {
 	return c
 }
 
+// failedChecksNote says how many checks failed, and how many of them in packages that were done in the end.
+func failedChecksNote(failed, fixed int) string {
+	left := failed - fixed
+	checks := func(n int) string { return plural(n, "check") + " failed" }
+	switch {
+	case failed <= 0:
+		return ""
+	case left <= 0 && failed == 1:
+		return "1 check failed and was fixed in the session."
+	case left <= 0:
+		return checks(failed) + " and were fixed in the session."
+	case fixed <= 0:
+		return checks(failed) + " in packages that did not finish."
+	}
+	was := " and were"
+	if fixed == 1 {
+		was = " and was"
+	}
+	return checks(fixed) + was + " fixed in the session; " + fmtInt(int64(left)) + " more failed in packages that did not finish."
+}
+
 func (o *ovReq) reworkChart(in core.Insights) *ovChart {
 	c := &ovChart{ID: "rework", Title: "Cost of rework, by project", Kind: "hbar", Unit: "usd", Axis: "Project", Top: o.top("rework"),
 		Empty: "No session was spent again on a package in this range."}
 	keep, rest := topKeys(in.Rework.ByProject, c.Top)
-	s := ovSeries{Name: "rework"}
+	s := ovSeries{Name: "rework", Color: accentColor}
 	for _, p := range keep {
 		c.Labels = append(c.Labels, p)
 		c.Links = append(c.Links, o.toggle("project", p, false))
@@ -1616,7 +1717,8 @@ func (o *ovReq) reworkChart(in core.Insights) *ovChart {
 func (o *ovReq) parallelChart(in core.Insights) *ovChart {
 	c := &ovChart{ID: "parallel", Title: "Wall time, session time and queue wait, newest runs", Kind: "bar", Unit: "seconds", Axis: "Run",
 		Top: o.top("parallel"), Empty: "No run finished in this range."}
-	wall, sess, wait := ovSeries{Name: "wall time"}, ovSeries{Name: "session time"}, ovSeries{Name: "queue wait"}
+	wall, sess, wait := ovSeries{Name: "wall time", Color: accentColor}, ovSeries{Name: "session time", Color: mutedColor},
+		ovSeries{Name: "queue wait", Color: seriesColors[5]}
 	mean, max := ovExtra{Name: "mean sessions at once"}, ovExtra{Name: "most sessions at once"}
 	for _, r := range newest(in.Parallel, c.Top) {
 		c.Labels = append(c.Labels, r.Run)
@@ -1655,7 +1757,7 @@ func (o *ovReq) modelsChart(in core.Insights) *ovChart {
 		}
 		return rows[i].Type < rows[j].Type
 	})
-	mean, median := ovSeries{Name: "mean cost"}, ovSeries{Name: "median cost"}
+	mean, median := ovSeries{Name: "mean cost", Color: seriesColors[0]}, ovSeries{Name: "median cost", Color: seriesColors[1]}
 	pk, first := ovExtra{Name: "packages"}, ovExtra{Name: "finished on the first session"}
 	dur, turns, sample := ovExtra{Name: "mean duration"}, ovExtra{Name: "mean turns"}, ovExtra{Name: "sample"}
 	for i, m := range rows {
@@ -1699,7 +1801,7 @@ func (o *ovReq) contextChart(in core.Insights) *ovChart {
 		Top: o.top("context"), Empty: "No package of this range has its turns recorded."}
 	rows := append([]core.ContextRow(nil), in.Context...)
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Cost > rows[j].Cost })
-	per := ovSeries{Name: "context per turn"}
+	per := ovSeries{Name: "context per turn", Color: accentColor}
 	turns, cost := ovExtra{Name: "turns"}, ovExtra{Name: "cost"}
 	model, typ := ovExtra{Name: "model"}, ovExtra{Name: "type"}
 	c.Open = []string{}
@@ -1792,7 +1894,7 @@ func (o *ovReq) runsTable(rows []core.RunSummary, totals core.Totals) ovRuns {
 	total := totals.Rows
 	t := ovRuns{}
 	for _, h := range []struct{ label, key string }{
-		{"Run", ""}, {"Project", ""}, {"Plan", ""}, {"Status", ""}, {"Started", "start"}, {"Duration", "duration"},
+		{"Run", ""}, {"Project", ""}, {"Status", ""}, {"Started", "start"}, {"Duration", "duration"},
 		{"Packages", "packages"}, {"Cost", "cost"},
 	} {
 		l := ovLink{Label: h.label}
@@ -1814,13 +1916,10 @@ func (o *ovReq) runsTable(rows []core.RunSummary, totals core.Totals) ovRuns {
 		t.Head = append(t.Head, l)
 	}
 	for _, r := range rows {
-		plan := r.Plan
-		if plan == "" {
-			plan = r.Feature
-		}
-		row := ovRun{ID: r.ID, Link: "/runs/" + url.PathEscape(r.ID), Project: r.Project, ProjectLink: o.toggle("project", r.Project, false),
-			Color: o.color(r.Project), Plan: plan, Status: r.Status, Badge: badgeOf(r.Status),
-			Started: fmtTime(r.Started), Packages: fmt.Sprintf("%d of %d done", r.Done, r.Packages), Cost: fmtUSD(r.Usage.CostUSD)}
+		link := runLink(r.ID)
+		row := ovRun{ID: r.ID, Link: link, Name: Heading{Title: runTitle(r), Sub: r.ID, URL: link}, Project: r.Project, ProjectLink: o.toggle("project", r.Project, false),
+			Color: o.color(r.Project), Status: r.Status, Badge: badgeOf(r.Status),
+			Started: agoAt(r.Started, o.now, o.loc), Packages: fmt.Sprintf("%d of %d done", r.Done, r.Packages), Cost: fmtUSD(r.Usage.CostUSD)}
 		end := r.Ended
 		if end.IsZero() {
 			end = o.now
@@ -1879,7 +1978,7 @@ func budgetsOf(q core.Query, f core.RunFilter) (store.Budgets, bool) {
 func (o *ovReq) budgetChart(b store.Budgets) *ovChart {
 	c := &ovChart{ID: "budget", Title: "Turns against budget", Kind: "hbar", Unit: "count", Axis: "Package",
 		Empty: "No package of this range went past its turn budget."}
-	turns, budget := ovSeries{Name: "turns"}, ovSeries{Name: "budget"}
+	turns, budget := ovSeries{Name: "turns", Color: accentColor}, ovSeries{Name: "budget", Color: mutedColor}
 	over, wrapped := ovExtra{Name: "over by"}, ovExtra{Name: "wrapped up"}
 	c.Open = []string{}
 	for _, r := range b.Over {
@@ -1926,7 +2025,7 @@ func (o *ovReq) inlinedChart(b store.Budgets) *ovChart {
 	for _, r := range b.Inlined {
 		projects[r.Project] = true
 	}
-	inlined, unused := ovSeries{Name: "times inlined"}, ovSeries{Name: "times unused"}
+	inlined, unused := ovSeries{Name: "times inlined", Color: mutedColor}, ovSeries{Name: "times unused", Color: accentColor}
 	for _, r := range b.Inlined {
 		label, link := r.File, ""
 		if len(projects) > 1 {
