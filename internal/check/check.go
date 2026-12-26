@@ -53,11 +53,17 @@ type Options struct {
 
 	// Mem is the memory cap of the command in bytes, in its own systemd user scope; 0: no cap (v2.7).
 	Mem int64
+
+	// Services are the compose services the command needs; nil: none, and nothing about containers happens (v2.34).
+	Services *Services
+
+	env []string // more variables for the command, from Services (v2.35)
 }
 
 // Run runs o.Argv with its output captured to a log, prints one line when it passes and the status line, the
 // last o.Tail lines and the log path when it fails, records a check.finished event, and returns the command's
-// exit status.
+// exit status. With o.Services it first gets a container lease and starts them, after the check slot; when there is
+// no room for them in time it returns ExitWaiting and prints one line.
 func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 	if len(o.Argv) == 0 {
 		fmt.Fprintln(stdout, "FAIL wavego check: no command given; usage: wavego check -- <command>...")
@@ -70,6 +76,12 @@ func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 	tail := o.Tail
 	if tail == 0 {
 		tail = DefaultTail
+	}
+	if o.Services != nil {
+		if err := o.Services.refused(); err != nil {
+			fmt.Fprintf(stdout, "FAIL %s: %v\n", name, err)
+			return core.ExitUsage
+		}
 	}
 
 	logFile, err := openLog(o.PkgDir, name)
@@ -90,10 +102,31 @@ func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 		}
 	}
 
+	var use *servicesUse
+	if o.Services != nil {
+		var err error
+		use, err = o.Services.start(ctx, o.Run, logFile, func(e core.Event) { send(o, e, stdout) })
+		if err != nil {
+			return servicesFailed(o, name, logFile, wait, err, stdout)
+		}
+		if o.Services.Fresh && use.shared == nil {
+			fmt.Fprintln(stdout, "wavego check: warning: --fresh changed nothing: the check uses no shared service")
+		}
+		o.env = use.env
+	}
+
 	start := time.Now()
 	res := runCmd(ctx, o, logFile)
-	exit, startErr := res.exit, res.startErr
 	elapsed := time.Since(start)
+	if use != nil {
+		if ctx.Err() != nil {
+			res = cmdResult{exit: core.ExitInterrupted, memCap: res.memCap}
+		}
+		if err := use.leave(ctx.Err() == nil); err != nil {
+			fmt.Fprintf(stdout, "wavego check: warning: %v\n", err)
+		}
+	}
+	exit, startErr := res.exit, res.startErr
 	secs := int64(elapsed.Round(time.Second) / time.Second)
 	if startErr != "" {
 		fmt.Fprintln(logFile, startErr)
@@ -126,6 +159,30 @@ func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 	return exit
 }
 
+// servicesFailed ends a check whose command did not run because of its services, and returns its exit status.
+func servicesFailed(o Options, name string, logFile *os.File, wait time.Duration, err error, stdout io.Writer) int {
+	var w waitingError
+	if errors.As(err, &w) {
+		_ = logFile.Close()
+		_ = os.Remove(logFile.Name()) // nothing ran: the next call is the check
+		fmt.Fprintln(stdout, w.line)
+		return ExitWaiting
+	}
+	exit, line := core.ExitStopped, fmt.Sprintf("FAIL %s: the services did not start: %v", name, err)
+	var f fileError
+	if errors.As(err, &f) {
+		line = fmt.Sprintf("FAIL %s: %v", name, err)
+	}
+	if errors.Is(err, errInterrupted) {
+		exit, line = core.ExitInterrupted, fmt.Sprintf("FAIL %s: interrupted before the command ran", name)
+	}
+	fmt.Fprintln(logFile, line)
+	_ = logFile.Close()
+	record(o, core.CheckFinishedData{Name: name, Exit: exit, Log: logFile.Name(), WaitMS: wait.Milliseconds()}, stdout)
+	fmt.Fprintf(stdout, "%s\nlog: %s\n", line, logFile.Name())
+	return exit
+}
+
 // cmdResult is how a check's command ended.
 type cmdResult struct {
 	exit     int
@@ -140,8 +197,8 @@ type cmdResult struct {
 // why.
 func runCmd(ctx context.Context, o Options, w io.Writer) cmdResult {
 	argv := o.Argv
-	env := session.Env(limitEnv(os.Environ(), o.Procs), o.Run)
-	setEnv := o.Procs > 0 || len(o.Run.Path) > 0
+	env := session.Env(limitEnv(append(os.Environ(), o.env...), o.Procs), o.Run)
+	setEnv := o.Procs > 0 || len(o.Run.Path) > 0 || len(o.env) > 0
 	unit, memCap := "", int64(0)
 	if o.Mem > 0 {
 		// A command that cannot be started fails as without a scope, before one is made for it.
@@ -160,6 +217,11 @@ func runCmd(ctx context.Context, o Options, w io.Writer) cmdResult {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdout = w
 	cmd.Stderr = w
+	if o.Services != nil {
+		// The check outlives an interrupt to let go of its containers, so the command is told to end first.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = cancelledWait
+	}
 	if setEnv {
 		cmd.Env = env
 	}
@@ -277,10 +339,13 @@ func Slug(name string) string {
 	return s
 }
 
-// record sends the check.finished event to o.Emit, or appends it to <PkgDir>/checks/events.jsonl, or drops it
-// when there is neither.
+// record sends the check.finished event.
 func record(o Options, d core.CheckFinishedData, stdout io.Writer) {
-	ev := core.NewEvent(core.EvCheckFinished, d)
+	send(o, core.NewEvent(core.EvCheckFinished, d), stdout)
+}
+
+// send gives ev to o.Emit, or appends it to <PkgDir>/checks/events.jsonl, or drops it when there is neither.
+func send(o Options, ev core.Event, stdout io.Writer) {
 	ev.Time = time.Now().UTC()
 	if o.Emit != nil {
 		o.Emit(ev)

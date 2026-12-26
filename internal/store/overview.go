@@ -213,7 +213,7 @@ func cards(es []entry, from, to time.Time, bk buckets) core.Cards {
 			if p.Peak > c.PeakBytes {
 				c.PeakBytes = p.Peak
 			}
-			if !isIntegration(p.ID) {
+			if !p.session() {
 				switch {
 				case pkgDone(p.Verdict):
 					c.PackagesDone++
@@ -231,7 +231,7 @@ func cards(es []entry, from, to time.Time, bk buckets) core.Cards {
 				b.Cost[l.Project] += p.Usage.CostUSD
 			}
 			modelTokens(p, func(m string, n int64) { b.Tokens[m] += n })
-			if !isIntegration(p.ID) {
+			if !p.session() {
 				switch {
 				case pkgDone(p.Verdict):
 					b.Done++

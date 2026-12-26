@@ -14,8 +14,9 @@ type runView struct {
 	remove         *Removable
 	removed        bool // the run was taken off the board
 	forecast       func() *ForecastView
-	pkgTitle       string // the package page: the package's title in its plan
-	run            RunRow // the package page: the run it is of
+	graph          *RunGraph // the run page: the graph of a run whose packages wait on each other (rungraph.go)
+	pkgTitle       string    // the package page: the package's title in its plan
+	run            RunRow    // the package page: the run it is of
 }
 
 // runView gathers the view of a run for its page.
@@ -96,7 +97,9 @@ func (p RunPage) Forecast() *ForecastView {
 // Heading is the package's: its run's project, its id and title, and its run as the small print.
 func (p PkgPage) Heading() Heading {
 	h := Heading{Project: cmp.Or(p.Project, p.view.run.Project), Title: p.Pkg.ID, Sub: p.RunID}
-	if p.view.pkgTitle != "" {
+	if p.Pkg.Label != "" {
+		h.Title = p.Pkg.Label
+	} else if p.view.pkgTitle != "" {
 		h.Title += " " + p.view.pkgTitle
 	}
 	return h

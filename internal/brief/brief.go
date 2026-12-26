@@ -12,6 +12,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	sharedsvc "github.com/Shmeeshmee/wavego/internal/shared"
 )
 
 //go:embed runner.md
@@ -42,6 +43,14 @@ type PackageInput struct {
 	// NoteFromOwner is the note of `wavego resume --note` (v2.12 SPEC Q5), given to every session the resume
 	// starts or continues under "A note from the owner"; "" for none.
 	NoteFromOwner string
+
+	// SessionContainers is containers.mode = "session": the session starts its services itself and keeps them
+	// (v2.34 SPEC C4). False, the default mode: they run only while a check needs them.
+	SessionContainers bool
+
+	// Shared is the repository's services.conf when this run shares services (v2.35 SPEC H1); nil: it shares
+	// none, also where Docker Compose is too old for it. It is not used with SessionContainers.
+	Shared *sharedsvc.File
 }
 
 // ContinueInfo is what the "Continue from here" section of a continued package's brief says (v2.5 SPEC §3).
@@ -205,7 +214,7 @@ func Package(in PackageInput) (Output, error) {
 
 	// The services rule, only for a plan that uses the setting (v1.4 SPEC §6).
 	if svc, set := in.Plan.ServicesFor(in.Pkg.ID); set {
-		part(ServicesRule(svc))
+		part(ServicesRule(svc, in.SessionContainers, in.Shared))
 	}
 
 	if in.NoProgress {
@@ -263,39 +272,6 @@ func Package(in PackageInput) (Output, error) {
 	return Output{Brief: text, Prompt: prompt(in), Bytes: len(text) - len(reads.text), Biggest: biggest(sizes),
 		Inlined: reads.inlined, Outlined: reads.outlined, Missing: reads.missing, BytesWithInlined: len(text),
 		SharedBytes: shared}, nil
-}
-
-// ServicesRule is the brief's one rule on what a session may start with Docker: nothing for "none", the
-// whole stack for "all", else exactly the named services of the repository's compose file, always in the
-// worktree's own compose project.
-func ServicesRule(services []string) string {
-	var names []string
-	all := false
-	for _, s := range services {
-		switch s {
-		case core.ServicesAll:
-			all = true
-		case core.ServicesNone, "":
-		default:
-			names = append(names, s)
-		}
-	}
-	const head = "## Services\n\n"
-	switch {
-	case all:
-		return head + "You may start the whole stack of the repository's compose file, in this worktree's own compose " +
-			"project: run `docker compose up -d` from the worktree, never from another checkout."
-	case len(names) == 0:
-		return head + "Start no container: no `docker compose up`, no `docker run`. This package needs none; tests " +
-			"that need a service are out of its scope, so say so in the report instead."
-	}
-	quoted := make([]string, len(names))
-	for i, n := range names {
-		quoted[i] = "`" + n + "`"
-	}
-	return head + fmt.Sprintf("You may start exactly these services of the repository's compose file: %s, in this "+
-		"worktree's own compose project: run `docker compose up -d %s` from the worktree. Start nothing else, no "+
-		"other service and no `docker run`.", strings.Join(quoted, ", "), strings.Join(names, " "))
 }
 
 // biggest returns the part with the most bytes; a tie goes to the earlier part of the brief.
@@ -416,6 +392,12 @@ type IntegrationInput struct {
 
 	// NoteFromOwner is the note of the resume that runs the integration again (v2.12 SPEC Q5); "" for none.
 	NoteFromOwner string
+
+	// Finish is set for the finishing session of a graph run, whose packages are merged already (v2.33 SPEC G3).
+	Finish *Finishing
+
+	SessionContainers bool            // as in PackageInput
+	Shared            *sharedsvc.File // as in PackageInput
 }
 
 // Integration builds the prompt of a batch's integration session: a header with the absolute report paths,
@@ -455,7 +437,7 @@ func Integration(in IntegrationInput) (string, error) {
 	fmt.Fprintf(&h, "- Write the batch report to: `%s` (it must contain `STATUS: done` on its own line when the "+
 		"batch is integrated; your final message is the whole report)\n", in.ReportPath)
 	if svc, set := plan.IntegrationServices(in.Plan); set {
-		h.WriteString("\n" + ServicesRule(svc) + "\n")
+		h.WriteString("\n" + ServicesRule(svc, in.SessionContainers, in.Shared) + "\n")
 	}
 	if len(in.Digests) > 0 {
 		h.WriteString("\n## Digests of the reports\n\nEach package's `STATUS`, `COMMIT`, `integration:` and " +
@@ -472,6 +454,9 @@ func Integration(in IntegrationInput) (string, error) {
 			}
 			fmt.Fprintf(&h, "\n### %s (`%s`)\n\n````\n%s\n````\n", id, p, d)
 		}
+	}
+	if in.Finish != nil {
+		h.WriteString("\n" + in.Finish.section())
 	}
 	if note := OwnerNote(in.NoteFromOwner); note != "" {
 		h.WriteString("\n" + note + "\n")

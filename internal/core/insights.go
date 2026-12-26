@@ -20,7 +20,8 @@ type Timeline struct {
 type TimelineRow struct {
 	Pkg     PackageID // "batch-<n>" for an integration
 	Batch   int
-	Kind    string // "package" | "integration"
+	Kind    string // "package" | "integration" | "shared" (store.RowShared, no package)
+	Label   string // a graph run's own sessions, of kind integration: "join 1", "finish" (v2.33); else empty
 	Verdict string // empty while it has not ended
 	Spans   []Span
 }
@@ -33,7 +34,7 @@ const (
 
 // Span is one stretch of a timeline row in one state.
 type Span struct {
-	State      string // "queued" | "running" | "checking" | "paused" | "ci" | "merging"
+	State      string // "queued" | "running" | "checking" | "paused" | "ci" | "merging" | "containers-wait" | "containers-up"
 	Start, End time.Time
 	Label      string // a check's name; a session's number when resumed
 	OK         bool   // a check's result; true for the others

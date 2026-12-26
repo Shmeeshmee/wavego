@@ -2,6 +2,7 @@
 
 ```
 wavego init <plan-dir> [--prefix P] [--title T]          write a small working plan to start from
+wavego init --services                                   write a first .wavego/services.conf from the compose file
 wavego run <plan> --all | <pkg>... [--then <pkg>...]     start a run (--prepare: from a plan only written)
 wavego plan put|list|show|export|remove [<name>]         plans kept outside the repository, run by name
 wavego resume [<plan>|<run-id>] [--unhold <pkg>...]      continue a stopped run (--unhold: release a hold)
@@ -15,11 +16,11 @@ wavego status [<plan>|<run-id>] [--watch] [--json] [--all]  runs going and waiti
 wavego watch [<plan>|<run-id>] [--once] [--every 2s]    live view in the terminal; q leaves
 wavego report [<run-id>] [--summary] [--mark-read]       the run report, also mid-run
 wavego trace [<run-id>] [--package P]                    timeline in the terminal
-wavego logs <run-id> <pkg|batch-N> [-f] [--raw] [--from N]
+wavego logs <run-id> <pkg|batch-N|join-K> [-f] [--raw] [--from N]
 wavego queue                                             what runs, what waits, and why
 wavego questions [--all] [--json]                        the open questions: what waits on you, defaults to review
 wavego answer <id> [--confirm | --overrule] [<text> | -]  answer a question (- reads standard input)
-wavego check [--name N] [--tail N] [--no-slot] -- <command>...  quiet check wrapper
+wavego check [--name N] [--tail N] [--no-slot] [--services A,B [--hold D] [--fresh]] -- <command>...  quiet check wrapper
 wavego serve [--addr 127.0.0.1:7878] [--open] [--remote <host:port> [--public <host[:port]>]]  the web page (--remote: for paired phones, TLS)
 wavego pair [--list | --remove <name>]                   pair a phone with the page's remote listener
 wavego mcp                                               MCP server on stdio
@@ -51,6 +52,22 @@ it. `resume` takes `--max`, `--detach`, `--dry-run`, `--no-push`, `--timeout`, `
 `--trust-git`, `--reload-plan`, `--unhold`, `--budget` and `--note <text>` (a note for the sessions of this resume, see
 "Questions"). `resume`, `rollback` and `run --after` also work when wavego is started from a linked worktree.
 
+**Graph plans** (RUN.tsv with an `after` column; [DESIGN.md](DESIGN.md#graph-runs)). `wavego run <plan> <pkg>...` takes a
+part of the plan, and refuses a package whose `after` is not among them or their own, with the ids to add; `--then`
+adds its packages to the same graph; `--pr batch` is refused. `run --dry-run` prints the start order with each
+package's score, the longest chain with its time, how many packages can run at once, and the time at the session limit
+(`--max`, at most `memory.max_sessions`). `wavego plan put` prints the longest chain and how many can run at once.
+`status` and `watch` say "2 of 6 packages merged" and, per package, what it waits on, that it waits for its merge, and
+how many it holds up; join sessions and the finishing session are rows named `join 1` and `finish`, whose logs are
+`wavego logs <run-id> join-1` and `batch-1`. `status --json` has per package `waits_on`, `holds_up`, `merged` and
+`merged_at`, and per batch `joins` (`k`, `status`, `why`: `conflict`, `check` or `notes`, `reason`, `packages`,
+`pre_head`, `head`, `session`).
+
+In a run of a graph plan, `rollback` goes back to the commit before the run and refuses
+`--batch 2` or higher: single joins cannot be undone. The next `resume` merges the finished packages again without
+running them. A `resume` refuses when the row of a package that has started is changed or gone in RUN.tsv; rows of
+packages that have not started may change.
+
 What `--detach` starts (`run`, `resume`, `land`) runs in a systemd user service of its own and the start message names
 it, `(unit wavego-<run-id>)`; without a user manager it starts as a plain background process, the message gives its
 `(pid N)` and a warning says that it stops if the starter's unit stops. See [Detached runs](DESIGN.md#detached-runs).
@@ -70,7 +87,9 @@ nothing has failed, and no triage is started. "Left to do" in the report gives t
 --unhold 1.1` (or `--unhold all`) releases the hold of those packages of the run and goes on; an id that is not a
 package of the run is refused by name. The release is recorded as a `pkg.unheld` event, so a later resume does not
 stop for it again, even with `--reload-plan`. RUN.tsv is not changed. `unhold` on a run that is not stopped by a
-hold resumes it as usual, and the released holds apply when their batch comes.
+hold resumes it as usual, and the released holds apply when their batch comes. In a graph run a held package keeps
+only itself and what waits on it from starting: the rest is run and merged first, then the run stops "on hold before
+2.1".
 
 Flags of `land`: `--pr N` (repeatable), `--all`, `--reviewed` (the owner's say-so, below), `--note <text>` (the owner's words for every fix session, under
 "A note from the owner" in its brief, at most 2000 characters; [Landing](LANDING.md)), `--dry-run`, `--no-merge`, `--detach`, `--max N` and `--budget D`,
@@ -177,6 +196,53 @@ tests), which integrations and the last package run. A plan names the set in eac
 An older command form also works: `wavego <plan> --all --max N --headless` is `wavego run <plan> --all --max N`
 (`--headless` does nothing), and `wavego <plan> --resume-batches` is `wavego resume <plan>`.
 
+### Services of a check
+
+`wavego check --services db,cache -- <command>` runs a command that needs containers. They run while a check needs
+them, not for the whole session ([why](DESIGN.md#two-budgets-sessions-and-containers)).
+
+- It takes a check slot, then a **lease** for the containers, starts exactly these services of the worktree's own
+  compose project, waits until they are healthy (running, for one without a health check), runs the command and
+  prints as usual. Services that already run are used as they are. `--services all` is the whole compose file.
+- A service the plan's [`services`](PLAN_FORMAT.md#services) does not allow the package is refused, with what it may
+  start. That, a flag without a name and a bad `--hold` exit with status 2.
+- **Status 75**: no room within [`containers.wait`](SETTINGS.md#settings). One line, such as
+  `waiting for containers: place 2 of 3, about 3 min; run the same command again`. It is not a failed check: run
+  the same command again. The place is kept for 5 minutes.
+- Services that are not healthy within `containers.start` fail the check, with the last 20 log lines of each.
+- After the command the stack stays up, **idle**, for the next check. It is stopped (not removed, the data stays)
+  after `containers.idle`, or at once when another request does not fit. `--hold 10m` (at most 30m, inside a session
+  only) keeps it up for work by hand; a held stack is not stopped for others.
+- Outside a session the check owns the lease and stops the containers at the end, unless some ran before.
+- With `containers.mode = "session"` there is no lease and no waiting: the check starts what does not run, and it
+  stays up.
+
+`wavego queue` adds a `containers:` line with the tables CONTAINERS (testing, idle, held) and WAITING FOR CONTAINERS.
+`status` and `watch` say which package waits for containers or has them up; `status` has a `containers:` line, and
+`status --json` per package `containers` (`state`, `since`, `services`, `waited_ms`, `up_ms`, `peak_bytes`). The run
+report has a "Containers" table: per package the time waited and up and the peak, and the total. `wavego doctor`'s
+`compose` line says whether `docker compose` can do this and how many stacks fit now.
+
+**Shared services.** What [`.wavego/services.conf`](SETUP.md#sharing-a-database-between-packages) shares runs once
+for a run. In a session of such a run the check takes no lease of its own for them: it starts the server when it is
+not up (with `prepare`), runs the package's `create` at its first use, sets the file's `env` variables and runs the
+command. The database stays for later checks; `--fresh` (only with `--services`) runs `drop` and `create` first. A
+package's own services (`own:db` in the plan, or not shared) go as above, in the same call too. `--services own:db`
+is refused for a shared `db` unless the plan says `own:db`. A failing `create` or `prepare` fails the check with its
+last lines; with no room for the server the status is 75.
+
+The run's supervisor runs `drop` when a package ends and removes the server with its volumes when no package left
+may use it, or the run ends; `wavego gc` removes what a killed run left. A resume starts it again, with `create`
+for each database that is gone. Two runs never share a server. `queue` shows its lease as "shared by 7 packages of
+<run>"; `status` and the run report say how long it was up and how many databases were made (`status --json`:
+`shared_services`). `run --dry-run` prints `shared services: db, one server for 3 package(s), memory estimate ...`
+and, per package, what it shares; without the file, when sharing a database would save memory, one line says how
+much.
+
+`wavego init --services` writes a first file, with comments, from the compose file's databases and caches that
+publish a port. Read it: it names `scripts/test-services.sh` for `create` and `drop`, which you write. It never
+overwrites a file and takes no plan folder.
+
 ### What a session starts with
 
 A package's brief carries the files its **Reads** line names, so the session starts with them instead of
@@ -219,7 +285,7 @@ waiting run. One run can wait for a given run. wavego never switches the main ch
 
 Every session's memory is measured while it runs: from its systemd scope (cgroup) when it has one, else as the
 sum of the resident memory of its process tree, read from `/proc`. The first sample is taken one second after the
-start, then every five seconds; Docker containers of the worktree are added. A session whose memory could not
+start, then every five seconds; Docker containers of the worktree are added where the session's lease counts them. A session whose memory could not
 be measured records no peak, and the run warns.
 
 With `memory.cap = true` each session runs in a systemd user scope with a hard cap (`MemoryMax`). wavego finds
@@ -230,22 +296,17 @@ page and the report. `--require-cap` (or `memory.require_cap = true`) refuses to
 `wavego doctor` says which applies to a run started from where you are.
 
 The queue learns from every finished session at once: the next session of the same project and kind is
-estimated at 1.15 times the 90th percentile of the last ten peaks (at least 2 GB), so later packages of the
+estimated at 1.15 times the 90th percentile of the last ten peaks (at least 2 GB, or 512 MB without containers), so later packages of the
 same run already use the measured figure. A plan's `# mem:` comes first; before anything is learned
 `memory.default_estimate` applies. `wavego queue` lists the estimate per project and kind, where it comes from
 (`learned from N sessions` or `default`) and the last peaks.
 
-A plan says which containers each package needs in a `services` column of RUN.tsv (default for the plan:
-`# services:`): `none`, `all`, or a list of the compose file's service names. Use `none` for every package that
-needs no database or other container, such as code with unit tests and fakes, docs or the CLI: it may start no
-container, gets the small `memory.bare_estimate` (2 GB) before anything is learned, and so many more of them
-run at once. A list allows exactly those services in the worktree's own compose project; `all` the whole stack.
-A plan with neither the column nor the header is unchanged. Estimates are learned per class (`bare`, `stack`,
-`svc:<list>`); a service that ran without being allowed is a warning in the report. Details in
-[docs/PLAN_FORMAT.md](PLAN_FORMAT.md).
+A plan says which containers each package may start with [`services`](PLAN_FORMAT.md#services). Sessions of such a
+plan are counted without containers, and each stack has a lease of its own
+([two budgets](DESIGN.md#two-budgets-sessions-and-containers)).
 
-The pressure guard works across the machine. When available memory falls below `memory.floor` while sessions
-run, exactly one guard acts at a time (the shared queue's lock). It picks the youngest session admitted on the
+The pressure guard works across the machine. An idle stack of containers goes first. When available memory falls
+below `memory.floor` while sessions run, exactly one guard acts at a time (the shared queue's lock). It picks the youngest session admitted on the
 machine, of any run or land, and writes a stop request for it into the queue; integration sessions are never
 chosen, and a package is chosen before a land of the same age. The process that owns the session polls for stop
 requests every 2 seconds and stops it (SIGTERM to its process group, SIGKILL ten seconds later); a request nobody
@@ -415,7 +476,8 @@ the model and effort come from (`model`, then one `models` line per project of
 git, the `claude` command (a warning when it is too old for the newest models) and the flags wavego passes to it (checked against its
 `--help`), `gh` and whether Copilot can be requested as reviewer, Docker, whether a run started from this
 environment can cap its sessions in systemd scopes (and why not), whether a detached run gets a systemd user service
-of its own (`detach`, and why not), for tickets the timer (with a warning when its service lacks `KillMode=process`:
+of its own (`detach`, and why not), for a repository with `.wavego/services.conf` a `shared` line (the file's lines, its
+commands, the Compose version), for tickets the timer (with a warning when its service lacks `KillMode=process`:
 run `wavego tickets timer install` again), for a repository on Jira a `jira` line (the site, the token, each project, the token file's mode), memory against the configured reserve, floor
 and estimate with the estimates the queue has learned, which notifications a run sends, the page's address and
 refresh periods, a `remote` line (on or off, the address, the certificate's fingerprint and expiry, the paired devices), the limits of `wavego check` (slots and how many are in use now, niceness, cores), the store folder, the purge settings, and for the current repository the preconditions of a run
@@ -423,7 +485,7 @@ and each plan it finds. It exits 1 only when an item failed.
 
 ### Estimates
 
-An estimate is a wall time and a cost, each as a low, a middle and a high value (the 25th, 50th and 75th percentile of past packages of the project with the same model, effort and type, plus one integration per batch), with its basis. With fewer than 5 matching packages in the project it uses all projects with the same model and type and says so; with fewer than 5 there, it gives no numbers and says "not enough past packages to estimate (n found)".
+An estimate is a wall time and a cost, each as a low, a middle and a high value (the 25th, 50th and 75th percentile of past packages of the project with the same model, effort and type, plus one integration per batch), with its basis. A graph plan is laid out by what waits on what: every merge counts as a join (the project's past joins, else a third of an integration), and one integration at the end stands for the finishing session. The dry run's start order is a second, simpler reckoning: it counts no merges, takes one past package as enough and gives a time even without any. With fewer than 5 matching packages in the project it uses all projects with the same model and type and says so; with fewer than 5 there, it gives no numbers and says "not enough past packages to estimate (n found)".
 
 A flow adds each plan's land: the median, 25th and 75th percentile land time per pull request of the project's past lands
 (20, 15 and 40 minutes with fewer than 3 lands), one per plan (a flow runs each plan with `--pr plan`). Lanes run side

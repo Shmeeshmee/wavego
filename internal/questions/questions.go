@@ -153,7 +153,7 @@ func Inbox(ctx context.Context, e Env, all bool) ([]Listed, error) {
 		if stoppedOpen(st) {
 			q := base
 			q.ID, q.Kind, q.Blocking = StoppedID(sum.ID), core.QuestionStopped, true
-			q.Text, q.Asked = stoppedText(st), runEnded(run)
+			q.Text, q.Asked = stoppedText(st, run.Dir()), runEnded(run)
 			if q.Asked.IsZero() {
 				q.Asked = sum.Ended
 			}
@@ -168,15 +168,18 @@ func Inbox(ctx context.Context, e Env, all bool) ([]Listed, error) {
 				add(Listed{Question: q, Closed: closed})
 			}
 		}
-		// default: the items under QUESTIONS FOR A PERSON of the package and integration reports.
+		// default: the items under QUESTIONS FOR A PERSON of the package, integration and join reports.
 		for _, b := range st.Batches {
 			ids := make([]core.PackageID, 0, len(b.Packages)+1)
 			for _, p := range b.Packages {
 				ids = append(ids, p.ID)
 			}
 			ids = append(ids, core.IntegrationPkg(b.N))
+			for _, j := range b.Joins {
+				ids = append(ids, core.JoinPkg(j.K))
+			}
 			for _, id := range ids {
-				path := reportPath(run.Dir(), id)
+				path := reportPath(run.Dir(), st, id)
 				body, err := os.ReadFile(path)
 				if err != nil {
 					continue
@@ -354,19 +357,28 @@ func diagnosis(dir string, t *core.TriageState) (cause, next string) {
 	return cmp.Or(cause, t.Kind), cmp.Or(next, t.Next)
 }
 
-func stoppedText(st core.RunState) string {
+// stoppedText is the question of a stopped run: why it stopped, for a merge that stopped also what it stopped
+// for and where its batch report is, and what to do.
+func stoppedText(st core.RunState, runDir string) string {
 	s := "The run " + st.Status
 	if st.Reason != "" {
 		s += ": " + st.Reason
 	}
-	return s + ". Resume it with a note for its sessions."
+	s = report.EndSentence(s)
+	if m, ok := report.StoppedMerge(st, runDir); ok {
+		s += " " + report.EndSentence(m.Text(st.Reason))
+	}
+	return s + " Resume it with a note for its sessions."
 }
 
-// reportPath is the report of a package, or of an integration ("batch-<n>"), in the run folder. It does not
-// create the package folder as Run.PkgDir would.
-func reportPath(runDir string, id core.PackageID) string {
+// reportPath is the report of a package, of an integration ("batch-<n>") or of a join session of the run
+// ("join-<k>"), in the run folder. It does not create the package folder as Run.PkgDir would.
+func reportPath(runDir string, st core.RunState, id core.PackageID) string {
 	if n := core.IntegrationBatch(id); n > 0 {
 		return filepath.Join(runDir, "batches", strconv.Itoa(n), "report.md")
+	}
+	if j := st.Join(id); j != nil {
+		return filepath.Join(core.JoinDir(runDir, j.K), "report.md")
 	}
 	return filepath.Join(runDir, "packages", string(id), "report.md")
 }

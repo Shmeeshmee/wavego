@@ -19,6 +19,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/hidden"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/store"
 	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
@@ -104,7 +105,10 @@ type QueuePage struct {
 	Others      []LeaseRow `json:"other_sessions"`
 	Line        string     `json:"line"`
 	WaitingRuns []RunRow   `json:"waiting_runs"`
-	Recent      []RunRow   `json:"recent"`
+	// Containers are the stacks of containers of this machine and who waits for one; nil when there is none
+	// (v2.34 SPEC C6). They are not among Running and Waiting, which are sessions.
+	Containers *ContainersNow `json:"containers,omitempty"`
+	Recent     []RunRow       `json:"recent"`
 	// Q is the filter of the recent runs (?q=), Problems the terms of it that were not applied, and
 	// RecentPager their page (?page=, RecentPage runs a page).
 	Q           string          `json:"q"`
@@ -195,6 +199,16 @@ type PkgRow struct {
 	// claude, when it is not Model (v2.30 SPEC S2); both are empty in older runs.
 	ModelFrom string `json:"model_from,omitempty"`
 	Asked     string `json:"asked,omitempty"`
+	// WaitsOn are the packages it waits on that are not merged yet, MergedAfter those that are, and Merged says
+	// that it is merged itself; only in a graph run (v2.33 SPEC G5).
+	WaitsOn     []string `json:"waits_on,omitempty"`
+	MergedAfter []string `json:"merged_after,omitempty"`
+	Merged      bool     `json:"merged,omitempty"`
+	// Label is what the page calls a session of a graph run that is no package: "join 2", "finish".
+	Label string `json:"label,omitempty"`
+	// WaitsFor says that a check of the package waits for containers: "waits for containers (db, cache)" (v2.34).
+	WaitsFor string `json:"waits_for,omitempty"`
+	inGraph  bool
 }
 
 // modelSources says for a person where a session's model came from.
@@ -225,6 +239,9 @@ type BatchRow struct {
 	Status      string   `json:"status"`
 	Packages    []PkgRow `json:"packages"`
 	Integration *PkgRow  `json:"integration,omitempty"`
+	// Graph is true for the one batch of a graph run, and Joins are its join sessions (v2.33).
+	Graph bool     `json:"graph,omitempty"`
+	Joins []PkgRow `json:"joins,omitempty"`
 	// Pager pages Packages when the batch has more than TablePage of them (?b<n>_page=).
 	Pager Pager `json:"pager"`
 	// Total is the batch's total row, over all its packages and its integration (v2.4 SPEC §2).
@@ -291,6 +308,9 @@ type RunPage struct {
 	PlanView PlanView `json:"plan_view"`
 	// Actions are the run's buttons by its status: drain and stop now, resume, or cancel (v2.0 SPEC §6).
 	Actions []RunAction `json:"actions,omitempty"`
+	// SharedServices is what the services its packages share do or did: "cache, db up for 12 min, 3 databases
+	// made"; "" for a run without any (v2.35 SPEC H5).
+	SharedServices string `json:"shared_services,omitempty"`
 	// Triage is the triage of the run's last end; nil when it had none (v2.0 SPEC §4).
 	Triage *TriageView `json:"triage,omitempty"`
 	// UnusedInlined is the size of the inlined files the run's package sessions never used, summed, and
@@ -752,6 +772,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 		p.QueueError = err.Error()
 	} else {
 		states := map[string]*core.RunState{}
+		var stacks []core.Lease
 		for _, l := range leases {
 			row := LeaseRow{ID: l.ID, Run: l.RunID, Project: l.Project, Pkg: string(l.Pkg), Kind: l.Kind, Estimate: l.Estimate,
 				PID: l.OwnerPID, Why: l.Reason}
@@ -761,7 +782,9 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 			if l.Kind == core.KindProgress {
 				row.Pkg = core.ProgressLabel
 			}
-			if l.State == "running" {
+			if l.Kind == core.KindContainers {
+				stacks = append(stacks, l)
+			} else if l.State == "running" {
 				row.For = since(now, l.StartedAt)
 				row.Uncapped = s.uncapped(states, l.RunID, l.Pkg)
 				p.Running = append(p.Running, row)
@@ -773,6 +796,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 				p.Waiting = append(p.Waiting, row)
 			}
 		}
+		p.Containers = s.containersNow(stacks, now)
 	}
 	runs, err := s.st.Runs(core.RunFilter{})
 	if err != nil {
@@ -825,7 +849,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	}
 	p.EstimatesShown = filterEstimates(p.Estimates, p.EstimatesQ)
 	p.estimateGroups = groupEstimates(p.EstimatesShown)
-	p.Live = len(p.Running) > 0 || len(p.Waiting) > 0 || len(p.Active) > 0 || len(p.WaitingRuns) > 0
+	p.Live = len(p.Running) > 0 || len(p.Waiting) > 0 || len(p.Active) > 0 || len(p.WaitingRuns) > 0 || p.Containers != nil
 	p.StoredPlansShown = s.plans != nil
 	p.StoredPlans, removed, p.StoredPlansError = s.storedPlans(runs, set)
 	p.PlansRemoved = removedOf(hidden.Plan, removed)
@@ -836,7 +860,7 @@ func (s *Server) queueData(r *http.Request) (any, error) {
 	p.WaitingPager = NewPager(r, "waiting", TablePage, len(p.Waiting))
 	p.EstimatesPager = NewPager(r, "estimates", 10, len(p.estimateGroups)) // ten projects a page
 	limit, total, reserve := s.queueMemory()
-	p.Line = queueLine(p.Running, limit)
+	p.Line = queueLine(p.Running, p.Containers.bytes(), limit)
 	if len(p.Running) > 0 {
 		p.RunningTotal = runningTotal(p.Running, p.RunningPager.To-p.RunningPager.From, limit, total, reserve)
 	}
@@ -862,10 +886,11 @@ func estimateView(e core.EstimateRow) EstimateView {
 		v.Peaks = []int64{}
 	}
 	if e.Source == core.EstimateLearned && len(e.Peaks) > 0 {
-		v.SourceTx = fmt.Sprintf("learned from %d sessions", len(e.Peaks))
-		if len(e.Peaks) == 1 {
-			v.SourceTx = "learned from 1 session"
+		one, many := "session", "sessions"
+		if e.Kind == core.KindContainers {
+			one, many = "stack", "stacks"
 		}
+		v.SourceTx = "learned from " + countWords(len(e.Peaks), one, many)
 	}
 	return v
 }
@@ -972,6 +997,7 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 	row.Pressure, row.Uncapped, row.Measured = p.Pressure, pkgUncapped(p), p.Measured
 	if p.Status == core.PkgRunning {
 		row.Progress = progressText(p.Progress, s.clk.Now())
+		row.WaitsFor = waitsForContainers(p)
 	}
 	if row.DurationMS == 0 && !p.StartedAt.IsZero() { // no session yet, or one that kept no time
 		end := p.EndedAt
@@ -1021,8 +1047,9 @@ func (s *Server) runData(r *http.Request) (any, error) {
 		return nil, err
 	}
 	queued, titles := queuedOf(evs), map[core.PackageID]string{}
-	if plan := planOfRun(run.Dir()); plan != nil {
-		for _, pk := range plan.Packages {
+	pl := planOfRun(run.Dir())
+	if pl != nil {
+		for _, pk := range pl.Packages {
 			titles[pk.ID] = pk.Title
 		}
 	}
@@ -1056,7 +1083,10 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	}
 	p.Actions = runActions(p.Run.ID, p.Run.Status, st.Kind, st.After)
 	p.Triage = triageView(st.Triage, run.Dir())
+	p.SharedServices = report.SharedText(st, store.SharedUseOf(evs, s.clk.Now()).Up, s.clk.Now(), tookWords)
 	p.view = s.runView(p.Run, sum)
+	p.view.graph = runGraph(st, titles, s.chainEstimates(st, pl))
+	merged := runMerged(st)
 	o := st.Outcome
 	p.Outcome = OutcomeView{Resumes: o.Resumes, FailedIntegrations: o.FailedIntegrations, RateLimitPauses: o.RateLimitPauses,
 		PressureStops: o.PressureStops, Uncapped: o.Uncapped, PRURL: o.PRURL, PRMerged: sum.Outcome.PRMerged,
@@ -1075,14 +1105,17 @@ func (s *Server) runData(r *http.Request) (any, error) {
 	budgets, margin := s.budgetsOf(evs), s.turnMargin()
 	var all pkgSum
 	for _, b := range st.Batches {
-		br := BatchRow{N: b.N, Status: b.Status, Packages: []PkgRow{}, Carried: carried[b.N]}
-		var sum pkgSum
+		br := BatchRow{N: b.N, Status: b.Status, Packages: []PkgRow{}, Carried: carried[b.N], Graph: st.Graph != nil}
+		sum := pkgSum{graph: br.Graph}
 		var use core.Usage
 		for _, ps := range b.Packages {
 			row := s.pkgRow(ps)
 			row.Title = titles[ps.ID]
 			row.noteQueued(queued)
 			row.noteBudget(budgets[ps.ID], ps, margin)
+			if br.Graph {
+				row.noteGraph(ps, merged)
+			}
 			use = use.Add(ps.Session.Usage)
 			if pb := budgets[ps.ID]; pb != nil && pb.counted {
 				p.UnusedKnown = true
@@ -1095,8 +1128,17 @@ func (s *Server) runData(r *http.Request) (any, error) {
 			br.Packages = append(br.Packages, row)
 			sum.addPkg(ps, row)
 		}
+		for _, j := range b.Joins {
+			jr := s.joinRow(st, j)
+			br.Joins = append(br.Joins, jr)
+			sum.joins++
+			sum.addSession(j.Session, jr)
+		}
 		if b.Integration != nil {
 			ir := s.sessionRow(string(core.IntegrationPkg(b.N)), b.Status, *b.Integration)
+			if br.Graph {
+				ir.Label, ir.inGraph = finishName, true
+			}
 			br.Integration = &ir
 			sum.integrations++
 			sum.addSession(*b.Integration, ir)
@@ -1104,7 +1146,7 @@ func (s *Server) runData(r *http.Request) (any, error) {
 		br.CacheShare = cacheShareText(use)
 		sortPkgs(br.Packages, order)
 		br.Pager = NewPager(r, "b"+strconv.Itoa(b.N), TablePage, len(br.Packages))
-		if len(br.Packages) > 0 || br.Integration != nil {
+		if len(br.Packages) > 0 || len(br.Joins) > 0 || br.Integration != nil {
 			br.Total = sum.row(br.Pager.To - br.Pager.From)
 		}
 		all.merge(sum)
@@ -1157,13 +1199,23 @@ func (s *Server) openPkgEvents(id string, pkg core.PackageID) ([]core.Event, cor
 	if n := core.IntegrationBatch(pkg); n > 0 {
 		for _, b := range st.Batches {
 			if b.N == n && b.Integration != nil {
-				return evs, st, s.sessionRow(string(pkg), b.Status, *b.Integration),
+				row := s.sessionRow(string(pkg), b.Status, *b.Integration)
+				if st.Graph != nil {
+					row.Label = finishName
+				}
+				return evs, st, row,
 					filepath.Join(run.Dir(), "batches", strconv.Itoa(n)), nil
 			}
 		}
 	} else if ps := st.Pkg(pkg); ps != nil {
 		// Not run.PkgDir: that creates the folder, and the page only reads.
-		return evs, st, s.pkgRow(*ps), filepath.Join(run.Dir(), "packages", string(pkg)), nil
+		row := s.pkgRow(*ps)
+		if st.Graph != nil {
+			row.noteGraph(*ps, runMerged(st))
+		}
+		return evs, st, row, filepath.Join(run.Dir(), "packages", string(pkg)), nil
+	} else if j := st.Join(pkg); j != nil {
+		return evs, st, s.joinRow(st, *j), core.JoinDir(run.Dir(), j.K), nil
 	}
 	return nil, st, PkgRow{}, "", errNotFound(fmt.Sprintf("run %s has no package %s; see /runs/%s", id, pkg, id))
 }
@@ -1773,6 +1825,8 @@ func ovRunsTotal(shown int, t core.Totals) *TotalRow {
 // pkgSum adds up the packages (and integrations) of a run page's table.
 type pkgSum struct {
 	pkgs, done, notDone, held, integrations, partial int
+	graph                                            bool // the table of a graph run: a column "Waits on" after State
+	joins                                            int
 	usage                                            core.Usage
 	session                                          time.Duration
 	peak                                             int64
@@ -1814,9 +1868,20 @@ func (a *pkgSum) merge(o pkgSum) {
 // time; done, not done, held; the highest peak. shown is how many packages the page shows.
 func (a pkgSum) row(shown int) *TotalRow {
 	t := newTotal(a.pkgs, shown, "package", "packages", 1)
-	switch a.integrations {
-	case 0:
-	case 1:
+	switch {
+	case a.graph:
+		var more []string
+		if a.joins > 0 {
+			more = append(more, countWords(a.joins, "join", "joins"))
+		}
+		if a.integrations > 0 {
+			more = append(more, "the "+finishName)
+		}
+		if len(more) > 0 {
+			t.Label += " and " + strings.Join(more, " and ")
+		}
+	case a.integrations == 0:
+	case a.integrations == 1:
 		t.Label += " and the integration"
 	default:
 		t.Label += " and " + countWords(a.integrations, "integration", "integrations")
@@ -1825,8 +1890,11 @@ func (a pkgSum) row(shown int) *TotalRow {
 	if a.peak > 0 {
 		peak.Text, peak.Title = fmtBytes(a.peak), "the highest peak of a session, not a sum"
 	}
-	return t.add(textCell(fmt.Sprintf("%d done, %d not done, %d held", a.done, a.notDone, a.held)),
-		tokensSplit(a.usage, 4), numCell(tookWords(a.session)), tokensCell(a.usage.Total()), costCell(a.usage.CostUSD, a.partial),
+	t.add(textCell(fmt.Sprintf("%d done, %d not done, %d held", a.done, a.notDone, a.held)))
+	if a.graph {
+		t.add(blankCell(1))
+	}
+	return t.add(tokensSplit(a.usage, 4), numCell(tookWords(a.session)), tokensCell(a.usage.Total()), costCell(a.usage.CostUSD, a.partial),
 		peak, blankCell(3))
 }
 

@@ -11,7 +11,11 @@ address and both periods on its `page` line. Nothing is loaded from another host
 
 - **Queue** (`/`): first **Now**, a card for each active run with its progress bar, batch, packages done, time so
   far, cost, expected finish, open questions and running sessions, then other sessions (a ticket's planning, a
-  triage). Then **Waiting**: runs that wait for another run, and sessions that wait for a place, with why. Then the
+  triage). While containers are up or waited for, a line such as "Containers: 3 stacks, 7.8 GB, 2 waiting"
+  ([services of a check](COMMANDS.md#services-of-a-check)), with who holds what, for how long, testing or idle, and
+  who waits and why; a run's [shared services](COMMANDS.md#services-of-a-check) read "shared by 7 packages of
+  <run>" (`shared_by` in `/api/queue`). The run page has a line "Shared services: db up for 12 min, 3 databases
+  made", and its timeline a thin row for them. Then **Waiting**: runs that wait for another run, and sessions that wait for a place, with why. Then the
   **recent runs**, paged, with a filter box in the language below. "Stored plans" has a folded group per project
   (name, packages, last run, when it was put), those whose last run finished behind a button of their own. The
   memory estimates are folded at the end, grouped by project, with their own filter box.
@@ -66,6 +70,13 @@ address and both periods on its `page` line. Nothing is loaded from another host
   transcript. The run page has a "Plan" section (where the plan came from, its files as text, a link from each
   package to its section) and shows carried notes under the batch they came from. After a run that had triage, a
   "Triage" block gives its diagnosis.
+- **Graph**, on the run page above the timeline, for a run whose plan has an `after` column (a run with batches has
+  none): a box per package with its id, title and state, and a line from each package to those that wait on it. Grey:
+  waiting; blue: running; green: merged; a green outline: done, waiting for its merge; red: stuck (left, failed or
+  interrupted); amber: asking you; "on hold" has a look of its own. A box others wait on says "holds up 6". The longest
+  chain left, by estimated time, is drawn stronger. A tooltip says what a package waits on or why it is stuck; a click
+  opens it. With more than 40 packages the titles are only in the tooltips. The table below then has one heading,
+  "Packages", a column "Waits on", and rows for the join sessions ("join 1") and the finishing session ("finish").
 - **Stop and resume**, on the run page: an active run has **Drain** (running sessions finish, nothing new starts)
   and **Stop now**; a stopped or interrupted plan run has **Resume**; a waiting run has **Cancel**. Each asks once,
   in the page, saying what will happen, and does nothing without the second click. The answer is the new status,
@@ -76,15 +87,16 @@ address and both periods on its `page` line. Nothing is loaded from another host
   rollback, a land, a start of a plan or a change of the allow list.
 - **Timeline**, on the run page above the packages (a stretch in which nothing works, such as queued,
   paused or stopped time, longer than 10 minutes and than a tenth of the wall time, is cut out of the axis and drawn
-  as a hatched break): one row per package and integration in batch order, with
+  as a hatched break): one row per package and integration in batch order (in a graph run also "join 1", "join 2" and "finish"), with
   bars for queued, running, checking (each `wavego check` with its slot wait, over the running bar; a failed
   check in the failed colour) and paused time; each bar's title gives its state, start and duration. Above it:
   wall time, session time, the speed-up (session time over wall time) and the most sessions at once. Drawn by
   the server as SVG (`/runs/<id>/timeline`; the data at `/api/runs/<id>/timeline`). Older runs show what their
-  events give and say what is missing.
+  events give and say what is missing. A thin line under a bar is the package's wait for containers or the time
+  its stack was up; the run page also says which package waits for containers now.
 - **Forecast**, beside the timeline while a run is active: the expected finish and cost, each with a low and a
   high value, from the medians and quartiles of ended packages of the same project (same model, effort and
-  memory class in the last 90 days, else any), laid over the run's lanes batch by batch. It is recomputed at
+  memory class in the last 90 days, else any), laid over the run's lanes batch by batch, or for a graph run by what waits on what. It is recomputed at
   every request from what is left now: ended packages count as they ended, a running package counts its median
   minus the time it has run (past its median: its third quartile minus the time run), and the finish is now plus
   that, never a time in the past; when the sum gives one, the finish is now plus one minute and it says "overdue". It says how many past
@@ -243,14 +255,15 @@ Changeable on the Settings page: `memory.max_sessions`, `run.max`, `memory.reser
 `memory.bare_estimate`, `memory.floor`, `memory.require_cap`, `run.timeout`, `run.stall_timeout`, `run.budget`,
 `run.inline_file`, `run.inline_total`, `notify.desktop`, `notify.questions`, `serve.refresh_live`, `serve.refresh_idle`, `check.max`, `check.nice`, `check.procs`, `land.merge`, `land.rounds`, `land.ci_timeout`,
 `land.keep_going_billing`, `land.copilot_wait`, `land.local_timeout`, `land.delete_branch`, `triage.mode`, `triage.timeout`,
-`run.model`, `run.effort` and `models.by_repo`. A value outside its bounds is refused with the reason. A change rewrites only that key in
+`run.model`, `run.effort`, `run.cache` and `models.by_repo`. A value outside its bounds is refused with the reason. A change rewrites only that key in
 the config file, every other line and comment kept, and is checked to load before it replaces the file. Only
 the page `wavego serve` served can write: each write carries a token made when serve starts.
 
 A running run picks a change up without a restart: before each admission and each memory sample its supervisor
 looks at the config file, and applies the memory values and `max_sessions` at once, `run.max` when the run got
 no `--max`, the timeouts to sessions that start later, and `run.budget` when neither `--budget` nor the plan set
-one. The run's events show one `settings.changed` with the keys.
+one. The run's events show one `settings.changed` with the keys. `run.cache` applies to runs started or resumed
+afterwards.
 
 What stays in the terminal or the config file: `mcp.allow_repos` and `mcp.allow_parents` (`wavego allow`),
 `notify.command`, `triage.max_turns`, `purge.*`, `retention.*`, `run.path` (`wavego path`), `land.reviewers` and

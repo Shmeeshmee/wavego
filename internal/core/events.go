@@ -118,6 +118,11 @@ const (
 	EvLandFlaky           = "land.flaky"      // v2.25: failed jobs passed when re-run (LandFlakyData)
 	EvLandBaseRed         = "land.base_red"   // v2.25: a failing check also fails on the base's head (LandBaseRedData)
 	EvLandBaseGreen       = "land.base_green" // v2.25: the base's checks passed again (LandBaseGreenData)
+	EvPkgMerged           = "pkg.merged"      // v2.33: a graph run's package is merged and checked (PkgMergedData)
+	EvJoinStarted         = "join.started"    // v2.33: a graph run needs a join session (JoinStartedData)
+	EvJoinFinished        = "join.finished"   // v2.33: a join session ended (JoinFinishedData)
+	EvContainers          = "containers"      // v2.34: a package's containers changed state (ContainersData)
+	EvShared              = "shared"          // v2.35: the run's shared services changed state, or a package's part of them (SharedData)
 )
 
 // EventTypes lists every event type in the order of INTERFACES §4.
@@ -135,6 +140,9 @@ var EventTypes = []string{
 	EvPkgWrapUp,
 	EvTestStarted, EvTestArea, EvTestFiled, EvTestFinished,
 	EvLandStale, EvLandFlaky, EvLandBaseRed, EvLandBaseGreen,
+	EvPkgMerged, EvJoinStarted, EvJoinFinished,
+	EvContainers,
+	EvShared,
 }
 
 // The stages a package or integration can stop at (pkg.finalized and integration.finished).
@@ -202,6 +210,8 @@ type RunStartedData struct {
 	Argv    []string      `json:"argv"`
 	Batches [][]PackageID `json:"batches,omitempty"`
 	Budget  float64       `json:"budget,omitempty"` // dollars; 0: no cap
+	// Graph is what each package of a graph run waits on (v2.33); nil: a run with batches.
+	Graph map[PackageID][]PackageID `json:"graph,omitempty"`
 }
 
 // RunCheckoutData is the data of run.checkout (v2.11 SPEC R1), emitted after run.started: the folder the run
@@ -295,6 +305,90 @@ type PkgWorktreeData struct {
 	Path    string `json:"path"`
 	Branch  string `json:"branch"`
 	Created bool   `json:"created"`
+	// Base is the commit of the feature branch the worktree was made from, in a graph run (v2.33 SPEC G2).
+	Base string `json:"base,omitempty"`
+}
+
+// PkgMergedData is the data of pkg.merged (v2.33 SPEC G3): the package is in the feature branch and the merge
+// check passed, so what waits on it may start.
+type PkgMergedData struct {
+	Commit string `json:"commit"` // the package's commit
+	Head   string `json:"head"`   // the feature branch after the merge
+	By     string `json:"by"`     // MergedByCode, or the join session that merged it, such as "join-2"
+}
+
+// MergedByCode is PkgMergedData.By of a merge wavego made itself.
+const MergedByCode = "code"
+
+// JoinStartedData is the data of join.started (v2.33 SPEC G3). The event has Batch 1 and Pkg JoinPkg(K).
+type JoinStartedData struct {
+	K        int         `json:"k"`                  // 1, 2, ...
+	Packages []PackageID `json:"packages,omitempty"` // still to merge
+	Why      string      `json:"why"`                // JoinConflict | JoinCheck | JoinNotes
+	Notes    int         `json:"notes,omitempty"`    // how many open integration notes it takes
+	PreHead  string      `json:"pre_head"`
+}
+
+// Why a join session starts (JoinStartedData.Why).
+const (
+	JoinConflict = "conflict" // a merge conflicts
+	JoinCheck    = "check"    // the merge check failed
+	JoinNotes    = "notes"    // a package about to start waits on one with an open integration note
+)
+
+// JoinFinishedData is the data of join.finished (v2.33).
+type JoinFinishedData struct {
+	K      int    `json:"k"`
+	OK     bool   `json:"ok"`
+	Head   string `json:"head"`
+	Reason string `json:"reason"`
+}
+
+// The states of a package's containers (ContainersData.State).
+const (
+	ContainersWaiting = "waiting" // a check waits for room
+	ContainersUp      = "up"      // a check uses them
+	ContainersIdle    = "idle"    // up, and no check uses them
+	ContainersStopped = "stopped"
+	ContainersFailed  = "failed" // the services did not start
+)
+
+// Why containers were stopped (ContainersData.Why with ContainersStopped).
+const (
+	ContainersWhyIdle   = "idle"   // no check used them for containers.idle
+	ContainersWhyWanted = "wanted" // another request needed the room
+	ContainersWhyMemory = "memory" // available memory fell below memory.floor
+	ContainersWhyEnded  = "ended"  // the package or the check that owned them ended
+)
+
+// ContainersData is the data of containers (v2.34).
+type ContainersData struct {
+	State    string   `json:"state"` // one of the Containers* states
+	Services []string `json:"services,omitempty"`
+	Lease    string   `json:"lease,omitempty"`
+	WaitedMS int64    `json:"waited_ms,omitempty"` // with up: the wait for the lease before it
+	Place    int      `json:"place,omitempty"`     // with waiting: the place in the queue
+	Why      string   `json:"why,omitempty"`       // with stopped one of the ContainersWhy*, with failed the error
+	Bytes    int64    `json:"bytes,omitempty"`     // with stopped: the peak
+}
+
+// The states of a run's shared services (SharedData.State).
+const (
+	SharedUp      = "up"      // the services run and are prepared
+	SharedCreated = "created" // what one package needs was made
+	SharedDropped = "dropped" // and removed
+	SharedStopped = "stopped"
+	SharedFailed  = "failed" // the services did not start; with a package, its create or drop failed and they still run
+)
+
+// SharedData is the data of shared (v2.35).
+type SharedData struct {
+	State    string    `json:"state"` // one of the Shared* states
+	Services []string  `json:"services,omitempty"`
+	Project  string    `json:"project,omitempty"` // the compose project
+	Package  PackageID `json:"package,omitempty"` // with created and dropped, and with failed when it is about one package
+	TookMS   int64     `json:"took_ms,omitempty"`
+	Why      string    `json:"why,omitempty"` // with stopped the reason, with failed the error
 }
 
 // SessionStartedData is the data of session.started.

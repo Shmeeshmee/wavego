@@ -216,8 +216,12 @@ func (r *runner) checkPressure() {
 	if who == r.id {
 		who = "this land"
 	}
-	r.say("memory pressure: available memory %.1f GiB is below the floor of %.1f GiB; asked %s to stop %s, "+
-		"the youngest session on this machine", float64(avail)/(1<<30), float64(floor)/(1<<30), who, a.Pkg)
+	what := fmt.Sprintf("%s, the youngest session on this machine", a.Pkg)
+	if a.Kind == core.KindContainers {
+		what = fmt.Sprintf("the idle containers of %s", a.Pkg)
+	}
+	r.say("memory pressure: available memory %.1f GiB is below the floor of %.1f GiB; asked %s to stop %s",
+		float64(avail)/(1<<30), float64(floor)/(1<<30), who, what)
 }
 
 // acquire queues the session in the machine's queue and waits until it is admitted, and for a free place

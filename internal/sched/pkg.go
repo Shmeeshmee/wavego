@@ -1,11 +1,13 @@
 package sched
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,19 +45,20 @@ func (r *runner) scoped(n int, pkg core.PackageID, span string) evFn {
 type services struct {
 	names []string // nil: anything (a plan without the setting)
 	set   bool     // the plan uses the setting
-	class string   // the memory class of its leases
+	class string   // the memory class of its sessions' leases
+	stack string   // the class of its containers: class, unless they have leases of their own (v2.34)
 }
 
 // pkgServices returns what package id may start.
 func (r *runner) pkgServices(id core.PackageID) services {
 	names, set := r.plan.ServicesFor(id)
-	return services{names: names, set: set, class: core.ServiceClass(names, set)}
+	return r.servicesOf(names, set)
 }
 
 // integrationServices returns what an integration session may start.
 func (r *runner) integrationServices() services {
 	names, set := plan.IntegrationServices(r.plan)
-	return services{names: names, set: set, class: core.ServiceClass(names, set)}
+	return r.servicesOf(names, set)
 }
 
 // acquire queues a session in the machine-wide queue and waits until it is admitted. ok false: drained
@@ -65,7 +68,7 @@ func (r *runner) integrationServices() services {
 func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services, b *brief.Output, tb budget.Budget) (lease string, est int64, ok bool, reason string) {
 	est = r.d.Queue.Estimate(r.project, kind, svc.class, r.plan.MemEstimate)
 	req := core.LeaseRequest{RunID: r.id, Project: r.project, Pkg: pkg, Kind: kind, Estimate: est, RunMax: r.runMax(),
-		Force: r.o.Force, Class: svc.class}
+		Force: r.o.Force, Class: svc.class, Score: r.leaseScore(pkg, kind)}
 	lease, err := r.d.Queue.Enqueue(req)
 	if err != nil {
 		return "", est, false, fmt.Sprintf("the queue refused the session: %v", err)
@@ -200,6 +203,7 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 				"%s (see `wavego doctor`); its memory is measured from its process tree", sr.pkg, uncappedWhy))
 		}
 	}
+	r.addHome(sr)
 	s, err := r.d.Launcher.Start(r.ctx, sr.spec, emit)
 	if err != nil {
 		_ = r.d.Queue.Release(sr.lease, 0)
@@ -242,6 +246,7 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 	return func() sessionEnd {
 		res := s.Wait()
 		close(done)
+		r.leaveStacks(sr.pkg)
 		sm.sample()
 		stopped, pressure := r.unregister(reg)
 		cg, dk := sm.peaks()
@@ -403,10 +408,21 @@ func oneLine(s string) string {
 }
 
 // startPackage takes a package from the queue to its started session (SPEC §5.3) and returns the function
-// that waits for the session and decides the verdict; nil when the package ended before a session started.
+// that waits for the session and decides the verdict; nil when the package ended before a session started. A
+// package of a graph run starts from the feature branch as it is then, and that commit, not baseHead, is its base;
+// its brief carries the notes of everything it waits on (v2.33 SPEC G2).
 func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string) func() {
 	span := newSpan()
 	ev := r.scoped(n, id, span)
+	if m.queued != nil {
+		emit := ev
+		ev = func(typ string, data any) {
+			emit(typ, data)
+			if typ == core.EvPkgQueued {
+				m.queued.tell()
+			}
+		}
+	}
 	svc := r.pkgServices(id)
 
 	// The brief is built before the package is queued so that pkg.queued carries its sizes (v1.7). The
@@ -426,14 +442,16 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	}
 	// The last batch gets the wiring: notes of the batches before it (v1.9 SPEC §4).
 	var carried []string
-	if n == len(r.batches) {
+	if r.plan.Graph {
+		carried = r.graphWiring(id)
+	} else if n == len(r.batches) {
 		carried = r.state().Carried
 	}
 	out, briefErr := packageBrief(brief.PackageInput{Plan: r.plan, Pkg: pk, RepoRoot: r.root, Worktree: wt,
 		Branch: branch, ReportPath: report, BriefPath: filepath.Join(dir, "brief.md"), NotesFile: notes,
 		Resume: resumeReason(m), Continue: m.cont, InlineFile: r.d.Cfg.Run.InlineFile, InlineTotal: r.d.Cfg.Run.InlineTotal,
 		Source: r.src, PlanDir: r.briefPlanDir(r.run.Dir()), Carried: carried, NoProgress: r.stored(),
-		NoteFromOwner: r.resumeNote()})
+		NoteFromOwner: r.resumeNote(), SessionContainers: r.cfg().Containers.Mode == modeSession, Shared: r.sharedNow()})
 
 	tb := r.turnBudget(pk, out)
 	lease, est, ok, why := r.acquire(ev, id, core.KindPackage, svc, &out, tb)
@@ -444,13 +462,30 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		return nil
 	}
 	release := func() { _ = r.d.Queue.Release(lease, 0) }
-	wt, created, err := r.d.Repo.EnsureWorktree(r.plan.Prefix, id, r.feature)
+	from, hadBranch, err := r.feature, false, error(nil)
+	if r.plan.Graph {
+		// The commit, not the branch: a merge may move the branch before the worktree is made.
+		hadBranch = r.d.Repo.BranchExists(branch)
+		from, err = r.d.Repo.Head(r.feature)
+	}
+	created := false
+	if err == nil {
+		wt, created, err = r.d.Repo.EnsureWorktree(r.plan.Prefix, id, from)
+	}
 	if err != nil {
 		release()
 		r.finalize(ev, n, id, "", core.VerdictFailed, core.StageWorktree, err.Error(), "")
 		return nil
 	}
-	ev(core.EvPkgWorktree, core.PkgWorktreeData{Path: wt, Branch: branch, Created: created})
+	made := core.PkgWorktreeData{Path: wt, Branch: branch, Created: created}
+	if r.plan.Graph {
+		baseHead = from
+		if !created || hadBranch { // the work of an earlier session goes on from its own base
+			baseHead = r.graphBase(id, from)
+		}
+		made.Base = baseHead
+	}
+	ev(core.EvPkgWorktree, made)
 
 	if _, err := os.Stat(report); err == nil {
 		_ = os.Rename(report, filepath.Join(dir, "report.previous.md"))
@@ -473,8 +508,8 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		Kind: core.KindPackage, Name: "wavego-" + r.plan.Prefix + "-" + string(id), Dir: wt, Prompt: out.Prompt,
 		Settings: set.Settings, ModelFrom: set.ModelFrom, EffortFrom: set.EffortFrom,
 		AddDirs: r.addDirs(dir), StrictMCP: r.strictMCP(),
-		Env: append([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(id), "WAVEGO_PKG_DIR=" + dir,
-			"WAVEGO_REPORT=" + report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, session.CheckMemEnv(r.plan.CheckMem)...),
+		Env: slices.Concat([]string{"WAVEGO_RUN_ID=" + r.id, "WAVEGO_PKG=" + string(id), "WAVEGO_PKG_DIR=" + dir,
+			"WAVEGO_REPORT=" + report, "WAVEGO_PLAN_DIR=" + r.planCopy()}, r.stackEnv(svc), session.CheckMemEnv(r.plan.CheckMem)),
 		StreamPath: filepath.Join(dir, "stream.jsonl"), StderrPath: filepath.Join(dir, "stderr.log"),
 		Timeout: r.timeout(), IdleTimeout: r.idleTimeout(),
 		Scope: scopeName(r.id, string(id)),
@@ -492,7 +527,8 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		spec.SessionID = newUUID()
 	}
 	r.say("%s: session started in %s", id, wt)
-	// A bare package may start no container: its Docker memory is not sampled (v1.4 SPEC §6).
+	// A bare package starts no container, or has them counted apart (v2.34 SPEC C4): its Docker memory is not
+	// sampled with its session (v1.4 SPEC §6).
 	dockerDir := wt
 	if svc.class == core.ClassBare {
 		dockerDir = ""
@@ -502,6 +538,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 	wait := r.startSession(sessionRun{n: n, pkg: id, span: span, spec: spec, lease: lease, est: est, dockerDir: dockerDir,
 		dir: dir, briefBytes: len(out.Brief), watch: watch})
 	return func() {
+		defer r.endStacks(id, span, nil) // for the ways out that do not finalize, such as a drain
 		end := wait()
 		wrapped := wrap.ended()
 		r.copyChecks(dir, n, id, span)
@@ -588,6 +625,8 @@ func (r *runner) keepModel(spec core.SessionSpec, n int, id core.PackageID) core
 		if b := st.Batch(n); b != nil {
 			ran = b.Integration
 		}
+	} else if j := st.Join(id); j != nil {
+		ran = &j.Session
 	} else if p := pkgIn(&st, n, id); p != nil {
 		ran = &p.Session
 	}
@@ -616,6 +655,7 @@ func (r *runner) checkServices(ev evFn, id core.PackageID, wt string, svc servic
 	}
 	allowed := map[string]bool{}
 	for _, s := range svc.names {
+		s, _ = core.OwnService(s)
 		if s == core.ServicesAll {
 			return
 		}
@@ -706,49 +746,84 @@ func (r *runner) finalize(ev evFn, n int, id core.PackageID, wt, verdict, stage,
 		line += " (" + reason + ")"
 	}
 	r.say("%s", line)
+	if verdict != core.VerdictDone {
+		defer r.overShared(id)
+	}
 	if wt == "" {
 		return
 	}
+	r.dropShared(n, id, r.run.PkgDir(id), wt) // while its worktree is there
 	docker := r.d.Docker != nil && r.d.Docker.Available()
 	if verdict == core.VerdictDone {
-		if docker {
+		r.endStacks(id, "", func() {
+			if !docker {
+				return
+			}
 			if _, _, _, err := r.d.Docker.Remove(wt, r.root); err != nil {
 				r.warn(n, id, fmt.Sprintf("removing the compose projects of %s failed: %v", wt, err))
 			}
-		}
+		})
 		if err := r.d.Repo.RemoveWorktree(wt); err != nil {
 			r.warn(n, id, err.Error())
 		}
 		return
 	}
-	if docker {
+	r.endStacks(id, "", func() {
+		if !docker {
+			return
+		}
 		// The tails of the logs are saved first: the panel still has them when the containers are gone (J12).
 		r.saveContainers(id, wt)
 		if _, err := r.d.Docker.Stop(wt, r.root); err != nil {
 			r.warn(n, id, fmt.Sprintf("stopping the containers of %s failed: %v", wt, err))
 		}
-	}
+	})
 }
 
-// copyChecks copies the check.finished lines `wavego check` wrote inside the session into the run's events.
+// copyChecks copies the lines `wavego check` wrote inside a session that ended into the run's events: check.finished
+// and containers.
 func (r *runner) copyChecks(dir string, n int, id core.PackageID, span string) {
+	r.copyEvents(dir, n, id, span, true)
+}
+
+// copyEvents copies the lines not copied yet. While the session runs (last false) the whole lines are taken, and
+// how far that went is kept in a file beside them, so that a resume copies none twice.
+func (r *runner) copyEvents(dir string, n int, id core.PackageID, span string, last bool) {
+	r.copyMu.Lock()
+	defer r.copyMu.Unlock()
 	path := filepath.Join(dir, "checks", check.EventsFile)
-	f, err := os.Open(path)
+	mark := path + ".offset"
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return
 	}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
+	from := 0
+	if s, err := os.ReadFile(mark); err == nil {
+		if k, err := strconv.Atoi(strings.TrimSpace(string(s))); err == nil && k > 0 && k <= len(b) {
+			from = k
+		}
+	}
+	to := len(b)
+	if !last {
+		to = max(bytes.LastIndexByte(b, '\n')+1, from)
+	}
+	for _, line := range bytes.Split(b[from:to], []byte("\n")) {
 		var e core.Event
-		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Type == "" {
+		if json.Unmarshal(line, &e) != nil || e.Type == "" {
 			continue
 		}
 		e.Seq, e.Batch, e.Pkg, e.Parent = 0, n, id, span
 		r.emit(e)
 	}
-	_ = f.Close()
-	_ = os.Rename(path, path+".copied")
+	switch {
+	case last:
+		_ = os.Rename(path, path+".copied")
+		_ = os.Remove(mark)
+	case to > from:
+		if err := os.WriteFile(mark, []byte(strconv.Itoa(to)+"\n"), 0o644); err != nil {
+			r.log.Warn("write how far the check events are copied failed", "err", err)
+		}
+	}
 }
 
 // collectReport returns the package's report: report.md, else a legacy report moved into the store, else the

@@ -25,6 +25,9 @@ func (v *View) Markdown(now time.Time) string {
 	fmt.Fprintf(&b, "# Run report: %s\n\n", v.ID)
 	status := statusText(s, s.Reason)
 	fmt.Fprintf(&b, "- Status: **%s**\n", status)
+	if m, ok := StoppedMerge(s, v.Dir); ok {
+		fmt.Fprintf(&b, "- %s\n", m.Text(s.Reason))
+	}
 	fmt.Fprintf(&b, "- Project: %s (%s)\n", s.Project, s.Repo)
 	switch {
 	case v.IsTest():
@@ -77,6 +80,8 @@ func (v *View) Markdown(now time.Time) string {
 		v.writeLandMarkdown(&b)
 	} else {
 		v.writePackages(&b, now)
+		v.writeContainers(&b, now)
+		v.writeShared(&b, now)
 		v.writeCarried(&b)
 	}
 
@@ -100,22 +105,33 @@ func (v *View) Markdown(now time.Time) string {
 	b.WriteString("\n## Reports\n")
 	for _, bt := range s.Batches {
 		for _, p := range bt.Packages {
-			if v.IsLand() {
+			switch {
+			case v.State.Graph != nil:
+				fmt.Fprintf(&b, "\n### %s (%s)\n\n", p.ID, v.graphResult(p))
+			case v.IsLand():
 				result := p.Status
 				if result == core.PkgWaiting {
 					result = waitingResult
 				}
 				fmt.Fprintf(&b, "\n### %s (%s)\n\n", p.ID, result)
-			} else {
+			default:
 				fmt.Fprintf(&b, "\n### %s (batch %d, %s)\n\n", p.ID, bt.N, p.Status)
 			}
 			b.WriteString(reportBody(v.pkgReportPath(p.ID)))
+		}
+		for _, j := range bt.Joins {
+			fmt.Fprintf(&b, "\n### Join %d (%s)\n\n", j.K, JoinResult(j, v.Active()))
+			b.WriteString(reportBody(v.joinReportPath(j.K)))
 		}
 		res := v.integrationResult(bt)
 		if res == "not started" || v.IsLand() || v.IsTest() {
 			continue
 		}
-		fmt.Fprintf(&b, "\n### Integration of batch %d (%s)\n\n", bt.N, res)
+		if s.Graph != nil {
+			fmt.Fprintf(&b, "\n### Finish (%s)\n\n", res)
+		} else {
+			fmt.Fprintf(&b, "\n### Integration of batch %d (%s)\n\n", bt.N, res)
+		}
 		b.WriteString(reportBody(v.batchReportPath(bt.N)))
 	}
 
@@ -152,21 +168,18 @@ func row(b *strings.Builder, cells ...string) {
 // writePackages writes the batch and package table of a plan run's report.
 func (v *View) writePackages(b *strings.Builder, now time.Time) {
 	s := v.State
+	if s.Graph != nil {
+		v.writeGraphPackages(b, now)
+		return
+	}
 	b.WriteString("\n## Packages\n\n")
 	b.WriteString("| Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, bt := range s.Batches {
 		for _, p := range bt.Packages {
-			wait := "-"
-			if d, ok := v.Waits[p.ID]; ok {
-				wait = Dur(d)
-				if d == 0 {
-					wait = "0s"
-				}
-			}
 			u := p.Session.Usage
 			row(b, fmt.Sprint(bt.N), string(p.ID), v.TypeOf(p.ID), p.Status, short(p.Commit), p.Session.Model, p.Session.Effort,
-				Dur(pkgTime(p, now)), wait, Tokens(u.Input), Tokens(u.Output), Tokens(u.CacheRead), Tokens(u.CacheWrite),
+				Dur(pkgTime(p, now)), v.waitText(p.ID), Tokens(u.Input), Tokens(u.Output), Tokens(u.CacheRead), Tokens(u.CacheWrite),
 				UsageCost(u), Bytes(p.Session.PeakBytes), pkgFailedAt(p))
 		}
 		if v.IsTest() {
@@ -326,7 +339,7 @@ func (v *View) LeftToDo() []string {
 	}
 	s := v.State
 	var out []string
-	var failed, open, held, asked []string
+	var failed, open, held, asked, toMerge []string
 	for _, bt := range s.Batches {
 		for _, p := range bt.Packages {
 			switch p.Status {
@@ -341,18 +354,32 @@ func (v *View) LeftToDo() []string {
 				open = append(open, string(p.ID))
 			case core.PkgHeld:
 				held = append(held, string(p.ID))
+			case core.PkgDone:
+				if WaitsForMerge(s, p) {
+					toMerge = append(toMerge, string(p.ID))
+				}
 			case core.PkgQuestion:
 				asked = append(asked, fmt.Sprintf("%s asks you: answer it with `wavego answer %s <text>` (or wave_answer, or the Questions page); the session goes on with your answer",
 					p.ID, QuestionID(v.ID, p.ID)))
 			}
 		}
-		if f, ok := v.IntFail[bt.N]; ok {
+		if f, ok := v.IntFail[bt.N]; ok && s.Graph != nil {
+			failed = append(failed, fmt.Sprintf("the finishing session failed at %s: read `wavego logs %s %s`; to undo the whole run, `wavego rollback %s`",
+				failedAt(f.Stage, f.Reason), v.ID, core.IntegrationPkg(bt.N), v.ID))
+		} else if ok {
 			failed = append(failed, fmt.Sprintf("the integration of batch %d failed at %s: read `wavego logs %s %s`; to undo it, `wavego rollback %s --batch %d`",
 				bt.N, failedAt(f.Stage, f.Reason), v.ID, core.IntegrationPkg(bt.N), v.ID, bt.N))
 		}
 	}
+	if j, ok := lastJoinFailed(s); ok {
+		failed = append(failed, fmt.Sprintf("join %d failed (%s): read `wavego logs %s %s` and batches/1/joins/%d/report.md, then fix it; to undo the whole run, `wavego rollback %s`",
+			j.K, dash(j.Reason), v.ID, core.JoinPkg(j.K), j.K, v.ID))
+	}
 	out = append(failed, out...)
 	out = append(out, asked...)
+	if len(toMerge) > 0 {
+		out = append(out, "done, not merged yet: "+strings.Join(toMerge, ", "))
+	}
 	if _, ok := HeldText(s); ok {
 		// Stopped by a hold: resuming as is would stop at the same hold, so the release is what is left.
 		if len(open) > 0 {
@@ -586,11 +613,13 @@ func (v *View) answeredItem(a ownerAnswer) string {
 	return ""
 }
 
-// reportOf is the text of a package's report, or of an integration's (batch-<n>); "" when there is none.
+// reportOf is the text of a package's report, or of an integration's (batch-<n>) or a join's (join-<k>); "" when there is none.
 func (v *View) reportOf(id core.PackageID) string {
 	path := v.pkgReportPath(id)
 	if n := core.IntegrationBatch(id); n > 0 {
 		path = v.batchReportPath(n)
+	} else if j := v.State.Join(id); j != nil {
+		path = v.joinReportPath(j.K)
 	}
 	t, _ := readText(path)
 	return t

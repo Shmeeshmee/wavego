@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -111,6 +112,19 @@ type RunState struct {
 	Checkout CheckoutState
 	// Questions is how many packages are in question: waiting on the owner's answer (v2.12 SPEC Q2).
 	Questions int
+	// Graph is what each package of a graph run waits on, from the last run.started (v2.33); nil: a run with
+	// batches.
+	Graph map[PackageID][]PackageID
+	// Shared is the run's shared services since its last start (v2.35); a run without any has the zero value.
+	Shared SharedState
+}
+
+// SharedState is the state of a run's shared services.
+type SharedState struct {
+	State     string   // SharedUp, SharedStopped or SharedFailed; "" before the first check that needs them
+	Services  []string // of the last event that named them
+	Databases int      // how many times a package's part was made (SharedCreated), over every start of the run
+	Since     time.Time
 }
 
 // CheckoutState is the folder a run works in and whether it is the main checkout.
@@ -173,6 +187,24 @@ type BatchState struct {
 	PreHead, Head string
 	Packages      []PkgState
 	Integration   *SessionState
+	Joins         []JoinState // the join sessions of a graph run, in the order they started (v2.33)
+}
+
+// The statuses of a join session (JoinState.Status).
+const (
+	JoinRunning = "running"
+	JoinDone    = "done"
+	JoinFailed  = "failed"
+)
+
+// JoinState is one join session of a graph run (v2.33 SPEC G3).
+type JoinState struct {
+	K int
+	// Status is JoinRunning | JoinDone | JoinFailed. One whose run ended without a join.finished stays
+	// JoinRunning, so that a resume sees it was cut off.
+	Status, Why, Reason, PreHead, Head string
+	Packages                           []PackageID // what was still to merge when it started
+	Session                            SessionState
 }
 
 // PkgState is the state of one package of a batch.
@@ -201,6 +233,23 @@ type PkgState struct {
 	// Question is what the package's session asked (pkg.question), while it waits for the answer; nil when
 	// it asked nothing or pkg.answered cleared it (v2.12).
 	Question *PkgQuestionData
+	// Base is the commit a graph run's package started from (pkg.worktree), After what it waits on, and Merged
+	// says since MergedAt that it is in the feature branch and checked (v2.33). A merged package keeps the
+	// status done: PkgMerged is a land's status only.
+	Base     string
+	Merged   bool
+	MergedAt time.Time
+	After    []PackageID
+	// Containers is the last state of the package's containers (v2.34); its State is empty when it had none.
+	Containers PkgContainers
+}
+
+// PkgContainers is what is known of a package's containers, from the containers events.
+type PkgContainers struct {
+	State    string // one of the Containers* states
+	Services []string
+	Since    time.Time     // when State began
+	Waited   time.Duration // all the waits for containers of the package so far
 }
 
 // LandState is what a land run knows of one pull request, from the land.* events.
@@ -262,7 +311,7 @@ func (s *SessionState) end(t time.Time) {
 	}
 }
 
-// Usage returns the token use of every session of the run, integrations included.
+// Usage returns the token use of every session of the run, integrations and joins included.
 func (s RunState) Usage() Usage {
 	var u Usage
 	for _, b := range s.Batches {
@@ -271,6 +320,9 @@ func (s RunState) Usage() Usage {
 		}
 		if b.Integration != nil {
 			u = u.Add(b.Integration.Usage)
+		}
+		for _, j := range b.Joins {
+			u = u.Add(j.Session.Usage)
 		}
 	}
 	return u
@@ -319,6 +371,45 @@ func IntegrationBatch(pkg PackageID) int {
 // IntegrationPkg returns the package name of batch n's integration session: "batch-<n>".
 func IntegrationPkg(n int) PackageID { return PackageID("batch-" + strconv.Itoa(n)) }
 
+// JoinPkg returns the package name of a graph run's k-th join session: "join-<k>". Its events have Batch 1.
+func JoinPkg(k int) PackageID { return PackageID("join-" + strconv.Itoa(k)) }
+
+// JoinOf returns k for a join session's package name "join-<k>". A plan with batches may have a package of that
+// name; a graph plan may not.
+func JoinOf(pkg PackageID) (int, bool) {
+	s, ok := strings.CutPrefix(string(pkg), "join-")
+	if !ok {
+		return 0, false
+	}
+	k, err := strconv.Atoi(s)
+	if err != nil || k < 1 || JoinPkg(k) != pkg {
+		return 0, false
+	}
+	return k, true
+}
+
+// Join returns the join session named id ("join-<k>") of a graph run, or nil. A package of that name in a plan with
+// batches is no join.
+func (s *RunState) Join(id PackageID) *JoinState {
+	k, ok := JoinOf(id)
+	if !ok {
+		return nil
+	}
+	for i := range s.Batches {
+		for j := range s.Batches[i].Joins {
+			if s.Batches[i].Joins[j].K == k {
+				return &s.Batches[i].Joins[j]
+			}
+		}
+	}
+	return nil
+}
+
+// JoinDir is the folder of join session k in the run folder: batches/1/joins/<k>.
+func JoinDir(runDir string, k int) string {
+	return filepath.Join(runDir, "batches", "1", "joins", strconv.Itoa(k))
+}
+
 // Fold derives a run's state from its events, in order. Data that does not decode is ignored.
 func Fold(events []Event) RunState {
 	var s RunState
@@ -327,7 +418,9 @@ func Fold(events []Event) RunState {
 	}
 	s.Questions = 0
 	for _, b := range s.Batches {
-		for _, p := range b.Packages {
+		for i := range b.Packages {
+			p := &b.Packages[i]
+			p.After = s.Graph[p.ID]
 			if p.Status == PkgQuestion {
 				s.Questions++
 			}
@@ -350,7 +443,7 @@ func (s *RunState) batch(n int) *BatchState {
 // pkgOf finds the package an event is about: by its batch when set, else by id anywhere. A land run has
 // one batch, so an event of it without a batch is about batch 1.
 func (s *RunState) pkgOf(e Event) *PkgState {
-	if e.Pkg == "" || IntegrationBatch(e.Pkg) > 0 {
+	if e.Pkg == "" || IntegrationBatch(e.Pkg) > 0 || s.joinK(e.Pkg) > 0 {
 		return nil
 	}
 	if e.Batch == 0 && s.Kind == RunKindLand {
@@ -379,7 +472,32 @@ func (s *RunState) SetProgress(id PackageID, p Progress) {
 	}
 }
 
-// sessionOf returns the session an event is about: a batch's integration or a package's session.
+// joinK returns k when id names a join session, else 0. A package of that name in a plan with batches is a
+// package: run.started or batch.started named it before anything else did.
+func (s *RunState) joinK(id PackageID) int {
+	k, ok := JoinOf(id)
+	if !ok || s.Pkg(id) != nil {
+		return 0
+	}
+	return k
+}
+
+// join returns join session k of the run's one batch, made on first use; nil when k < 1.
+func (s *RunState) join(k int) *JoinState {
+	if k < 1 {
+		return nil
+	}
+	b := s.batch(1)
+	for i := range b.Joins {
+		if b.Joins[i].K == k {
+			return &b.Joins[i]
+		}
+	}
+	b.Joins = append(b.Joins, JoinState{K: k, Status: JoinRunning})
+	return &b.Joins[len(b.Joins)-1]
+}
+
+// sessionOf returns the session an event is about: a batch's integration, a join session or a package's session.
 func (s *RunState) sessionOf(e Event) *SessionState {
 	if n := IntegrationBatch(e.Pkg); n > 0 {
 		b := s.batch(n)
@@ -387,6 +505,9 @@ func (s *RunState) sessionOf(e Event) *SessionState {
 			b.Integration = &SessionState{}
 		}
 		return b.Integration
+	}
+	if j := s.join(s.joinK(e.Pkg)); j != nil {
+		return &j.Session
 	}
 	if p := s.pkgOf(e); p != nil {
 		return &p.Session
@@ -404,8 +525,13 @@ func (s *RunState) apply(e Event) {
 		s.ID, s.Project, s.Repo, s.Plan, s.Prefix, s.Feature = d.ID, d.Project, d.Repo, d.Plan, d.Prefix, d.Feature
 		s.Kind = RunKind(d.Prefix)
 		s.Budget = d.Budget
+		if d.Graph != nil {
+			s.Graph = d.Graph
+		}
 		s.Status, s.Reason = RunRunning, ""
 		s.StopBy, s.Triage = "", nil
+		// A supervisor that starts has no shared services up, whatever the last one left in the events.
+		s.Shared.State, s.Shared.Since = "", time.Time{}
 		if s.Checkout.Path == "" {
 			s.Checkout = CheckoutState{Path: d.Repo, Shared: true}
 		}
@@ -480,6 +606,9 @@ func (s *RunState) apply(e Event) {
 			b := &s.Batches[i]
 			if b.Integration != nil {
 				b.Integration.end(e.Time)
+			}
+			for j := range b.Joins {
+				b.Joins[j].Session.end(e.Time)
 			}
 			for j := range b.Packages {
 				b.Packages[j].Session.end(e.Time)
@@ -589,6 +718,43 @@ func (s *RunState) apply(e Event) {
 			if p.StartedAt.IsZero() || e.Type == EvPkgAdmitted {
 				p.StartedAt = e.Time
 			}
+			var d PkgWorktreeData
+			if e.Type == EvPkgWorktree && e.Decode(&d) == nil && d.Base != "" {
+				p.Base = d.Base
+			}
+		}
+	case EvPkgMerged:
+		var d PkgMergedData
+		if e.Decode(&d) != nil {
+			return
+		}
+		if p := s.pkgOf(e); p != nil {
+			p.Merged, p.MergedAt = true, e.Time
+			if p.Commit == "" {
+				p.Commit = d.Commit
+			}
+		}
+	case EvJoinStarted:
+		var d JoinStartedData
+		if e.Decode(&d) != nil {
+			return
+		}
+		if j := s.join(d.K); j != nil {
+			j.Status, j.Why, j.Reason, j.PreHead, j.Head = JoinRunning, d.Why, "", d.PreHead, ""
+			j.Packages = d.Packages
+		}
+	case EvJoinFinished:
+		var d JoinFinishedData
+		if e.Decode(&d) != nil {
+			return
+		}
+		if j := s.join(d.K); j != nil {
+			j.Status, j.Reason, j.Head = JoinDone, d.Reason, d.Head
+			if !d.OK {
+				j.Status = JoinFailed
+				s.Outcome.FailedIntegrations++
+			}
+			j.Session.end(e.Time)
 		}
 	case EvSessionStarted:
 		var d SessionStartedData
@@ -679,6 +845,46 @@ func (s *RunState) apply(e Event) {
 		if p := s.pkgOf(e); p != nil {
 			p.Status, p.Stage, p.Reason, p.Commit, p.EndedAt = d.Verdict, d.Stage, d.Reason, d.Commit, e.Time
 			p.Session.end(e.Time)
+			if p.Containers.State == ContainersWaiting {
+				// Its check gave up its turn and did not come back: nothing waits any more.
+				p.Containers.State, p.Containers.Since = "", time.Time{}
+			}
+		}
+	case EvContainers:
+		var d ContainersData
+		if e.Decode(&d) != nil || d.State == "" {
+			return
+		}
+		if p := s.pkgOf(e); p != nil {
+			c := &p.Containers
+			if c.State != d.State {
+				c.State, c.Since = d.State, e.Time
+			}
+			if len(d.Services) > 0 {
+				c.Services = append([]string(nil), d.Services...)
+			}
+			c.Waited += time.Duration(d.WaitedMS) * time.Millisecond
+		}
+	case EvShared:
+		var d SharedData
+		if e.Decode(&d) != nil || d.State == "" {
+			return
+		}
+		sh := &s.Shared
+		if len(d.Services) > 0 {
+			sh.Services = append([]string(nil), d.Services...)
+		}
+		switch d.State {
+		case SharedCreated:
+			sh.Databases++
+		case SharedDropped:
+		default:
+			if d.State == SharedFailed && d.Package != "" {
+				return // one package's part: the services still run
+			}
+			if sh.State != d.State {
+				sh.State, sh.Since = d.State, e.Time
+			}
 		}
 	case EvIntegrationStarted:
 		var d IntegrationStartedData
@@ -771,7 +977,7 @@ func (s *RunState) apply(e Event) {
 // landOf decodes a land.* event into d and returns the land state of its pull request, made on first use;
 // nil when the data does not decode or the event names no package.
 // heldBeforeStart reports whether a running batch was stopped by a hold before any of its packages ran: it
-// holds a package, and every other package is still pending.
+// holds a package, and every other package is still pending, or merged in a graph run (v2.33).
 func heldBeforeStart(b *BatchState) bool {
 	if b.Status != BatchRunning {
 		return false
@@ -781,7 +987,7 @@ func heldBeforeStart(b *BatchState) bool {
 		switch {
 		case p.Status == PkgHeld:
 			held = true
-		case p.Status != PkgPending:
+		case p.Status != PkgPending && !p.Merged:
 			return false
 		}
 	}

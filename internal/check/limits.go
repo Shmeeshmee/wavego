@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -141,34 +142,53 @@ func hasPFlag(goflags string) bool {
 	return false
 }
 
+// nicedStarts has, by niceness, the channel of the thread that starts commands with it.
+var nicedStarts = struct {
+	sync.Mutex
+	by map[int]chan func()
+}{by: map[int]chan func(){}}
+
+// onNicedThread runs fn on the thread kept for the niceness nice. That thread never ends: Linux sends the
+// parent-death signal of a process when the thread that started it ends, and a supervisor's sessions, which have
+// that signal, may have been started from this one before it was locked.
+func onNicedThread(nice int, fn func()) {
+	nicedStarts.Lock()
+	ch, ok := nicedStarts.by[nice]
+	if !ok {
+		ch = make(chan func())
+		nicedStarts.by[nice] = ch
+		go func() {
+			runtime.LockOSThread() // never unlocked: its niceness cannot be lowered again
+			for f := range ch {
+				f()
+			}
+		}()
+	}
+	nicedStarts.Unlock()
+	done := make(chan struct{})
+	ch <- func() { defer close(done); fn() }
+	<-done
+}
+
 // startNiced starts cmd with the niceness nice, or the niceness wavego already has when that is higher. On
 // Linux the niceness belongs to a thread and a forked process inherits its thread's, so the command is
-// started from a locked thread that is given the niceness and then ends with the goroutine. The returned
-// warning is set when the niceness could not be given; the command then starts at the usual priority.
+// started from a thread of its own that is given the niceness. The returned warning is set when the niceness
+// could not be given; the command then starts at the usual priority.
 func startNiced(cmd *exec.Cmd, nice int) (warning string, err error) {
 	if nice <= 0 {
 		return "", cmd.Start()
 	}
-	type result struct {
-		warning string
-		err     error
-	}
-	done := make(chan result, 1)
-	go func() {
-		runtime.LockOSThread() // never unlocked: the thread ends with this goroutine and its niceness with it
-		var r result
+	onNicedThread(nice, func() {
 		cur, perr := threadNice()
 		if perr == nil && cur < nice {
 			perr = syscall.Setpriority(syscall.PRIO_PROCESS, 0, nice)
 		}
 		if perr != nil {
-			r.warning = fmt.Sprintf("wavego check: warning: the niceness %d could not be set: %v; the check runs at the usual priority", nice, perr)
+			warning = fmt.Sprintf("wavego check: warning: the niceness %d could not be set: %v; the check runs at the usual priority", nice, perr)
 		}
-		r.err = cmd.Start()
-		done <- r
-	}()
-	r := <-done
-	return r.warning, r.err
+		err = cmd.Start()
+	})
+	return warning, err
 }
 
 // threadNice returns the niceness of the calling thread. The raw getpriority call returns 20 minus it.

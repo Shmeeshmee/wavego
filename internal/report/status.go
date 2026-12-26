@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -48,15 +49,33 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 	if v.PR != nil {
 		fmt.Fprintf(w, "pull request %s\n", v.PR.URL)
 	}
+	if m := MergedText(s); m != "" {
+		fmt.Fprintln(w, m)
+	}
+	if c := v.containersLine(now); c != "" && !v.IsLand() {
+		fmt.Fprintln(w, c)
+	}
+	if c := v.sharedLine(now); c != "" {
+		fmt.Fprintln(w, c)
+	}
 	fmt.Fprintln(w)
 	if v.IsLand() {
 		return v.writeLandStatus(w)
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "BATCH\tPACKAGE\tSTATUS\tMODEL\tEFFORT\tTIME\tWAIT\tTOKENS\tCOST\tPEAK\tNOTE")
+	holds := HoldsUp(s)
 	for _, b := range s.Batches {
 		for _, p := range b.Packages {
 			note := v.pkgNote(p)
+			if g := GraphNote(s, p, holds); g != "" && note != "" {
+				note = g + ", " + note
+			} else if g != "" {
+				note = g
+			}
+			if c := ContainersNote(p, now); c != "" && v.Active() {
+				note = strings.TrimSuffix(c+", "+note, ", ")
+			}
 			wait := "-"
 			if d, ok := v.Waits[p.ID]; ok {
 				wait = Dur(d)
@@ -71,6 +90,17 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 		if v.IsTest() {
 			continue // a test run never integrates (v2.24 X3)
 		}
+		for _, j := range b.Joins {
+			note, ss := JoinWhy(j.Why), j.Session
+			if f := joinFailed(j); f != "" {
+				note += "; failed: " + f
+			} else if j.Head != "" {
+				note += ", " + short(j.Head)
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, joinName(j.K), JoinResult(j, v.Active()), dash(ss.Model),
+				dash(ss.Effort), Dur(ss.Total(now)), Tokens(ss.Usage.Total()), UsageCost(ss.Usage), Bytes(ss.PeakBytes), note)
+		}
+		name := SessionName(s, core.IntegrationPkg(b.N))
 		status, note := v.integrationResult(b), ""
 		if f, ok := v.IntFail[b.N]; ok {
 			note = failedAt(f.Stage, f.Reason)
@@ -78,11 +108,11 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 			note = short(b.Head)
 		}
 		if b.Integration == nil {
-			fmt.Fprintf(tw, "%d\t%s\t%s\t-\t-\t-\t-\t-\t-\t-\t%s\n", b.N, core.IntegrationPkg(b.N), status, dash(note))
+			fmt.Fprintf(tw, "%d\t%s\t%s\t-\t-\t-\t-\t-\t-\t-\t%s\n", b.N, name, status, dash(note))
 			continue
 		}
 		in := b.Integration
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, core.IntegrationPkg(b.N), status, dash(in.Model),
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, name, status, dash(in.Model),
 			dash(in.Effort), Dur(in.Duration), Tokens(in.Usage.Total()), UsageCost(in.Usage), Bytes(in.PeakBytes), dash(note))
 	}
 	return tw.Flush()
@@ -131,7 +161,7 @@ func QuestionsText(n int) string {
 
 // WaitingOnQuestions reports whether an active plan run waits only on the owner's answers: it has packages in
 // question and nothing under way: no package running or queued and no integration running. Packages not
-// started yet wait behind the questions too.
+// started yet wait behind the questions too, except in a graph run (graphGoesOn).
 func WaitingOnQuestions(s core.RunState) bool {
 	if s.Questions == 0 || isLandState(s) || (s.Status != core.RunRunning && s.Status != core.RunDraining) {
 		return false
@@ -146,7 +176,7 @@ func WaitingOnQuestions(s core.RunState) bool {
 			}
 		}
 	}
-	return true
+	return !graphGoesOn(s)
 }
 
 // QuestionsForecast is why a run waiting only on the owner's answers has no forecast (v2.12 SPEC Q11), said
@@ -212,6 +242,8 @@ type StatusDoc struct {
 	// Questions counts the packages in question, waiting on the owner's answer (v2.12 SPEC Q11).
 	Questions int        `json:"questions,omitempty"`
 	Batches   []BatchDoc `json:"batches"`
+	// Shared is absent for a run without shared services (v2.35 SPEC H5).
+	Shared *SharedDoc `json:"shared_services,omitempty"`
 	// PullRequests is a land run's table: one row per pull request (absent for a plan run).
 	PullRequests []LandRow `json:"pull_requests,omitempty"`
 	// Test is a test run's header and outcome (v2.24 X3; absent for any other run).
@@ -226,6 +258,7 @@ type BatchDoc struct {
 	Head        string      `json:"head,omitempty"`
 	Packages    []PkgDoc    `json:"packages"`
 	Integration *SessionDoc `json:"integration,omitempty"`
+	Joins       []JoinDoc   `json:"joins,omitempty"` // a graph run's join sessions (v2.33)
 }
 
 // PkgDoc is one package in a StatusDoc.
@@ -245,6 +278,14 @@ type PkgDoc struct {
 	Uncapped bool `json:"uncapped,omitempty"`
 	// Question is what a package in question asked, with its id in the owner's inbox (v2.12 SPEC Q11).
 	Question *QuestionDoc `json:"question,omitempty"`
+	// A graph run's package (v2.33 SPEC G5): what it still waits on, how many wait on it, directly or not, and
+	// whether and when it was merged.
+	WaitsOn  []core.PackageID `json:"waits_on,omitempty"`
+	HoldsUp  int              `json:"holds_up,omitempty"`
+	Merged   bool             `json:"merged,omitempty"`
+	MergedAt *time.Time       `json:"merged_at,omitempty"`
+	// Containers is absent for a package that had none (v2.34 SPEC C6).
+	Containers *ContainersDoc `json:"containers,omitempty"`
 }
 
 // QuestionDoc is the open question of a package in a PkgDoc.
@@ -278,7 +319,7 @@ func (v *View) Doc(now time.Time) StatusDoc {
 	s := v.State
 	d := StatusDoc{ID: v.ID, Kind: core.RunKindPlan, Project: s.Project, Repo: s.Repo, Plan: s.Plan, Prefix: s.Prefix, Feature: s.Feature,
 		Status: s.Status, Reason: s.Reason, After: s.After, Branch: s.AfterBranch, Started: v.Started, TookMS: v.Took(now).Milliseconds(), Usage: s.Usage(),
-		Budget: s.Budget, Questions: s.Questions, Batches: []BatchDoc{}}
+		Budget: s.Budget, Questions: s.Questions, Batches: []BatchDoc{}, Shared: v.sharedDoc(now)}
 	if !v.Ended.IsZero() {
 		e := v.Ended
 		d.Ended = &e
@@ -293,12 +334,18 @@ func (v *View) Doc(now time.Time) StatusDoc {
 		t := v.Test()
 		d.Kind, d.Test = core.RunKindTest, &t
 	}
+	holds, times := HoldsUp(s), v.containerTimes(now)
 	for _, b := range s.Batches {
 		bd := BatchDoc{N: b.N, Status: b.Status, PreHead: b.PreHead, Head: b.Head, Packages: []PkgDoc{}}
 		for _, p := range b.Packages {
 			pd := PkgDoc{ID: p.ID, Status: p.Status, Stage: p.Stage, Reason: p.Reason,
 				Commit: p.Commit, WaitedMS: v.Waits[p.ID].Milliseconds(), TookMS: pkgTime(p, now).Milliseconds(),
-				Session: sessionDoc(p.Session), RateLimited: p.RateLimited, Resumes: v.Resumes[p.ID], Uncapped: v.Uncapped[p.ID]}
+				Session: sessionDoc(p.Session), RateLimited: p.RateLimited, Resumes: v.Resumes[p.ID], Uncapped: v.Uncapped[p.ID],
+				WaitsOn: WaitsOn(s, p), HoldsUp: holds[p.ID], Merged: p.Merged, Containers: v.containersDoc(p, times)}
+			if !p.MergedAt.IsZero() {
+				at := p.MergedAt
+				pd.MergedAt = &at
+			}
 			if p.Status == core.PkgQuestion && p.Question != nil {
 				pd.Question = &QuestionDoc{ID: QuestionID(v.ID, p.ID), Questions: p.Question.Questions, Default: p.Question.Default}
 			}
@@ -308,6 +355,7 @@ func (v *View) Doc(now time.Time) StatusDoc {
 			sd := sessionDoc(*b.Integration)
 			bd.Integration = &sd
 		}
+		bd.Joins = v.joinDocs(b.Joins)
 		d.Batches = append(d.Batches, bd)
 	}
 	return d
@@ -463,7 +511,7 @@ func ActiveTotalsLine(t core.Totals, running int, questions ...int) string {
 	return line
 }
 
-// Running is how many sessions of a run are running now: its packages running and its integrations under way.
+// Running is how many sessions of a run are running now: its packages running and its integrations and joins under way.
 func Running(s core.RunState) int {
 	n := 0
 	for _, b := range s.Batches {
@@ -474,6 +522,11 @@ func Running(s core.RunState) int {
 		}
 		if b.Status == core.BatchIntegrating {
 			n++
+		}
+		for _, j := range b.Joins {
+			if j.Status == core.JoinRunning {
+				n++
+			}
 		}
 	}
 	return n

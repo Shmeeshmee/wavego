@@ -27,7 +27,7 @@ A stopped run is never purged. `wavego purge [--dry-run]` cleans up after every 
 
 ```toml
 [run]
-max = 3                       # sessions of one run at once
+max = 3                       # sessions of one run at once; the Settings page takes 1 to 64
 timeout = "4h"                # the ceiling per session in total, 10m to 24h
 stall_timeout = "15m"         # a session with no output, no CPU and no file change this long is stopped, 1m to 2h
                               # (idle_timeout and idle_tool_limit are old names, read as aliases with a warning)
@@ -40,16 +40,19 @@ inline_file = "12K"           # a file a package reads up to this size goes into
 inline_total = "60K"          # all the files put in one brief together; past it, outlines
 turn_budget_margin = 1.5      # a package past its turn budget times this is asked to wrap up; 0: never, else 1.1 to 5
 turn_too_big = 60             # a plan check warns about a package estimated over this many turns, 10 to 500
+cache = "5m"                  # how long a session's prompt cache lives: "5m", "1h", or "" to leave it to claude;
+                              # sessions work without long pauses, and an hour's cache costs more to write;
+                              # CLAUDE_CODE_PROMPT_CACHE_TTL in the environment wins over it
 path = []                     # folders put in front of the PATH of sessions, checks and integrations
 
 [memory]
 reserve = "6G"                # kept free for the machine
 default_estimate = "6G"       # per session until estimates are learned
-max_sessions = 4              # sessions of every run on this machine at once
+max_sessions = 4              # sessions of every run on this machine at once; the Settings page takes 1 to 64
 cap = true                    # a hard memory cap per session (systemd user scope)
 floor = "2G"                  # below this much available memory the youngest session on the machine is stopped
 require_cap = false           # true: refuse to start a session that cannot get the cap
-bare_estimate = "2G"          # per session of a package with services "none" until learned
+bare_estimate = "1G"          # per session counted without containers until learned
 
 [limits]
 backoff = "15m"               # queue pause after a rate limit without a reset time
@@ -65,6 +68,13 @@ max = 2                       # checks of wavego check at once on this machine
 nice = 10                     # niceness of a check's command; 0: unchanged
 procs = 0                     # cores of a check's Go commands; 0: half the machine's, at least 2
 memory = "4G"                 # memory cap of a check's command, in its own systemd scope; "off": none
+
+[containers]
+mode = "check"                # check: services run while a check needs them; session: the session holds them (as before v2.34)
+max = 0                       # stacks at once on this machine, 1 to 16; 0: memory alone decides
+wait = "4m"                   # how long a check waits for room before it exits with status 75, 30s to 9m
+idle = "3m"                   # a stack no check uses is stopped after this long, 10s to 30m
+start = "2m"                  # how long services may take to become healthy, 10s to 30m
 
 [progress]
 story = true                  # one read-only session writes the story of a progress report; false: numbers and charts only
@@ -151,6 +161,10 @@ desktop = true                # a desktop notification (notify-send) when a run 
 command = ""                  # also run this command through the shell; "" for none
 questions = true              # also notify through both when a package or a ticket asks you a question
 ```
+
+`[containers]` (page: group Checks) steers the services of [`wavego check --services`](COMMANDS.md#services-of-a-check).
+The default `wait` is below the five minutes a prompt cache lives, so that a waiting session comes back in time; a
+longer one suits `run.cache = "1h"`. A value outside its range is an error that names the key.
 
 `land.keep_going_billing` (page: "Keep going when GitHub billing is down", group Land) replaces `land.ci_blocked` on
 the page. `land.ci_blocked` stays readable: `wait` with no `keep_going_billing` set means off, and the new key wins

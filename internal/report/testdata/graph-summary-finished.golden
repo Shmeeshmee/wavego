@@ -1,0 +1,47 @@
+# Run summary: g1-20261123-090000
+
+- Status: **finished**
+- Project: alpha (/seed/alpha)
+- Plan: docs/g1, feature branch feat/g1
+- Started: 2026-11-23 09:00:00Z, ended 2026-11-23 10:26:00Z, took 1h26m
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 1
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 0
+- Pull request: none
+
+## Packages
+
+| Package | Waits on | Result | Merged at | Duration | Cost | Failed at |
+|---|---|---|---|---|---|---|
+| 1.1 | - | done | 2026-11-23 09:11:00Z | 10m00s | $1.00 | - |
+| 1.2 | - | done | 2026-11-23 09:20:00Z | 4m00s | $2.00 | - |
+| 1.3 | - | done | 2026-11-23 10:01:00Z | 4m00s | $1.00 | - |
+| 2.1 | 1.1, 1.2 | done | 2026-11-23 10:01:00Z | 10m00s | $3.00 | - |
+| 2.2 | 2.1 | done | 2026-11-23 10:11:00Z | 9m00s | $2.00 | - |
+| 3.1 | 1.3, 2.2 | done | 2026-11-23 10:21:00Z | 9m00s | $3.00 | - |
+| join 1 (a merge conflicts) | - | done | - | 5m00s | $0.50 | - |
+| join 2 (the merge check failed) | - | failed | - | 6m00s | $0.25 | the merge check still fails |
+| finish | - | done | - | 4m00s | $0.50 | - |
+
+## Totals
+
+- $13.25; tokens in 9.0k, out 900, cache read 90.0k, cache write 9.0k
+
+## Warnings
+
+None.
+
+## Questions for a person
+
+None.
+
+## Left to do
+
+- review the feature branch feat/g1 and merge it
+
+Reports: 1.1, 1.2, 1.3, 2.1, 2.2, 3.1, join-1, join-2, batch-1

@@ -8,6 +8,7 @@
      flows.js sends the buttons; everything shown is text, nothing of it becomes HTML, but the preview's graph,
      which the server drew and escaped. */}}
 {{define "head"}}<link rel="stylesheet" href="/static/pages.css">
+<link rel="stylesheet" href="/static/graph.css">
 <link rel="stylesheet" href="/static/flows.css">{{end}}
 
 {{define "flow-choice"}}<li data-plan="{{.Name}}" data-title="{{.Title}}"><label><input type="checkbox" class="flow-pick" value="{{.Name}}" aria-label="include {{.Name}}"> {{template "heading" .Heading}}</label>
