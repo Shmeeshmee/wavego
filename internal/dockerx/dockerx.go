@@ -83,7 +83,8 @@ func (d *docker) lines(args ...string) ([]string, error) {
 
 // Projects returns the compose projects of worktree: the one named after its folder, plus every project whose
 // containers Docker recorded as started from the worktree or a folder inside it. The main checkout's project,
-// by name or by recorded folder, is never in the list.
+// by name or by recorded folder, is never in the list, and neither is a run's shared services project, which is
+// started from the run checkout and has a life of its own (UpProject, RemoveProject).
 func (d *docker) Projects(worktree, mainCheckout string) []string {
 	if !d.present() || worktree == "" {
 		return nil
@@ -95,14 +96,18 @@ func (d *docker) Projects(worktree, mainCheckout string) []string {
 		mainP = ProjectName(mainDir)
 	}
 	set := map[string]bool{ProjectName(wt): true}
-	ofMain := map[string]bool{}
-	format := fmt.Sprintf("{{.Label %q}}\t{{.Label %q}}", projectLabel, workdirLabel)
+	ofMain, ofRun := map[string]bool{}, map[string]bool{}
+	format := fmt.Sprintf("{{.Label %q}}\t{{.Label %q}}\t{{.Label %q}}", projectLabel, workdirLabel, configFilesLabel)
 	rows, _ := d.lines("ps", "-a", "--format", format)
 	for _, row := range rows {
-		proj, dir, _ := strings.Cut(row, "\t")
+		proj, rest, _ := strings.Cut(row, "\t")
+		dir, files, _ := strings.Cut(rest, "\t")
 		proj, dir = strings.TrimSpace(proj), strings.TrimSpace(dir)
 		if proj == "" || dir == "" {
 			continue
+		}
+		if hasSharedOverride(files) {
+			ofRun[proj] = true
 		}
 		dir = filepath.Clean(dir)
 		if mainDir != "" && dir == mainDir {
@@ -114,7 +119,7 @@ func (d *docker) Projects(worktree, mainCheckout string) []string {
 	}
 	var out []string
 	for p := range set {
-		if p == "" || p == mainP || ofMain[p] {
+		if p == "" || p == mainP || ofMain[p] || ofRun[p] {
 			continue
 		}
 		out = append(out, p)
@@ -254,7 +259,7 @@ func (d *docker) Services(worktree, mainCheckout string) ([]string, error) {
 }
 
 // ComposeFiles are the names of a compose file, in the order docker compose looks for them.
-var ComposeFiles = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
+var ComposeFiles = []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
 
 // ComposeServices returns the service names of the compose file in dir, sorted; nil when dir has none. It
 // asks `docker compose config --services`, which also reads the override file and includes; without the
