@@ -111,9 +111,9 @@ func listOf(f func(Config) []string) func(Config) string {
 
 // defs lists every key of the config file, the changeable ones in their groups first, then the read-only ones.
 var defs = []settingDef{
-	{key: "memory.max_sessions", group: GroupSessions, kind: "int", min: "1", max: "16",
+	{key: "memory.max_sessions", group: GroupSessions, kind: "int", min: "1", max: strconv.Itoa(MaxSessions),
 		meaning: "Sessions of every run on this machine at once.", get: intOf(func(c Config) int { return c.Memory.MaxSessions })},
-	{key: "run.max", group: GroupSessions, kind: "int", min: "1", max: "16",
+	{key: "run.max", group: GroupSessions, kind: "int", min: "1", max: strconv.Itoa(MaxSessions),
 		meaning: "Sessions of one run at once, when the run is started without --max.", get: intOf(func(c Config) int { return c.Run.Max })},
 	{key: "memory.reserve", group: GroupSessions, kind: "size",
 		meaning: "Memory kept free for the rest of the machine.", get: sizeOf(func(c Config) int64 { return c.Memory.Reserve })},
@@ -127,6 +127,9 @@ var defs = []settingDef{
 		meaning: "Bytes of one file a package reads that go into its brief; 0 puts no file in the brief.", get: sizeOf(func(c Config) int64 { return c.Run.InlineFile })},
 	{key: "run.inline_total", group: GroupSessions, kind: "size", min: "0", max: "4M",
 		meaning: "Bytes of all the files a package reads that go into its brief together.", get: sizeOf(func(c Config) int64 { return c.Run.InlineTotal })},
+	{key: "run.cache", group: GroupSessions, kind: "choice", choices: CacheTTLs,
+		meaning: "How long the prompt cache of a session lives; 5m, as sessions work without long pauses and an hour's cache costs more to write; empty: the claude command decides.",
+		get:     strOf(func(c Config) string { return c.Run.Cache })},
 	{key: "memory.require_cap", group: GroupSessions, kind: "bool",
 		meaning: "Refuse to start a session whose memory cannot be capped.", get: boolOf(func(c Config) bool { return c.Memory.RequireCap })},
 	{key: "triage.mode", group: GroupSessions, kind: "choice", choices: TriageModes,

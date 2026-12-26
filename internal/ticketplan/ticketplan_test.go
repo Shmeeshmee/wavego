@@ -258,7 +258,7 @@ func TestPlanTurnLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := strings.Join(f.env, " "); !strings.Contains(e, "WAVEGO_HOME="+home) || !strings.HasSuffix(e, "PATH=/x") {
+	if e := strings.Join(f.env, " "); !strings.Contains(e, "WAVEGO_HOME="+home) || !strings.Contains(e, "WAVEGO_CONFIG="+home) || strings.Contains(e, "none.toml") || !strings.HasSuffix(e, "PATH=/x") {
 		t.Fatalf("env: %q", f.env)
 	}
 	if len(r.Problems) != 1 || !strings.Contains(r.Problems[0], "limit of 2 turns") {
