@@ -248,7 +248,7 @@ page and the report. `--require-cap` (or `memory.require_cap = true`) refuses to
 `wavego doctor` says which applies to a run started from where you are.
 
 The queue learns from every finished session at once: the next session of the same project and kind is
-estimated at 1.15 times the 90th percentile of the last ten peaks (at least 2 GB), so later packages of the
+estimated at 1.15 times the 90th percentile of the last ten peaks (at least 2 GB, or 512 MB without containers), so later packages of the
 same run already use the measured figure. A plan's `# mem:` comes first; before anything is learned
 `memory.default_estimate` applies. `wavego queue` lists the estimate per project and kind, where it comes from
 (`learned from N sessions` or `default`) and the last peaks.
@@ -256,7 +256,7 @@ same run already use the measured figure. A plan's `# mem:` comes first; before 
 A plan says which containers each package needs in a `services` column of RUN.tsv (default for the plan:
 `# services:`): `none`, `all`, or a list of the compose file's service names. Use `none` for every package that
 needs no database or other container, such as code with unit tests and fakes, docs or the CLI: it may start no
-container, gets the small `memory.bare_estimate` (2 GB) before anything is learned, and so many more of them
+container, gets the small `memory.bare_estimate` (1 GB) before anything is learned, and so many more of them
 run at once. A list allows exactly those services in the worktree's own compose project; `all` the whole stack.
 A plan with neither the column nor the header is unchanged. Estimates are learned per class (`bare`, `stack`,
 `svc:<list>`); a service that ran without being allowed is a warning in the report. Details in

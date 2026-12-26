@@ -52,7 +52,7 @@ max_sessions = 4              # sessions of every run on this machine at once; t
 cap = true                    # a hard memory cap per session (systemd user scope)
 floor = "2G"                  # below this much available memory the youngest session on the machine is stopped
 require_cap = false           # true: refuse to start a session that cannot get the cap
-bare_estimate = "2G"          # per session of a package with services "none" until learned
+bare_estimate = "1G"          # per session of a package with services "none" until learned
 
 [limits]
 backoff = "15m"               # queue pause after a rate limit without a reset time

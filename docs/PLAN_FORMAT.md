@@ -219,7 +219,7 @@ what they like, and their memory is learned as one class. A plan with either set
 
 - `none`: no container. Use it for every package that needs no database or other service, such as code with
   unit tests and fakes, documentation, the CLI. Its session is class `bare`, estimated at
-  `memory.bare_estimate` (2 GB) until something is learned, so several run where one full stack would fit.
+  `memory.bare_estimate` (1 GB) until something is learned, so several run where one full stack would fit.
   With the column and no header, `none` is the plan's default.
 - a list such as `db,cache`: exactly those services of the repository's compose file, started in the
   worktree's own compose project with `docker compose up -d db cache`. Class `svc:cache,db`.

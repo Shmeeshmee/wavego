@@ -360,8 +360,8 @@ their PATH.
   sessions too.
 - Every lease has a class: `bare` (a package with services `none`), `stack` (`all`, or a plan without the
   services setting) or `svc:<sorted list>`. The estimate: the plan's `# mem:` if set; else 1.15 × the 90th
-  percentile of the last ten measured peaks for the project, kind and class; else `memory.bare_estimate` (2 GB)
-  for `bare` and `memory.default_estimate` (6 GB) for the others. Never below 2 GB. Docker memory is not
+  percentile of the last ten measured peaks for the project, kind and class; else `memory.bare_estimate` (1 GB)
+  for `bare` and `memory.default_estimate` (6 GB) for the others. Never below 2 GB (512 MB for `bare`). Docker memory is not
   sampled for `bare` sessions.
 - Services: RUN.tsv's `services` column and `# services:` header (`none`, `all` or compose service names;
   `# integrate-services:` for integrations). A plan with either tells each session in its brief what it may

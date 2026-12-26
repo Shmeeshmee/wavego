@@ -121,8 +121,12 @@ func (r *runner) machinePressure(st queue.Stopper, avail, floor int64) {
 		r.takeStop(st, own, "")
 		return
 	}
-	r.say("memory pressure: available memory %s is below the floor of %s; asked %s to stop %s, the youngest session on this machine; "+
-		"nothing starts until %s are available", gib(avail), gib(floor), a.Run, a.Pkg, gib(r.mem().Reserve))
+	what := fmt.Sprintf("%s, the youngest session on this machine", a.Pkg)
+	if a.Kind == core.KindContainers {
+		what = fmt.Sprintf("the idle containers of %s", a.Pkg)
+	}
+	r.say("memory pressure: available memory %s is below the floor of %s; asked %s to stop %s; "+
+		"nothing starts until %s are available", gib(avail), gib(floor), a.Run, what, gib(r.mem().Reserve))
 }
 
 // takeStop takes the stop request on l's lease and stops l as the pressure guard does; by names the run or

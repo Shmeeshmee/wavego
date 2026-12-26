@@ -15,7 +15,7 @@ import (
 // chose it. Its owner stops the containers and releases the lease.
 
 // kindContainers is the kind of a container lease.
-const kindContainers = "containers"
+const kindContainers = core.KindContainers
 
 const (
 	// ServicesEstimate is the estimate of the containers of a list of services before anything is learned.
