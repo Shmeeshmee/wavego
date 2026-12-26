@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // The timeline's drawing (v1.8 SPEC §6). The SVG has no viewBox: its units are CSS pixels, so its text keeps
@@ -21,6 +22,7 @@ const (
 	tlRow    = 34.0 // one row, px
 	tlBar    = 22.0 // a bar's height, px
 	tlCheck  = 10.0 // a check's height, drawn over the running bar, px
+	tlStack  = 3.0  // the thin line of a package's containers, under the bar (v2.34), px
 	tlBottom = 6.0  // the margin under the last row, px
 	tlMinBar = 0.2  // the narrowest bar, per cent of the plot, so that a short span stays visible
 	tlTicks  = 8    // at most this many ticks on the axis
@@ -85,6 +87,12 @@ type LegendKey struct {
 var legendOrder = []LegendKey{
 	{"queued", "queued"}, {"running", "running"}, {"checking", "checking"}, {"failed", "check failed"},
 	{"paused", "paused"}, {"ci", "waiting for CI"}, {"merging", "merging"},
+	{store.SpanContainersWait, "waiting for containers"}, {store.SpanContainersUp, "containers up"},
+}
+
+// stackSpan says whether a span is of a package's containers: a thin line under the bar, which is no work.
+func stackSpan(sp core.Span) bool {
+	return sp.State == store.SpanContainersWait || sp.State == store.SpanContainersUp
 }
 
 // ForecastView is the forecast block of an active run: the expected values, or the reason there are none.
@@ -321,14 +329,14 @@ type tlAxisMap struct {
 }
 
 // newAxis finds the idle gaps of a timeline: the stretches in which nothing works, also before the first bar and
-// after the last. A queued or paused package does not work, and nothing does while the run is stopped, whatever
-// bar spans it. A timeline in which nothing worked yet is not cut.
+// after the last. A queued or paused package does not work, nor do containers, and nothing does while the run is
+// stopped, whatever bar spans it. A timeline in which nothing worked yet is not cut.
 func newAxis(tl core.Timeline, stops []tlGap, start, end time.Time) tlAxisMap {
 	ax := tlAxisMap{start: start, end: end}
 	var work []tlGap
 	for _, row := range tl.Rows {
 		for _, sp := range row.Spans {
-			if sp.State != core.SpanQueued && sp.State != core.SpanPaused {
+			if sp.State != core.SpanQueued && sp.State != core.SpanPaused && !stackSpan(sp) {
 				work = append(work, without(tlGap{sp.Start, sp.End}, stops)...)
 			}
 		}
@@ -483,7 +491,7 @@ func roughDur(d time.Duration) string {
 }
 
 // timelineBar is one piece of a span, with the times of the whole span in its title: a full-height bar, or a thinner
-// one centred over the running bar for a check.
+// one centred over the running bar for a check, or a line under the bar for containers.
 func timelineBar(sp core.Span, piece tlGap, ax tlAxisMap, top float64, loc *time.Location) TimelineBar {
 	x0, x1 := ax.x(piece.from), ax.x(piece.to)
 	w := x1 - x0
@@ -494,11 +502,16 @@ func timelineBar(sp core.Span, piece tlGap, ax tlAxisMap, top float64, loc *time
 	if sp.State == core.SpanChecking {
 		h = tlCheck
 	}
+	y := top + (tlRow-h)/2
+	if stackSpan(sp) { // in the middle of the room between the bar and the row's end
+		h = tlStack
+		y = top + tlRow - (tlRow-tlBar)/4 - h/2
+	}
 	class, key := "bar bar-"+sp.State, sp.State
 	if sp.State == core.SpanChecking && !sp.OK {
 		class, key = class+" bar-failed", "failed"
 	}
-	return TimelineBar{Class: class, X: num(x0), Y: num(top + (tlRow-h)/2), W: num(w), H: num(h), Title: spanTitle(sp, loc), key: key}
+	return TimelineBar{Class: class, X: num(x0), Y: num(y), W: num(w), H: num(h), Title: spanTitle(sp, loc), key: key}
 }
 
 // spanTitle is a bar's title: its state, start, duration and, for a check, its name and result.
@@ -528,6 +541,10 @@ func spanTitle(sp core.Span, loc *time.Location) string {
 		what = "waiting for CI"
 	case core.SpanMerging:
 		what = "merging"
+	case store.SpanContainersWait:
+		what = "waiting for containers" + inBrackets(sp.Label)
+	case store.SpanContainersUp:
+		what = "containers up" + inBrackets(sp.Label)
 	default:
 		what = sp.State
 		if sp.Label != "" {

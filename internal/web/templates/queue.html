@@ -10,6 +10,9 @@
 {{range .}}<li title="{{.ID}}, process {{.PID}}"><strong>{{template "q-pkg" .}}</strong> <span class="meta">{{.Kind}}, running for {{took .For}}, {{bytes .Estimate}} of memory</span>{{if .Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}</li>
 {{end}}</ul>{{end}}
 
+{{/* q-stack: who holds or waits for containers (a StackRow); a check outside a run has no page */}}
+{{define "q-stack"}}{{if .Linked}}<a href="/runs/{{.Run}}/{{.Pkg}}">{{.Pkg}}</a> <a class="q-id" href="/runs/{{.Run}}">{{.Run}}</a>{{else}}{{.Who}}{{end}}{{end}}
+
 {{/* q-plans: rows of stored plans */}}
 {{define "q-plans"}}<table class="table data-table stored-plans">
 <thead><tr><th>Plan</th><th class="num">Packages</th><th>Last run</th><th>Put</th><th></th></tr></thead>
@@ -40,7 +43,18 @@
 {{else if not .Now}}<p class="empty">Nothing runs at the moment. The next run you start shows up here.</p>
 {{end}}</section>
 
-{{if or .WaitingRuns .Waiting}}<section id="waiting">
+{{with .Containers}}<section id="queue-containers">
+<h2>{{.Line}}</h2>
+{{if .Up}}<ul class="q-sessions">
+{{range .Up}}<li title="{{.ID}}, process {{.PID}}"><strong>{{template "q-stack" .}}</strong> <span class="meta">{{.Services}}, {{.Doing}}, up for {{took .For}}, {{bytes .Estimate}} estimated</span></li>
+{{end}}</ul>
+{{end}}{{if .Waiting}}<h3>Waiting for containers <span class="tally">{{len .Waiting}}</span></h3>
+<ul class="q-sessions">
+{{range .Waiting}}<li title="{{.ID}}, process {{.PID}}"><strong>{{template "q-stack" .}}</strong> <span class="meta">{{.Services}}, waiting for {{took .For}}, {{bytes .Estimate}} estimated: {{.Why}}</span></li>
+{{end}}</ul>
+{{end}}</section>
+
+{{end}}{{if or .WaitingRuns .Waiting}}<section id="waiting">
 <h2>Waiting</h2>
 {{if .WaitingRuns}}<h3>Runs <span class="tally">{{len .WaitingRuns}}</span></h3>
 <table class="table data-table waiting-runs">
