@@ -18,6 +18,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/filterq"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/report"
+	"github.com/Shmeeshmee/wavego/internal/title"
 )
 
 // The data of every page is also its JSON under /api/; the field names below are that JSON.
@@ -25,7 +26,8 @@ import (
 // RunRow is one run in a list.
 type RunRow struct {
 	ID       string  `json:"id"`
-	Kind     string  `json:"kind"` // "plan" | "land"; a land's Done counts its merged pull requests
+	Title    string  `json:"title"` // what it is about, without the project; never empty
+	Kind     string  `json:"kind"`  // "plan" | "land"; a land's Done counts its merged pull requests
 	Project  string  `json:"project"`
 	Prefix   string  `json:"prefix"`
 	Feature  string  `json:"feature"`
@@ -671,7 +673,7 @@ func (s *Server) runRow(r core.RunSummary) RunRow {
 	if kind == "" {
 		kind = core.RunKind(r.Prefix)
 	}
-	row := RunRow{ID: r.ID, Kind: kind, Project: r.Project, Prefix: r.Prefix, Feature: r.Feature, Status: r.Status, Reason: r.Reason,
+	row := RunRow{ID: r.ID, Title: runTitle(r), Kind: kind, Project: r.Project, Prefix: r.Prefix, Feature: r.Feature, Status: r.Status, Reason: r.Reason,
 		Started: fmtTimeIn(r.Started, s.loc), Ended: fmtTimeIn(r.Ended, s.loc), Packages: r.Packages, Done: r.Done, Failed: r.Failed,
 		Tokens: r.Usage.Total(), CostUSD: r.Usage.CostUSD, Budget: r.Budget, After: r.After, Read: r.Read}
 	end := r.Ended
@@ -697,6 +699,11 @@ func (s *Server) runRow(r core.RunSummary) RunRow {
 		}
 	}
 	return row
+}
+
+// runTitle is the title of a run: the store's, else the name of its plan, else what else names it.
+func runTitle(r core.RunSummary) string {
+	return cmp.Or(r.Title, title.Plan(r.Project, r.Plan, ""), r.Feature, r.Prefix, r.ID)
 }
 
 // active reports whether a run status is one of a run not ended: waiting, running or draining.
@@ -923,7 +930,7 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 	if p.Status == core.PkgRunning {
 		row.Progress = progressText(p.Progress, s.clk.Now())
 	}
-	if p.Session.Duration == 0 && !p.StartedAt.IsZero() {
+	if row.DurationMS == 0 && !p.StartedAt.IsZero() { // no session yet, or one that kept no time
 		end := p.EndedAt
 		if end.IsZero() {
 			end = s.clk.Now()
@@ -935,8 +942,9 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 }
 
 func (s *Server) sessionRow(id, status string, ss core.SessionState) PkgRow {
-	return PkgRow{ID: id, Status: status, Model: ss.Model, Effort: ss.Effort, Duration: fmtDur(ss.Duration),
-		DurationMS: ss.Duration.Milliseconds(), Tokens: ss.Usage.Total(), CostUSD: ss.Usage.CostUSD, Peak: ss.PeakBytes,
+	took := ss.Total(s.clk.Now())
+	return PkgRow{ID: id, Status: status, Model: ss.Model, Effort: ss.Effort, Duration: fmtDur(took),
+		DurationMS: took.Milliseconds(), Tokens: ss.Usage.Total(), CostUSD: ss.Usage.CostUSD, Peak: ss.PeakBytes,
 		Exit: ss.Exit, Timeout: ss.Timeout, OOM: ss.OOM, ModelFrom: ss.ModelFrom, Asked: ss.Asked}
 }
 
