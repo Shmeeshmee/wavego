@@ -17,6 +17,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/models"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
+	"github.com/Shmeeshmee/wavego/internal/startorder"
 	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
@@ -48,7 +49,8 @@ type PlanIn struct {
 // planDef is wave_plan as tools/list gives it.
 var planDef = toolDef{ToolPlan, "Store, read, list or remove a plan kept outside the repository, in wavego's plan store. " +
 	"put checks the files and stores them (nothing is written into the repository) and answers with the packages, " +
-	"the batches and any warnings, or every problem and stores nothing; get lists a stored plan's files, or with " +
+	"the batches (for a plan with an after column its longest chain and how many packages can run at once) " +
+	"and any warnings, or every problem and stores nothing; get lists a stored plan's files, or with " +
 	"file returns one file's text; list gives the stored plans with their last run; remove deletes one that no run " +
 	"is using. Start a stored plan with wave_start and its name.",
 	[]byte(`{"type":"object","properties":{` +
@@ -265,9 +267,34 @@ type putOut struct {
 	Batches  [][]string          `json:"batches,omitempty"`
 	Turns    []string            `json:"turns,omitempty"` // each package's turn budget (v2.20 SPEC B1)
 	Warnings []string            `json:"warnings,omitempty"`
+	Graph    *PlanGraph          `json:"graph,omitempty"`    // a graph plan's longest chain (v2.33 SPEC G5)
 	Estimate *FlowEstimate       `json:"estimate,omitempty"` // the plan's wall time and cost (v2.21 SPEC E2)
 	Stored   bool                `json:"stored"`
 	Problems []planstore.Problem `json:"problems,omitempty"`
+}
+
+// PlanGraph is what a put answers about a plan whose packages wait on each other.
+type PlanGraph struct {
+	LongestChain []string `json:"longest_chain"`
+	LongestTime  string   `json:"longest_time"` // "1h35m"
+	AtOnce       int      `json:"at_once"`      // how many packages can run at once
+}
+
+// OrderOf is how a graph plan would run, estimated from the project's history; nil for a plan with batches or one
+// that cannot be read.
+func OrderOf(src core.PlanSource, project string, runs []store.HistoryLine, at time.Time) *startorder.Order {
+	if src == nil {
+		return nil
+	}
+	p, err := plan.Load(src)
+	if err != nil || !p.Graph {
+		return nil
+	}
+	o, err := startorder.Of(p, nil, project, runs, at)
+	if err != nil {
+		return nil
+	}
+	return o
 }
 
 // planEstimate estimates a stored plan through the run store when it is a core.Estimator (*store.Store is),
@@ -370,11 +397,19 @@ func (s *server) planPut(repo, project, name string, files map[string]string) (s
 	if len(problems) > 0 {
 		return jsonResult(putOut{Stored: false, Problems: problems})
 	}
+	var pg *PlanGraph
+	if o := OrderOf(checked, project, hist.Runs, s.d.Now()); o != nil {
+		pg = &PlanGraph{LongestTime: core.EstimateDuration(o.LongestTime()), AtOnce: o.AtOnce}
+		for _, id := range o.Longest {
+			pg.LongestChain = append(pg.LongestChain, string(id))
+		}
+		warnings = append(warnings, o.Warnings()...)
+	}
 	if id := s.activeOfStored(repo, project, name); id != "" {
 		warnings = append(warnings, fmt.Sprintf("run %s of this plan is active; it keeps the version it started with", id))
 	}
 	return jsonResult(putOut{Name: name, Packages: info.Packages, Batches: info.Batches, Turns: turns, Warnings: warnings,
-		Estimate: s.planEstimate(checked, project), Stored: true})
+		Graph: pg, Estimate: s.planEstimate(checked, project), Stored: true})
 }
 
 func (s *server) planGet(project, name, file string) (string, error) {
