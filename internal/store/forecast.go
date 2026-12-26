@@ -3,10 +3,12 @@ package store
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/graph"
 )
 
 // The rules of the forecast (v1.6 SPEC §5, v2.3 SPEC §5).
@@ -22,6 +24,8 @@ const ForecastOverdue = "overdue"
 
 // sample is one ended package of the history a forecast rests on.
 type sample struct {
+	id                   core.PackageID
+	ended                time.Time
 	model, effort, class string
 	project, typ         string // the run's project and the package's type from its plan (v2.21 estimate)
 	dur                  time.Duration
@@ -76,20 +80,22 @@ func estOf(ss []sample) est {
 	return e
 }
 
-// history samples of a project: its ended packages and integrations (done) in plan runs other than self,
+// history samples of a project: its ended packages, integrations and joins (done) in plan runs other than self,
 // ended in [at-forecastWindow, at).
-func samplesOf(lines []*HistoryLine, self, project string, at time.Time) (pkgs, integs []sample) {
+func samplesOf(lines []*HistoryLine, self, project string, at time.Time) (pkgs, integs, joins []sample) {
 	return endedSamples(lines, self, at, core.RunKindPlan, func(l *HistoryLine) bool { return l.Project == project })
 }
 
-// endedSamples is the ended packages and integrations (done) of the runs of kind other than self that keep
-// accepts, ended in [at-forecastWindow, at). A land run's pull requests come back as packages.
-func endedSamples(lines []*HistoryLine, self string, at time.Time, kind string, keep func(*HistoryLine) bool) (pkgs, integs []sample) {
+// endedSamples is the ended packages, integrations and joins (done) of the runs of kind other than self that keep
+// accepts, ended in [at-forecastWindow, at). A land run's pull requests come back as packages,
+// and so does a package named "join-<k>" of a run with batches.
+func endedSamples(lines []*HistoryLine, self string, at time.Time, kind string, keep func(*HistoryLine) bool) (pkgs, integs, joins []sample) {
 	from := at.Add(-forecastWindow)
 	for _, l := range lines {
 		if l.ID == self || !keep(l) || core.RunKind(l.Prefix) != kind {
 			continue
 		}
+		inGraph := graphOf(l) != nil
 		for i := range l.Packages {
 			p := &l.Packages[i]
 			if !pkgDone(p.Verdict) || p.Duration <= 0 {
@@ -102,23 +108,71 @@ func endedSamples(lines []*HistoryLine, self string, at time.Time, kind string, 
 			if t.IsZero() || t.Before(from) || !t.Before(at) {
 				continue
 			}
-			s := sample{model: p.Model, effort: p.Effort, class: p.Class, project: l.Project, typ: p.Type,
+			s := sample{id: p.ID, ended: t, model: p.Model, effort: p.Effort, class: p.Class, project: l.Project, typ: p.Type,
 				dur: p.Duration, cost: p.Usage.CostUSD}
-			if isIntegration(p.ID) {
+			_, join := core.JoinOf(p.ID)
+			switch {
+			case isIntegration(p.ID):
 				integs = append(integs, s)
-			} else {
+			case join && inGraph:
+				joins = append(joins, s)
+			default:
 				pkgs = append(pkgs, s)
 			}
 		}
 	}
-	return pkgs, integs
+	return pkgs, integs, joins
+}
+
+// graphOf is what each package of a graph run waits on (v2.33); nil for a run with batches.
+func graphOf(l *HistoryLine) map[core.PackageID][]core.PackageID {
+	g := l.Graph()
+	if g == nil {
+		return nil
+	}
+	out := make(map[core.PackageID][]core.PackageID, len(g))
+	for id, after := range g {
+		ids := make([]core.PackageID, len(after))
+		for i, a := range after {
+			ids[i] = core.PackageID(a)
+		}
+		out[core.PackageID(id)] = ids
+	}
+	return out
+}
+
+// fcGraph is what the forecast of a graph run needs beyond its items (v2.33); nil for a run with batches.
+type fcGraph struct {
+	after   map[core.PackageID][]core.PackageID
+	waiting []core.PackageID // done and waiting for their merge
+	joins   []sample         // the project's past joins
+}
+
+// lay is how long items, all packages, take when the ith takes durs[i], and in how many merges.
+// The done and the running ones come first: of equal scores the first starts first.
+func (g *fcGraph) lay(items []fcItem, durs []time.Duration, lanes int, merge time.Duration) (time.Duration, int, error) {
+	var nodes []graph.Node
+	est := map[core.PackageID]time.Duration{}
+	for _, id := range g.waiting {
+		nodes = append(nodes, graph.Node{ID: id})
+	}
+	for _, running := range []bool{true, false} {
+		for i, it := range items {
+			if it.running == running {
+				nodes = append(nodes, graph.Node{ID: it.id, After: g.after[it.id]})
+				est[it.id] = durs[i]
+			}
+		}
+	}
+	return layGraph(nodes, est, lanes, merge)
 }
 
 // forecastOf is the forecast of items at time at, laid over lanes (0: all of a batch at once), with spent
-// already spent. It also returns each item's estimate, in the order of items.
-func forecastOf(pkgs, integs []sample, project string, at time.Time, items []fcItem, lanes int, spent float64) (core.Forecast, []est) {
+// already spent. A graph run (g not nil) is laid out by what its packages wait on instead. It also returns each
+// item's estimate, in the order of items.
+func forecastOf(pkgs, integs []sample, g *fcGraph, project string, at time.Time, items []fcItem, lanes int, spent float64) (core.Forecast, []est) {
 	f := core.Forecast{Remaining: len(items), Finish: at, FinishLow: at, FinishHigh: at, Cost: spent, CostLow: spent, CostHigh: spent}
-	if len(items) == 0 {
+	if len(items) == 0 && (g == nil || len(g.waiting) == 0) {
 		return f, nil
 	}
 	if len(pkgs) < forecastMin {
@@ -170,6 +224,11 @@ func forecastOf(pkgs, integs []sample, project string, at time.Time, items []fcI
 		}
 	}
 	f.Basis = len(used)
+	if g != nil && len(g.joins) > 0 {
+		f.Basis += len(g.joins)
+	} else if g != nil {
+		anyInteg = true // a join takes a part of an integration
+	}
 	if anyInteg {
 		f.Basis += usedInteg
 	}
@@ -182,11 +241,16 @@ func forecastOf(pkgs, integs []sample, project string, at time.Time, items []fcI
 		batches[it.batch] = append(batches[it.batch], i)
 	}
 	sort.Ints(order)
+	var join est
+	if g != nil {
+		order, join = []int{1}, joinOf(g.joins, integ) // one batch, also when only merges are left
+	}
 	var total [3]time.Duration
 	var cost [3]float64
 	for k := 0; k < 3; k++ {
 		for _, b := range order {
 			var lane []time.Duration
+			var laid []fcItem // whose durations lane has
 			var after time.Duration
 			for _, i := range batches[b] {
 				it, d := items[i], ests[i].dur[k]
@@ -199,10 +263,22 @@ func forecastOf(pkgs, integs []sample, project string, at time.Time, items []fcI
 				if it.integ {
 					after += d
 				} else {
-					lane = append(lane, d)
+					lane, laid = append(lane, d), append(laid, it)
 				}
 			}
-			total[k] += layOut(lane, lanes) + after
+			if g == nil {
+				total[k] += layOut(lane, lanes) + after
+				continue
+			}
+			wall, merges, err := g.lay(laid, lane, lanes, join.dur[k])
+			if err != nil {
+				return core.Forecast{Remaining: len(items), Reason: "no forecast: " + err.Error()}, nil
+			}
+			total[k] = wall + after
+			cost[k] += float64(merges) * join.cost[k]
+			if k > 0 { // longer packages can come out in a luckier order
+				total[k] = max(total[k], total[k-1])
+			}
 		}
 	}
 	f.Finish, f.FinishLow, f.FinishHigh = at.Add(total[1]), at.Add(total[0]), at.Add(total[2])
@@ -331,6 +407,66 @@ func nowItems(l *HistoryLine, now time.Time) []fcItem {
 	return items
 }
 
+// graphItems is what of the graph run of l can still run: at its start with st nil, else at now, with the packages
+// that wait for their merge. A package that is held, or that ended without being done, does not run and neither
+// does what waits on it; the run then ends stopped, without its finishing session (v2.33 SPEC G2).
+func graphItems(l *HistoryLine, after map[core.PackageID][]core.PackageID, st *core.RunState, now time.Time) ([]fcItem, []core.PackageID) {
+	stuck := map[core.PackageID]bool{}
+	var pkgs []*HistoryPkg
+	finish := fcItem{id: core.IntegrationPkg(1), batch: 1, integ: true}
+	var over bool // the finishing session is
+	for i := range l.Packages {
+		p := &l.Packages[i]
+		if isIntegration(p.ID) {
+			if st != nil && !p.Started.IsZero() {
+				finish.running, finish.elapsed, finish.spent = true, now.Sub(p.Started), p.Usage.CostUSD
+			}
+			over = st != nil && ended(p.Verdict)
+			continue
+		}
+		if _, join := core.JoinOf(p.ID); join {
+			continue
+		}
+		pkgs = append(pkgs, p)
+		if p.Verdict == core.PkgHeld || st != nil && ended(p.Verdict) && !pkgDone(p.Verdict) {
+			stuck[p.ID] = true
+		}
+	}
+	for more := true; more; {
+		more = false
+		for _, p := range pkgs {
+			if !stuck[p.ID] && slices.ContainsFunc(after[p.ID], func(id core.PackageID) bool { return stuck[id] }) {
+				stuck[p.ID], more = true, true
+			}
+		}
+	}
+	var items []fcItem
+	var waiting []core.PackageID
+	for _, p := range pkgs {
+		if stuck[p.ID] {
+			continue
+		}
+		it := fcItem{id: p.ID, batch: 1, model: p.Model, effort: p.Effort, class: p.Class}
+		if st != nil {
+			if pkgDone(p.Verdict) {
+				if s := st.Pkg(p.ID); s == nil || !s.Merged {
+					waiting = append(waiting, p.ID)
+				}
+				continue
+			}
+			it.spent = p.Usage.CostUSD
+			if p.Verdict == core.PkgRunning && !p.Started.IsZero() {
+				it.running, it.elapsed = true, now.Sub(p.Started)
+			}
+		}
+		items = append(items, it)
+	}
+	if len(stuck) == 0 && !over {
+		items = append(items, finish)
+	}
+	return items, waiting
+}
+
 // historyLines is every line of h, in the order of the file.
 func historyLines(h history) []*HistoryLine {
 	out := make([]*HistoryLine, 0, len(h.order))
@@ -343,9 +479,16 @@ func historyLines(h history) []*HistoryLine {
 
 // forecastAtStart is the forecast of the run of l as at its start, from the history before it.
 func forecastAtStart(l *HistoryLine, lines []*HistoryLine) (core.Forecast, []fcItem, []est) {
-	pkgs, integs := samplesOf(lines, l.ID, l.Project, l.Started)
-	items := startItems(l)
-	f, ests := forecastOf(pkgs, integs, l.Project, l.Started, items, l.Max, 0)
+	pkgs, integs, joins := samplesOf(lines, l.ID, l.Project, l.Started)
+	var g *fcGraph
+	var items []fcItem
+	if after := graphOf(l); after != nil {
+		g = &fcGraph{after: after, joins: joins}
+		items, _ = graphItems(l, after, nil, l.Started)
+	} else {
+		items = startItems(l)
+	}
+	f, ests := forecastOf(pkgs, integs, g, l.Project, l.Started, items, l.Max, 0)
 	return f, items, ests
 }
 
@@ -397,7 +540,23 @@ func (q query) Forecast(id string) (core.Forecast, error) {
 		return f, nil
 	}
 	now := q.s.opt.Clock.Now()
-	pkgs, integs := samplesOf(lines, l.ID, l.Project, now)
-	f, _ := forecastOf(pkgs, integs, l.Project, now, nowItems(&l, now), l.Max, l.Usage.CostUSD)
+	pkgs, integs, joins := samplesOf(lines, l.ID, l.Project, now)
+	var g *fcGraph
+	var items []fcItem
+	if after := graphOf(&l); after != nil {
+		r, err := q.s.OpenRun(id) // its line does not say which packages are merged
+		if err != nil {
+			return core.Forecast{}, fmt.Errorf("forecast of run %s: %w", id, err)
+		}
+		st, err := r.State()
+		if err != nil {
+			return core.Forecast{}, fmt.Errorf("forecast of run %s: %w", id, err)
+		}
+		g = &fcGraph{after: after, joins: joins}
+		items, g.waiting = graphItems(&l, after, &st, now)
+	} else {
+		items = nowItems(&l, now)
+	}
+	f, _ := forecastOf(pkgs, integs, g, l.Project, now, items, l.Max, l.Usage.CostUSD)
 	return notPast(f, now), nil
 }
