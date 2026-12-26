@@ -120,6 +120,9 @@ type RunSummary struct {
 	After                                    string  // the run it waited for (--after)
 	Outcome                                  Outcome // resumes, failures, pauses, pull request
 	Budget                                   float64 // dollars; 0: no cap
+	// Title is what the run is about, without its project (internal/title). The store fills it for every run
+	// it lists, those with a line written before v2.28 included.
+	Title string `json:"title,omitempty"`
 }
 
 // ToolSpan is one tool call of a session.

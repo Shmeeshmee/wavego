@@ -228,9 +228,38 @@ type SessionState struct {
 	Signal                   string
 	OOM                      bool
 	Timeout                  string
-	Duration                 time.Duration
+	Duration                 time.Duration // of the last session, once it exited; Total has them all
 	Usage                    Usage
 	PeakBytes                int64
+	Earlier                  time.Duration // the sessions before this one
+	Started                  time.Time     // when this one started
+	// ended is when a session was over: it exited, or its package, integration or run ended without it
+	// saying so.
+	ended time.Time
+}
+
+// Total returns how long all sessions of the package or integration took: the earlier ones and this one, which
+// counts up to now while it runs.
+func (s SessionState) Total(now time.Time) time.Duration { return s.Earlier + s.last(now) }
+
+// last is how long this session took, up to now while it runs.
+func (s SessionState) last(now time.Time) time.Duration {
+	switch {
+	case s.Duration > 0:
+		return s.Duration
+	case s.Started.IsZero():
+		return 0
+	case !s.ended.IsZero():
+		now = s.ended
+	}
+	return max(0, now.Sub(s.Started))
+}
+
+// end notes that the session is over at t, unless it is known to be already.
+func (s *SessionState) end(t time.Time) {
+	if s.ended.IsZero() {
+		s.ended = t
+	}
 }
 
 // Usage returns the token use of every session of the run, integrations included.
@@ -447,6 +476,15 @@ func (s *RunState) apply(e Event) {
 				}
 			}
 		}
+		for i := range s.Batches {
+			b := &s.Batches[i]
+			if b.Integration != nil {
+				b.Integration.end(e.Time)
+			}
+			for j := range b.Packages {
+				b.Packages[j].Session.end(e.Time)
+			}
+		}
 		if d.Status != RunFinished {
 			for i := range s.Batches {
 				if b := &s.Batches[i]; heldBeforeStart(b) {
@@ -575,9 +613,13 @@ func (s *RunState) apply(e Event) {
 			p.Capped, p.Measured = capped, d.Measured
 		}
 		if ss := s.sessionOf(e); ss != nil {
+			earlier := ss.Earlier
+			if !ss.ended.IsZero() { // else nobody knows how long it ran: its supervisor died
+				earlier = ss.Total(ss.ended)
+			}
 			*ss = SessionState{SessionID: d.SessionID, Model: d.Model, Effort: d.Effort,
 				ModelFrom: d.ModelFrom, EffortFrom: d.EffortFrom, Asked: d.Asked,
-				PeakBytes: ss.PeakBytes, Usage: ss.Usage}
+				PeakBytes: ss.PeakBytes, Usage: ss.Usage, Earlier: earlier, Started: e.Time}
 		}
 	case EvSessionExited:
 		var d SessionExitedData
@@ -587,6 +629,7 @@ func (s *RunState) apply(e Event) {
 		if ss := s.sessionOf(e); ss != nil {
 			ss.Exit, ss.Signal, ss.OOM, ss.Timeout = d.Exit, d.Signal, d.OOM, d.Timeout
 			ss.Duration = time.Duration(d.DurationMS) * time.Millisecond
+			ss.end(e.Time)
 			// A resumed session adds to what the earlier attempt used.
 			ss.Usage = ss.Usage.Add(d.Usage)
 		}
@@ -635,6 +678,7 @@ func (s *RunState) apply(e Event) {
 		}
 		if p := s.pkgOf(e); p != nil {
 			p.Status, p.Stage, p.Reason, p.Commit, p.EndedAt = d.Verdict, d.Stage, d.Reason, d.Commit, e.Time
+			p.Session.end(e.Time)
 		}
 	case EvIntegrationStarted:
 		var d IntegrationStartedData
@@ -654,6 +698,9 @@ func (s *RunState) apply(e Event) {
 		}
 		if d.Head != "" {
 			b.Head = d.Head
+		}
+		if b.Integration != nil {
+			b.Integration.end(e.Time)
 		}
 		if !d.OK {
 			b.Status = BatchFailed
