@@ -1,4 +1,4 @@
-package scaffold
+package scaffold_test
 
 import (
 	"os"
@@ -13,6 +13,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/mcp"
 	"github.com/Shmeeshmee/wavego/internal/plan"
 	"github.com/Shmeeshmee/wavego/internal/planstore"
+	. "github.com/Shmeeshmee/wavego/internal/scaffold"
 	"github.com/Shmeeshmee/wavego/internal/startorder"
 )
 
