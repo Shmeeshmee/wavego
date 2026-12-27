@@ -48,10 +48,10 @@ func TestTicketFlowIsWired(t *testing.T) {
 }
 
 func TestStartTicket(t *testing.T) {
-	if got := startArgs("issue-7", ""); !slices.Equal(got, []string{"run", "store:issue-7", "--all", "--detach", "--prepare"}) {
+	if got := startArgs("issue-7", "", ""); !slices.Equal(got, []string{"run", "store:issue-7", "--all", "--detach", "--prepare"}) {
 		t.Errorf("args %q", got)
 	}
-	got := startArgs("issue-8", "i7-20261201-090000")
+	got := startArgs("issue-8", "i7-20261201-090000", "")
 	if !slices.Equal(got, []string{"run", "store:issue-8", "--all", "--after", "i7-20261201-090000", "--detach", "--prepare"}) {
 		t.Errorf("args with after %q", got)
 	}
