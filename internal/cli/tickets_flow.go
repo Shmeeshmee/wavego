@@ -127,11 +127,15 @@ func storedTicketPlan(cfg config.Config, repo, name string) (*core.Plan, error) 
 }
 
 // startArgs is the command line that starts a ticket's stored plan: every batch, detached, its branch made
-// first, after the run after when it is not "" (wave_start with prepare and after).
-func startArgs(name, after string) []string {
+// first, after the run after when it is not "" (wave_start with prepare and after), or cut from the commit from
+// when that is not "" (ticketFrom; never both).
+func startArgs(name, after, from string) []string {
 	args := []string{"run", mcp.StorePrefix + name, "--all"}
 	if after != "" {
 		args = append(args, "--after", after)
+	}
+	if from != "" {
+		args = append(args, "--from", from)
 	}
 	return append(args, "--detach", "--prepare")
 }
@@ -143,7 +147,8 @@ func startTicket(ctx context.Context, cfg config.Config, repo, name, after strin
 	if err != nil || exe == "" {
 		exe = "wavego"
 	}
-	stdout, stderr, exit, err := ticketRunner.Run(ctx, repo, exe, startArgs(name, after)...)
+	from := ticketFrom(ctx, cfg, repo, name, after)
+	stdout, stderr, exit, err := ticketRunner.Run(ctx, repo, exe, startArgs(name, after, from)...)
 	if err != nil {
 		return "", fmt.Errorf("start %s: %w", name, err)
 	}
