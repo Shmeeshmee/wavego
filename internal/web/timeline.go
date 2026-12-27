@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/store"
 )
 
 // The timeline's drawing (v1.8 SPEC §6). The SVG has no viewBox: its units are CSS pixels, so its text keeps
@@ -21,6 +22,8 @@ const (
 	tlRow    = 34.0 // one row, px
 	tlBar    = 22.0 // a bar's height, px
 	tlCheck  = 10.0 // a check's height, drawn over the running bar, px
+	tlStack  = 3.0  // the thin line of a package's containers, under the bar (v2.34), px
+	tlThin   = 20.0 // the row of the run's shared services, which has only such a line (v2.35), px
 	tlBottom = 6.0  // the margin under the last row, px
 	tlMinBar = 0.2  // the narrowest bar, per cent of the plot, so that a short span stays visible
 	tlTicks  = 8    // at most this many ticks on the axis
@@ -85,6 +88,12 @@ type LegendKey struct {
 var legendOrder = []LegendKey{
 	{"queued", "queued"}, {"running", "running"}, {"checking", "checking"}, {"failed", "check failed"},
 	{"paused", "paused"}, {"ci", "waiting for CI"}, {"merging", "merging"},
+	{store.SpanContainersWait, "waiting for containers"}, {store.SpanContainersUp, "containers up"},
+}
+
+// stackSpan says whether a span is of a package's containers: a thin line under the bar, which is no work.
+func stackSpan(sp core.Span) bool {
+	return sp.State == store.SpanContainersWait || sp.State == store.SpanContainersUp
 }
 
 // ForecastView is the forecast block of an active run: the expected values, or the reason there are none.
@@ -108,6 +117,7 @@ type TimelineRowView struct {
 	Label, Title, Link string
 	Y, TextY, LineY    string
 	H                  string // the row's height in px, for the light under the pointer
+	Thin               bool   // the row of the shared services
 	Bars               []TimelineBar
 }
 
@@ -132,8 +142,9 @@ func (s *Server) timelineFragment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "web: template timeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	stops, isGraph := s.stopsOf(tl.Run)
 	var b strings.Builder
-	if err := t.Execute(&b, timelineView(tl, s.stopsOf(tl.Run), fc, fcErr, s.loc)); err != nil {
+	if err := t.Execute(&b, timelineView(tl, stops, isGraph, fc, fcErr, s.loc)); err != nil {
 		http.Error(w, "web: render timeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -175,17 +186,18 @@ func (s *Server) timelineOf(id string, always bool) (tl core.Timeline, fc core.F
 }
 
 // stopsOf are the stretches the run was stopped, from its events: from each end, or from the last event before a
-// start when the supervisor was killed and wrote no end, to the start that resumed it.
-func (s *Server) stopsOf(id string) []tlGap {
+// start when the supervisor was killed and wrote no end, to the start that resumed it. isGraph says that the run's
+// packages wait on each other, not on batches.
+func (s *Server) stopsOf(id string) (stops []tlGap, isGraph bool) {
 	run, err := s.st.OpenRun(id)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	evs, err := run.Events()
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	return stopsIn(evs)
+	return stopsIn(evs), core.Fold(evs).Graph != nil
 }
 
 func stopsIn(evs []core.Event) []tlGap {
@@ -221,8 +233,8 @@ func capSentence(s string) string {
 }
 
 // timelineView lays out the timeline: x follows the time from the run's start to its end, less the idle gaps. stops
-// are the stretches the run was stopped.
-func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
+// are the stretches the run was stopped; the rows of a graph run have the names of its sessions.
+func timelineView(tl core.Timeline, stops []tlGap, isGraph bool, fc core.Forecast, fcErr error, loc *time.Location) TimelineView {
 	v := TimelineView{Run: tl.Run, Missing: tl.Missing, Summary: timelineSummary(tl, tl.Wall)}
 	if tl.Active {
 		v.Forecast = forecastView(fc, fcErr, tl.End, loc)
@@ -246,23 +258,33 @@ func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error
 		v.Summary = timelineSummary(worked, tl.Wall-ax.idle())
 	}
 	v.RowH, v.AxisH = tlRow, axisH
-	v.Height = axisH + float64(len(tl.Rows))*tlRow + tlBottom
+	v.Height = axisH + tlBottom
+	for _, row := range tl.Rows {
+		v.Height += rowHeight(row)
+	}
 	v.TickY, v.TickTop = strconv.FormatFloat(axisH-tlAxis+tlTickY, 'f', -1, 64), strconv.FormatFloat(axisH-tlTickUp, 'f', -1, 64)
 	v.PlotH = num(v.Height - axisH)
 	v.Ticks = timelineTicks(ax, tl.End.Sub(tl.Start), loc)
 	v.Gaps = ax.breaks(loc)
 	present := map[string]bool{}
-	for i, row := range tl.Rows {
-		top := axisH + float64(i)*tlRow
-		rv := TimelineRowView{Label: rowLabel(row), Title: rowTitle(row), Y: num(top), TextY: num(top + tlRow/2 + 4),
-			LineY: num(top + tlRow), H: num(tlRow)}
-		if row.Kind != core.RowIntegration {
+	below := axisH
+	for _, row := range tl.Rows {
+		top, h := below, rowHeight(row)
+		below += h
+		rv := TimelineRowView{Label: rowLabel(row, isGraph), Title: rowTitle(row, isGraph), Y: num(top), TextY: num(top + h/2 + 4),
+			LineY: num(top + h), H: num(h), Thin: row.Kind == store.RowShared}
+		if _, join := core.JoinOf(row.Pkg); rv.Thin {
+			// the run's shared services have no page
+		} else if row.Kind != core.RowIntegration || isGraph && join {
 			rv.Link = "/runs/" + urlPath(tl.Run) + "/" + urlPath(string(row.Pkg))
 		}
 		for _, sp := range drawOrder(row.Spans) {
 			pieces := ax.pieces(sp)
 			for _, p := range pieces {
 				bar := timelineBar(sp, p, ax, top, loc)
+				if rv.Thin {
+					bar.Y = num(top + (h-tlStack)/2)
+				}
 				present[bar.key] = true
 				rv.Bars = append(rv.Bars, bar)
 			}
@@ -289,6 +311,14 @@ func timelineView(tl core.Timeline, stops []tlGap, fc core.Forecast, fcErr error
 	v.Desc = fmt.Sprintf("Timeline of run %s, %s: %d rows from %s to %s. %s.", tl.Run, state, len(tl.Rows),
 		fmtTimeIn(tl.Start, loc), fmtTimeIn(tl.End, loc), strings.Join(v.Summary, ", "))
 	return v
+}
+
+// rowHeight is the height of a row in px.
+func rowHeight(row core.TimelineRow) float64 {
+	if row.Kind == store.RowShared {
+		return tlThin
+	}
+	return tlRow
 }
 
 // drawOrder is the order bars are drawn in: the checks last, so that they lie over the running bar.
@@ -319,14 +349,14 @@ type tlAxisMap struct {
 }
 
 // newAxis finds the idle gaps of a timeline: the stretches in which nothing works, also before the first bar and
-// after the last. A queued or paused package does not work, and nothing does while the run is stopped, whatever
-// bar spans it. A timeline in which nothing worked yet is not cut.
+// after the last. A queued or paused package does not work, nor do containers, and nothing does while the run is
+// stopped, whatever bar spans it. A timeline in which nothing worked yet is not cut.
 func newAxis(tl core.Timeline, stops []tlGap, start, end time.Time) tlAxisMap {
 	ax := tlAxisMap{start: start, end: end}
 	var work []tlGap
 	for _, row := range tl.Rows {
 		for _, sp := range row.Spans {
-			if sp.State != core.SpanQueued && sp.State != core.SpanPaused {
+			if sp.State != core.SpanQueued && sp.State != core.SpanPaused && !stackSpan(sp) {
 				work = append(work, without(tlGap{sp.Start, sp.End}, stops)...)
 			}
 		}
@@ -481,7 +511,7 @@ func roughDur(d time.Duration) string {
 }
 
 // timelineBar is one piece of a span, with the times of the whole span in its title: a full-height bar, or a thinner
-// one centred over the running bar for a check.
+// one centred over the running bar for a check, or a line under the bar for containers.
 func timelineBar(sp core.Span, piece tlGap, ax tlAxisMap, top float64, loc *time.Location) TimelineBar {
 	x0, x1 := ax.x(piece.from), ax.x(piece.to)
 	w := x1 - x0
@@ -492,11 +522,16 @@ func timelineBar(sp core.Span, piece tlGap, ax tlAxisMap, top float64, loc *time
 	if sp.State == core.SpanChecking {
 		h = tlCheck
 	}
+	y := top + (tlRow-h)/2
+	if stackSpan(sp) { // in the middle of the room between the bar and the row's end
+		h = tlStack
+		y = top + tlRow - (tlRow-tlBar)/4 - h/2
+	}
 	class, key := "bar bar-"+sp.State, sp.State
 	if sp.State == core.SpanChecking && !sp.OK {
 		class, key = class+" bar-failed", "failed"
 	}
-	return TimelineBar{Class: class, X: num(x0), Y: num(top + (tlRow-h)/2), W: num(w), H: num(h), Title: spanTitle(sp, loc), key: key}
+	return TimelineBar{Class: class, X: num(x0), Y: num(y), W: num(w), H: num(h), Title: spanTitle(sp, loc), key: key}
 }
 
 // spanTitle is a bar's title: its state, start, duration and, for a check, its name and result.
@@ -526,6 +561,10 @@ func spanTitle(sp core.Span, loc *time.Location) string {
 		what = "waiting for CI"
 	case core.SpanMerging:
 		what = "merging"
+	case store.SpanContainersWait:
+		what = "waiting for containers" + inBrackets(sp.Label)
+	case store.SpanContainersUp:
+		what = "containers up" + inBrackets(sp.Label)
 	default:
 		what = sp.State
 		if sp.Label != "" {
@@ -535,16 +574,36 @@ func spanTitle(sp core.Span, loc *time.Location) string {
 	return what + ", started " + fmtTimeIn(sp.Start, loc) + ", lasted " + fmtDur(sp.End.Sub(sp.Start))
 }
 
-func rowLabel(row core.TimelineRow) string {
+// rowLabel is a row's name: a package's id, "integration 2", or in a graph run "join 2" and "finish".
+func rowLabel(row core.TimelineRow, isGraph bool) string {
+	if row.Kind == store.RowShared {
+		return row.Label
+	}
+	if isGraph {
+		if k, ok := core.JoinOf(row.Pkg); ok {
+			return joinName(k)
+		} else if row.Kind == core.RowIntegration {
+			return finishName
+		}
+	}
 	if row.Kind == core.RowIntegration {
 		return "integration " + strconv.Itoa(row.Batch)
 	}
 	return string(row.Pkg)
 }
 
-func rowTitle(row core.TimelineRow) string {
+func rowTitle(row core.TimelineRow, isGraph bool) string {
+	if row.Kind == store.RowShared {
+		return "the services the run's packages share"
+	}
 	t := "package " + string(row.Pkg)
-	if row.Kind == core.RowIntegration {
+	if isGraph {
+		if k, ok := core.JoinOf(row.Pkg); ok {
+			t = fmt.Sprintf("join session %d", k)
+		} else if row.Kind == core.RowIntegration {
+			t = "the finishing session"
+		}
+	} else if row.Kind == core.RowIntegration {
 		t = "integration of batch " + strconv.Itoa(row.Batch)
 	} else if row.Batch > 0 {
 		t += " in batch " + strconv.Itoa(row.Batch)

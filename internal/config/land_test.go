@@ -17,7 +17,7 @@ func TestV14Defaults(t *testing.T) {
 	if !reflect.DeepEqual(c.Land, want) {
 		t.Fatalf("land %+v", c.Land)
 	}
-	if c.Memory.BareEstimate != 2<<30 {
+	if c.Memory.BareEstimate != 1<<30 {
 		t.Fatalf("memory.bare_estimate %d", c.Memory.BareEstimate)
 	}
 }

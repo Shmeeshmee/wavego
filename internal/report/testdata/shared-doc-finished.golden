@@ -1,0 +1,8 @@
+{
+  "services": [
+    "cache",
+    "db"
+  ],
+  "databases": 3,
+  "up_ms": 1020000
+}

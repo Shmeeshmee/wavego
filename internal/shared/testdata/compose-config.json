@@ -1,0 +1,209 @@
+{
+  "name": "example-app",
+  "networks": {
+    "back": {
+      "name": "example-app_back",
+      "ipam": {
+        "config": [
+          {
+            "subnet": "172.30.0.0/24"
+          }
+        ]
+      }
+    },
+    "default": {
+      "name": "example-app_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "cache": {
+      "command": null,
+      "entrypoint": null,
+      "image": "redis:7",
+      "network_mode": "service:netns",
+      "depends_on": {
+        "netns": {
+          "condition": "service_started",
+          "restart": true,
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "target": 6379,
+          "protocol": "tcp"
+        }
+      ]
+    },
+    "certs": {
+      "command": null,
+      "entrypoint": null,
+      "image": "busybox",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "certs",
+          "target": "/certs",
+          "volume": {}
+        }
+      ]
+    },
+    "db": {
+      "restart": "unless-stopped",
+      "container_name": "example-app-db",
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "POSTGRES_PASSWORD": "a$$b"
+      },
+      "image": "postgres:16",
+      "networks": {
+        "back": {
+          "aliases": [
+            "database"
+          ],
+          "ipv4_address": "172.30.0.5"
+        }
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "data",
+          "target": "/var/lib/postgresql/data",
+          "volume": {}
+        },
+        {
+          "type": "volume",
+          "target": "/var/lib/extra",
+          "volume": {}
+        },
+        {
+          "type": "bind",
+          "source": "/work/example-app-ab1-run/init",
+          "target": "/init",
+          "read_only": true,
+          "bind": {}
+        },
+        {
+          "type": "bind",
+          "source": "/srv/nowhere",
+          "target": "/backup",
+          "bind": {}
+        },
+        {
+          "type": "volume",
+          "source": "ram",
+          "target": "/ram",
+          "volume": {}
+        }
+      ],
+      "depends_on": {
+        "certs": {
+          "condition": "service_completed_successfully",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "target": 5432,
+          "published": "5432",
+          "protocol": "tcp"
+        },
+        {
+          "mode": "ingress",
+          "host_ip": "0.0.0.0",
+          "target": 9187,
+          "published": "9187",
+          "protocol": "tcp"
+        }
+      ]
+    },
+    "netns": {
+      "deploy": {
+        "resources": {},
+        "restart_policy": {
+          "condition": "any"
+        },
+        "placement": {}
+      },
+      "restart": "always",
+      "command": null,
+      "entrypoint": null,
+      "image": "busybox",
+      "networks": {
+        "default": null
+      }
+    },
+    "tools": {
+      "profiles": [
+        "dev"
+      ],
+      "command": null,
+      "entrypoint": null,
+      "image": "busybox",
+      "networks": {
+        "default": null
+      }
+    },
+    "web": {
+      "command": null,
+      "entrypoint": null,
+      "env_file": [
+        {
+          "path": "/work/example-app-ab1-run/missing.env"
+        }
+      ],
+      "image": "nginx",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "uploads",
+          "target": "/u",
+          "volume": {}
+        }
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_started",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "target": 80,
+          "published": "8080",
+          "protocol": "tcp"
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "certs": {
+      "name": "shared-certs",
+      "external": true
+    },
+    "data": {
+      "name": "example-app-data"
+    },
+    "ram": {
+      "name": "example-app_ram",
+      "driver_opts": {
+        "device": "tmpfs",
+        "type": "tmpfs"
+      }
+    },
+    "uploads": {
+      "name": "example-app-uploads"
+    }
+  }
+}

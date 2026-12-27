@@ -85,7 +85,7 @@ func TestSettingsPostRefusals(t *testing.T) {
 		"read only":      {`{"purge.plan":"keep"}`, "127.0.0.1:7878", "", testToken, 400, "purge.plan", "cannot be changed on this page"},
 		"list":           {`{"mcp.allow_repos":"/home/user/example-app"}`, "127.0.0.1:7878", "", testToken, 400, "mcp.allow_repos", "wavego allow"},
 		"unknown key":    {`{"memory.nonsense":"1"}`, "127.0.0.1:7878", "", testToken, 400, "memory.nonsense", "not a setting"},
-		"too many":       {`{"memory.max_sessions":17}`, "127.0.0.1:7878", "", testToken, 400, "memory.max_sessions", "from 1 to 16"},
+		"too many":       {`{"memory.max_sessions":65}`, "127.0.0.1:7878", "", testToken, 400, "memory.max_sessions", "from 1 to 64"},
 		"too small":      {`{"memory.reserve":"100M"}`, "127.0.0.1:7878", "", testToken, 400, "memory.reserve", "at least 256M"},
 		"more than ram":  {`{"memory.reserve":"128G"}`, "127.0.0.1:7878", "", testToken, 400, "memory.reserve", "memory of this machine"},
 		"bad duration":   {`{"run.timeout":"soon"}`, "127.0.0.1:7878", "", testToken, 400, "run.timeout", "duration"},
@@ -139,7 +139,7 @@ func TestSettingsPageShowsEverySetting(t *testing.T) {
 	}
 	for _, want := range []string{
 		`value="4" data-value="4"`, // the current value of max_sessions
-		"1 to 16 sessions", "256 MiB to 64 GiB, the memory of this machine", "1s to 24h", "$0 to $10000 (0: no cap)", "0 or 1.1 to 5",
+		"1 to 64 sessions", "256 MiB to 64 GiB, the memory of this machine", "1s to 24h", "$0 to $10000 (0: no cap)", "0 or 1.1 to 5",
 		s.cfg,
 	} {
 		if !strings.Contains(page, want) {

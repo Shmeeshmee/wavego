@@ -28,6 +28,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/queue"
 	"github.com/Shmeeshmee/wavego/internal/report"
 	"github.com/Shmeeshmee/wavego/internal/shot"
 )
@@ -893,6 +894,25 @@ type pkgOut struct {
 	// Progress is, for a running package, "last progress 2 min ago (CPU)" (v2.5 SPEC §2); empty when none
 	// is known.
 	Progress string `json:"progress,omitempty"`
+	// A graph run's package (v2.33 SPEC G5): the packages it still waits on, how many wait on it, directly or
+	// not, and whether it is merged; a done one that is not waits for its merge.
+	WaitsOn []core.PackageID `json:"waits_on,omitempty"`
+	HoldsUp int              `json:"holds_up,omitempty"`
+	Merged  bool             `json:"merged,omitempty"`
+	// Containers is, for a running package, what its containers do: "waits for containers (db) for 2m10s";
+	// ContainersPlace its place among the machine's checks that wait for containers, and ContainersWaitedMS all
+	// its waits for them that are over (v2.34 SPEC C6).
+	Containers         string `json:"containers,omitempty"`
+	ContainersPlace    int    `json:"containers_place,omitempty"`
+	ContainersWaitedMS int64  `json:"containers_waited_ms,omitempty"`
+}
+
+// joinOut is a join session of a graph run.
+type joinOut struct {
+	Name   string `json:"name"`   // "join 1"; its report is wave_report's pkg "join-1"
+	Status string `json:"status"` // running | done | failed | interrupted
+	Why    string `json:"why"`    // conflict | check | notes
+	Reason string `json:"reason,omitempty"`
 }
 
 type batchOut struct {
@@ -902,6 +922,7 @@ type batchOut struct {
 	Packages    []pkgOut       `json:"packages,omitempty"`
 	Counts      map[string]int `json:"counts,omitempty"` // when the packages are left out for size
 	More        int            `json:"more,omitempty"`   // packages left out
+	Joins       []joinOut      `json:"joins,omitempty"`  // a graph run's join sessions
 }
 
 type runOut struct {
@@ -921,7 +942,9 @@ type runOut struct {
 	// An active run (running or draining) has a forecast, or the reason it has none.
 	Forecast       *forecastOut `json:"forecast,omitempty"`
 	ForecastReason string       `json:"forecast_reason,omitempty"`
-	Batches        []batchOut   `json:"batches"`
+	// Shared is what the run's shared services do: "cache, db up for 12m00s, 3 databases made" (v2.35 SPEC H5).
+	Shared  string     `json:"shared_services,omitempty"`
+	Batches []batchOut `json:"batches"`
 }
 
 // forecastOut is the expected finish (RFC 3339, UTC) and cost (dollars) of an active run, and how many past
@@ -1021,13 +1044,24 @@ func (s *server) activeTotals(states []core.RunState) string {
 	return report.ActiveTotalsLine(t, running, questions)
 }
 
-// queuePositions maps "<run>/<pkg>" to the position of a waiting session in the machine's queue.
+// stackKey is the key of queuePositions for a package's request for containers.
+func stackKey(run string, pkg core.PackageID) string {
+	return core.KindContainers + ":" + run + "/" + string(pkg)
+}
+
+// queuePositions maps "<run>/<pkg>" to the position of a waiting session in the machine's queue, and stackKey to
+// that of a request for containers among those.
 func (s *server) queuePositions() map[string]int {
 	pos := map[string]int{}
 	leases, _ := s.leases()
-	n := 0
+	n, stacks := 0, 0
 	for _, l := range leases {
-		if l.State == "queued" {
+		switch {
+		case l.State != "queued":
+		case l.Kind == core.KindContainers:
+			stacks++
+			pos[stackKey(l.RunID, l.Pkg)] = stacks
+		default:
 			n++
 			pos[l.RunID+"/"+string(l.Pkg)] = n
 		}
@@ -1035,7 +1069,7 @@ func (s *server) queuePositions() map[string]int {
 	return pos
 }
 
-// leases returns the queue's leases, running first, then waiting in the order they were enqueued.
+// leases returns the queue's leases, running first, then waiting in the order the queue serves them.
 func (s *server) leases() ([]core.Lease, error) {
 	q, err := s.openQueue()
 	if err != nil {
@@ -1057,17 +1091,14 @@ func (s *server) openQueue() (core.Queue, error) {
 	return q, nil
 }
 
-// snapshot reads the leases of q, running first, then waiting in the order they were enqueued.
+// snapshot reads the leases of q, running first, then waiting in the order the queue serves them.
 func snapshot(q core.Queue) ([]core.Lease, error) {
 	ls, err := q.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("read the queue: %w", err)
 	}
 	sort.SliceStable(ls, func(i, j int) bool {
-		if (ls[i].State == "queued") != (ls[j].State == "queued") {
-			return ls[j].State == "queued"
-		}
-		return ls[i].EnqueuedAt.Before(ls[j].EnqueuedAt)
+		return ls[i].State != "queued" && ls[j].State == "queued"
 	})
 	return ls, nil
 }
@@ -1139,11 +1170,14 @@ func statusOut(st core.RunState, pos map[string]int, now time.Time) runOut {
 	if st.Questions > 0 && (st.Status == core.RunRunning || st.Status == core.RunDraining) {
 		o.StatusText = report.StatusLine(st) + "; " + report.QuestionsText(st.Questions)
 	}
+	o.Shared = report.SharedText(st, 0, now, report.Dur)
+	holds := report.HoldsUp(st)
 	for _, b := range st.Batches {
 		active := st.Status == core.RunRunning || st.Status == core.RunDraining
 		bo := batchOut{N: b.N, Status: b.Status, Integration: integrationState(b, active)}
 		for _, p := range b.Packages {
-			po := pkgOut{ID: string(p.ID), Status: p.Status, Stage: p.Stage, Reason: oneLine(p.Reason, 120)}
+			po := pkgOut{ID: string(p.ID), Status: p.Status, Stage: p.Stage, Reason: oneLine(p.Reason, 120),
+				WaitsOn: report.WaitsOn(st, p), HoldsUp: holds[p.ID], Merged: p.Merged}
 			if len(p.Commit) > 12 {
 				po.Commit = p.Commit[:12]
 			} else {
@@ -1152,6 +1186,12 @@ func statusOut(st core.RunState, pos map[string]int, now time.Time) runOut {
 			if p.Status == core.PkgQueued {
 				po.Queue = pos[st.ID+"/"+string(p.ID)]
 			}
+			po.ContainersWaitedMS = p.Containers.Waited.Milliseconds()
+			if active {
+				if po.Containers = report.ContainersNote(p, now); po.Containers != "" && p.Containers.State == core.ContainersWaiting {
+					po.ContainersPlace = pos[stackKey(st.ID, p.ID)]
+				}
+			}
 			if p.Status == core.PkgRunning {
 				po.Progress = progressText(p.Progress, now)
 			}
@@ -1159,6 +1199,10 @@ func statusOut(st core.RunState, pos map[string]int, now time.Time) runOut {
 				po.Todo = report.WaitingText(p.Stage, p.Reason)
 			}
 			bo.Packages = append(bo.Packages, po)
+		}
+		for _, j := range b.Joins {
+			bo.Joins = append(bo.Joins, joinOut{Name: report.SessionName(st, core.JoinPkg(j.K)), Status: report.JoinResult(j, active),
+				Why: j.Why, Reason: oneLine(j.Reason, 120)})
 		}
 		o.Batches = append(o.Batches, bo)
 	}
@@ -1241,6 +1285,8 @@ func (s *server) report(_ context.Context, in ReportIn) (string, error) {
 		var path string
 		if n := core.IntegrationBatch(core.PackageID(in.Pkg)); n > 0 {
 			path = filepath.Join(r.Dir(), "batches", strconv.Itoa(n), "report.md")
+		} else if j := st.Join(core.PackageID(in.Pkg)); j != nil {
+			path = filepath.Join(core.JoinDir(r.Dir(), j.K), "report.md")
 		} else {
 			if st.Pkg(core.PackageID(in.Pkg)) == nil {
 				return "", fmt.Errorf("run %s has no package %s; wave_status lists them", st.ID, in.Pkg)
@@ -1284,6 +1330,9 @@ func (s *server) report(_ context.Context, in ReportIn) (string, error) {
 func statusLine(st core.RunState, id core.PackageID) string {
 	if p := st.Pkg(id); p != nil {
 		return "status " + p.Status
+	}
+	if j := st.Join(id); j != nil {
+		return "status " + j.Status
 	}
 	return "status unknown"
 }
@@ -1401,6 +1450,65 @@ type leaseOut struct {
 	Reason     string  `json:"reason,omitempty"`
 }
 
+// stackOut is the containers of one package: up, or waited for.
+type stackOut struct {
+	Place      int     `json:"place,omitempty"` // of a waiting one, from 1
+	Run        string  `json:"run"`
+	Pkg        string  `json:"pkg"`
+	Shared     string  `json:"shared,omitempty"` // a run's shared services: "shared by 7 packages of <run>" (v2.35)
+	Project    string  `json:"project"`
+	Services   string  `json:"services"` // "cache, db" | "all"
+	State      string  `json:"state"`    // testing | idle | waiting; up for shared services
+	EstimateGB float64 `json:"estimate_gb"`
+	Since      string  `json:"since,omitempty"`      // up or waiting since
+	IdleSince  string  `json:"idle_since,omitempty"` // no check uses it since
+	HeldUntil  string  `json:"held_until,omitempty"` // kept up until, for work by hand
+	Reason     string  `json:"reason,omitempty"`     // why it waits
+}
+
+// containersOut is what the containers of the whole machine use, and those of the runs shown.
+type containersOut struct {
+	Stacks  int        `json:"stacks"`
+	GB      float64    `json:"gb"`
+	Waiting int        `json:"waiting"`
+	List    []stackOut `json:"list,omitempty"`
+}
+
+// sharedLease is what report.SharedLeaseText says of lease l.
+func (s *server) sharedLease(l core.Lease) string {
+	dir := ""
+	if r, err := s.d.Store.OpenRun(l.RunID); err == nil {
+		dir = r.Dir()
+	}
+	return report.SharedLeaseText(l, dir)
+}
+
+// stackOf is lease l of containers as wave_queue shows it; place is that of a waiting one, shared what sharedLease
+// says of it.
+func stackOf(l core.Lease, place int, shared string) stackOut {
+	ts := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	services := l.Services
+	if names, ok := strings.CutPrefix(l.Class, core.ClassSvc); ok && len(services) == 0 {
+		services = strings.Split(names, ",")
+	}
+	o := stackOut{Run: l.RunID, Pkg: string(l.Pkg), Shared: shared, Project: l.Project, Services: report.ServicesText(services), State: "testing",
+		EstimateGB: gb(l.Estimate), Since: ts(l.StartedAt), IdleSince: ts(l.Idle), HeldUntil: ts(l.HoldUntil)}
+	switch {
+	case l.State == "queued":
+		o.Place, o.State, o.Since, o.Reason = place, core.ContainersWaiting, ts(l.EnqueuedAt), oneLine(l.Reason, 160)
+	case !l.Idle.IsZero():
+		o.State = core.ContainersIdle
+	case shared != "":
+		o.State = core.ContainersUp
+	}
+	return o
+}
+
 // pauseOut is a pause of the machine's queue: no session starts before Until.
 type pauseOut struct {
 	Until  string `json:"until"` // RFC 3339, UTC
@@ -1418,11 +1526,13 @@ type estimateOut struct {
 }
 
 type queueOut struct {
-	Paused       *pauseOut  `json:"paused,omitempty"`
-	Running      []leaseOut `json:"running"`
-	Waiting      []leaseOut `json:"waiting"`
-	OtherRunning int        `json:"other_running,omitempty"` // sessions of repositories not allowed
-	OtherWaiting int        `json:"other_waiting,omitempty"`
+	Paused *pauseOut `json:"paused,omitempty"`
+	// Containers is absent when no containers are up or waited for; Running and Waiting are sessions only.
+	Containers   *containersOut `json:"containers,omitempty"`
+	Running      []leaseOut     `json:"running"`
+	Waiting      []leaseOut     `json:"waiting"`
+	OtherRunning int            `json:"other_running,omitempty"` // sessions of repositories not allowed
+	OtherWaiting int            `json:"other_waiting,omitempty"`
 	// Estimates covers the projects of the allowed repositories (of repo when given).
 	Estimates []estimateOut `json:"estimates,omitempty"`
 }
@@ -1449,8 +1559,24 @@ func (s *server) queue(_ context.Context, in QueueIn) (string, error) {
 	if until, reason, ok := q.Paused(); ok {
 		out.Paused = &pauseOut{Until: until.UTC().Format(time.RFC3339), Reason: oneLine(reason, 160)}
 	}
-	pos := 0
+	pos, place, bytes := 0, 0, int64(0)
 	for _, l := range leases {
+		if l.Kind == core.KindContainers {
+			if out.Containers == nil {
+				out.Containers = &containersOut{}
+			}
+			if l.State == "queued" {
+				place++
+				out.Containers.Waiting++
+			} else {
+				out.Containers.Stacks++
+				bytes += l.Estimate
+			}
+			if repo := s.repoOfRun(l.RunID); s.ok(repo) && (only == "" || repo == only) {
+				out.Containers.List = append(out.Containers.List, stackOf(l, place, s.sharedLease(l)))
+			}
+			continue
+		}
 		if l.State == "queued" {
 			pos++
 		}
@@ -1473,6 +1599,14 @@ func (s *server) queue(_ context.Context, in QueueIn) (string, error) {
 			lo.Since = l.StartedAt.UTC().Format(time.RFC3339)
 			out.Running = append(out.Running, lo)
 		}
+	}
+	if out.Containers != nil {
+		if cq, ok := queue.ContainersOf(q); ok {
+			if use, err := cq.Containers(); err == nil {
+				bytes = use.Bytes // measured
+			}
+		}
+		out.Containers.GB = gb(bytes)
 	}
 	if only != "" {
 		out.OtherRunning, out.OtherWaiting = 0, 0

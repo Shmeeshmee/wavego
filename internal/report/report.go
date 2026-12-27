@@ -86,7 +86,7 @@ func FromEvents(id, dir string, evs []core.Event) *View {
 			}
 		case core.EvSessionStarted:
 			var d core.SessionStartedData
-			if e.Decode(&d) == nil && e.Pkg != "" && core.IntegrationBatch(e.Pkg) == 0 {
+			if e.Decode(&d) == nil && e.Pkg != "" && core.IntegrationBatch(e.Pkg) == 0 && v.State.Join(e.Pkg) == nil {
 				v.Sessions[e.Pkg]++
 				if d.Resumed {
 					v.Resumes[e.Pkg]++
@@ -296,6 +296,12 @@ func StreamPath(runDir string, pkg core.PackageID) string {
 	return filepath.Join(runDir, "packages", string(pkg), "stream.jsonl")
 }
 
+// JoinStreamPath returns the transcript file of a graph run's k-th join session. StreamPath cannot tell a join
+// from a package named "join-<k>" in a plan with batches: ask the run's state (core.RunState.Join) first.
+func JoinStreamPath(runDir string, k int) string {
+	return filepath.Join(core.JoinDir(runDir, k), "stream.jsonl")
+}
+
 func readText(path string) (string, bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -375,7 +381,7 @@ func partialOf(n int) string {
 	return fmt.Sprintf(" (partial: includes %d partial figures)", n)
 }
 
-// PartialCount is how many of the run's package and integration figures are partial (v2.1 SPEC §4).
+// PartialCount is how many of the run's package, integration and join figures are partial (v2.1 SPEC §4).
 func (v *View) PartialCount() int {
 	n := 0
 	for _, b := range v.State.Batches {
@@ -386,6 +392,11 @@ func (v *View) PartialCount() int {
 		}
 		if b.Integration != nil && b.Integration.Usage.Partial {
 			n++
+		}
+		for _, j := range b.Joins {
+			if j.Session.Usage.Partial {
+				n++
+			}
 		}
 	}
 	return n
@@ -435,6 +446,9 @@ func (v *View) byModel() (map[string]core.Usage, []string) {
 		if b.Integration != nil {
 			add(*b.Integration)
 		}
+		for _, j := range b.Joins {
+			add(j.Session)
+		}
 	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -449,6 +463,9 @@ func (v *View) byModel() (map[string]core.Usage, []string) {
 func (v *View) integrationResult(b core.BatchState) string {
 	if _, ok := v.IntFail[b.N]; ok {
 		return core.BatchFailed
+	}
+	if v.State.Graph != nil && b.Status == core.BatchFailed && b.Integration == nil {
+		return "not started" // the run stopped before its finishing session
 	}
 	switch b.Status {
 	case core.BatchDone, core.BatchFailed:

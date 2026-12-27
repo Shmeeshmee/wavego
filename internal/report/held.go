@@ -15,6 +15,9 @@ func HeldText(s core.RunState) (string, bool) {
 	if s.Status != core.RunStopped {
 		return "", false
 	}
+	if s.Graph != nil {
+		return graphHeldText(s)
+	}
 	for _, b := range s.Batches {
 		ids := heldIDs(b)
 		if b.Status != core.BatchHeld || len(ids) == 0 {
@@ -23,6 +26,31 @@ func HeldText(s core.RunState) (string, bool) {
 		return fmt.Sprintf("on hold before %s (batch %d)", strings.Join(ids, ", "), b.N), true
 	}
 	return "", false
+}
+
+// graphHeldText is HeldText of a graph run (v2.33 SPEC G2): "on hold before 2.1, 3.1". ok is false also when
+// something else stopped it too: a package that did not end done or asks, or a join session that failed.
+func graphHeldText(s core.RunState) (string, bool) {
+	if _, failed := lastJoinFailed(s); failed {
+		return "", false
+	}
+	var ids []string
+	for _, b := range s.Batches {
+		if b.Integration != nil {
+			return "", false
+		}
+		for _, p := range b.Packages {
+			switch p.Status {
+			case core.PkgFailed, core.PkgLeft, core.PkgInterrupted, core.PkgQuestion:
+				return "", false
+			}
+		}
+		ids = append(ids, heldIDs(b)...)
+	}
+	if len(ids) == 0 {
+		return "", false
+	}
+	return "on hold before " + strings.Join(ids, ", "), true
 }
 
 // heldIDs lists the held packages of a batch, in order.

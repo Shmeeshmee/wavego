@@ -129,6 +129,9 @@ func TestCreateEditAndMergeInRemote(t *testing.T) {
 	if out, _, code := call(t, dir, "api", "repos/{owner}/{repo}/pulls/5/requested_reviewers"); code != 0 || strings.Contains(out, "opilot") {
 		t.Errorf("requested reviewers after the edit: %q; the request is recorded, \"requested\" is the test's", out)
 	}
+	if p, err := (&fake{dir: dir}).pr("5"); err != nil || len(p.Reviews) != 1 || p.Reviews[0].Author != CopilotLogin || !p.Reviews[0].Bot {
+		t.Errorf("Copilot did not review at once: %+v, %v", p.Reviews, err)
+	}
 	if out, _, code := call(t, dir, "pr", "view", url, "--json", "state"); code != 0 || !strings.Contains(out, `"OPEN"`) {
 		t.Errorf("pr view by URL: exit %d, %q", code, out)
 	}

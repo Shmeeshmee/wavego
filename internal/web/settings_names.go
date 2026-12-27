@@ -13,10 +13,11 @@ var settingNames = map[string]string{
 	"run.max":                 "Sessions at once in one run",
 	"memory.reserve":          "Memory kept free",
 	"memory.default_estimate": "First guess for a session's memory",
-	"memory.bare_estimate":    "First guess without services",
+	"memory.bare_estimate":    "First guess without containers",
 	"memory.floor":            "Memory at which a session is stopped",
 	"run.inline_file":         "Largest file put in a brief",
 	"run.inline_total":        "Most file text in one brief",
+	"run.cache":               "Lifetime of the prompt cache",
 	"memory.require_cap":      "Only start sessions with a memory cap",
 	"triage.mode":             "Look into a stopped run",
 	"triage.timeout":          "Time for looking into a stopped run",
@@ -56,6 +57,12 @@ var settingNames = map[string]string{
 	"check.max":   "Checks at once",
 	"check.nice":  "Priority of checks",
 	"check.procs": "Cores for Go checks",
+
+	"containers.mode":  "When containers run",
+	"containers.max":   "Container stacks at once",
+	"containers.wait":  "Longest wait for containers",
+	"containers.idle":  "Idle time before containers stop",
+	"containers.start": "Time for services to become healthy",
 
 	"flow.shared_ok": "Files that plans may share",
 

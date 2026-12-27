@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -151,6 +152,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Setenv("WAVEGO_HOME", t.TempDir())
+	t.Setenv("WAVEGO_CONFIG", filepath.Join(t.TempDir(), "none.toml"))
 	dir := filepath.Join(t.TempDir(), "runs", runID)
 	root := t.TempDir()
 	w := &world{t: t, run: &fakeRun{id: runID, dir: dir}, repo: &fakeRepo{root: root}, queue: &fakeQueue{}}
@@ -285,6 +287,9 @@ func TestRunWritesTheDiagnosis(t *testing.T) {
 	c := w.calls[0]
 	if c.dir != w.repo.root {
 		t.Errorf("started in %s, want the main checkout %s", c.dir, w.repo.root)
+	}
+	if want := "WAVEGO_CONFIG=" + filepath.Join(w.run.dir, "config.toml"); !slices.Contains(c.env, want) {
+		t.Errorf("env %q, want %s: its own copy of the settings", c.env, want)
 	}
 	if c.deadline <= 6*time.Minute || c.deadline > 7*time.Minute {
 		t.Errorf("deadline in %s, want the 7m timeout", c.deadline)

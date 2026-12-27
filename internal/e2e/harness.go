@@ -93,22 +93,24 @@ func goCommand() string {
 	return filepath.Join(runtime.GOROOT(), "bin", "go")
 }
 
-// build compiles wavego, fakeclaude, fakegh and the issue fake once per test binary, the four at the same time,
-// with a `claude` link to fakeclaude. fakegh is built as forge/gh, a folder that is on PATH only after
-// Harness.Forge; the issue fake (internal/e2e/fakeissues) as tickets/gh, on PATH only in the ticket tests.
+// build compiles wavego, fakeclaude, fakegh, the issue fake and the stand-in Docker once per test binary, all at
+// the same time, with a `claude` link to fakeclaude. fakegh is built as forge/gh, a folder that is on PATH only after
+// Harness.Forge; the issue fake (internal/e2e/fakeissues) as tickets/gh, on PATH only in the ticket tests; the
+// stand-in Docker (internal/e2e/fakedocker) as stacks/docker, on PATH only after Harness.Stacks.
 func build() (string, error) {
 	buildOnce.Do(func() {
 		buildDir, buildErr = os.MkdirTemp("", "wavego-e2e-bin-")
 		if buildErr != nil {
 			return
 		}
-		for _, d := range []string{"forge", "tickets"} {
+		for _, d := range []string{"forge", "tickets", "stacks"} {
 			if buildErr = os.MkdirAll(filepath.Join(buildDir, d), 0o755); buildErr != nil {
 				return
 			}
 		}
 		bins := []struct{ out, pkg string }{{"wavego", "./cmd/wavego"}, {"fakeclaude", "./cmd/fakeclaude"},
-			{filepath.Join("forge", "gh"), "./cmd/fakegh"}, {filepath.Join("tickets", "gh"), "./internal/e2e/fakeissues/gh"}}
+			{filepath.Join("forge", "gh"), "./cmd/fakegh"}, {filepath.Join("tickets", "gh"), "./internal/e2e/fakeissues/gh"},
+			{filepath.Join("stacks", "docker"), "./internal/e2e/fakedocker/docker"}}
 		errs := make([]error, len(bins))
 		var wg sync.WaitGroup
 		for i, b := range bins {
@@ -244,7 +246,7 @@ func (h *Harness) environment(bin string) []string {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
-		case strings.HasPrefix(k, "WAVEGO_"), strings.HasPrefix(k, "FAKECLAUDE_"), strings.HasPrefix(k, "FAKEGH_"), strings.HasPrefix(k, "GIT_"),
+		case strings.HasPrefix(k, "WAVEGO_"), strings.HasPrefix(k, "FAKECLAUDE_"), strings.HasPrefix(k, "FAKEGH_"), strings.HasPrefix(k, "FAKEDOCKER_"), strings.HasPrefix(k, "GIT_"),
 			strings.HasPrefix(k, "GH_"), strings.HasPrefix(k, "GITHUB_"),
 			strings.HasPrefix(k, "CLAUDE"), strings.HasPrefix(k, "XDG_"), k == "WAVE_CLAUDE", k == "HOME", k == "PATH",
 			k == "DISPLAY", k == "WAYLAND_DISPLAY": // no display: a run's report is never copied to the real clipboard

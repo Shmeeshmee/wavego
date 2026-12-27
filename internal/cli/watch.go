@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -235,12 +235,7 @@ func readWatchQueue(now time.Time) watchQueueState {
 	if f.Pause != nil && f.Pause.Until.After(now) {
 		q.Paused, q.Until, q.PauseReason = true, f.Pause.Until, f.Pause.Reason
 	}
-	for _, l := range f.Leases {
-		if l.State == queue.StateQueued {
-			q.Waiting = append(q.Waiting, l)
-		}
-	}
-	sort.SliceStable(q.Waiting, func(i, j int) bool { return q.Waiting[i].EnqueuedAt.Before(q.Waiting[j].EnqueuedAt) })
+	q.Waiting = queue.Waiting(f.Leases)
 	return q
 }
 
@@ -319,10 +314,13 @@ func runLines(r watchRun, now time.Time, width int, color bool) []string {
 	return append(lines, packageTable(v, now, width, color)...)
 }
 
-// batchOf is "batch 2 of 3": the first batch not done, of all.
+// batchOf is "batch 2 of 3": the first batch not done, of all; for a graph run "2 of 6 packages merged".
 func batchOf(s core.RunState) string {
 	if len(s.Batches) == 0 {
 		return "no batch yet"
+	}
+	if m := report.MergedText(s); m != "" {
+		return m
 	}
 	n := s.Batches[len(s.Batches)-1].N
 	for _, b := range s.Batches {
@@ -407,20 +405,35 @@ const (
 )
 
 // packageTable is one row per package (and per integration under way): batch, package, state, time, current
-// tool, tokens and peak memory.
+// tool, tokens and peak memory. In a graph run the tool column of a package without a session says what it waits
+// on or that it waits for its merge, and how many it holds up; that of a join says why it started.
 func packageTable(v *report.View, now time.Time, width int, color bool) []string {
 	tools := currentTools(v.Events)
 	head := []string{"BATCH", "PACKAGE", "STATE", "TIME", "TOOL", "TOKENS", "MEMORY"}
 	const toolCol, stateCol = 4, 2
 	var rows [][]string
+	holds := report.HoldsUp(v.State)
 	for _, b := range v.State.Batches {
 		for _, p := range b.Packages {
 			tool := "-"
-			if p.Status == core.PkgRunning && tools[p.ID] != "" {
+			if wait := report.ContainersNote(p, now); wait != "" && p.Containers.State == core.ContainersWaiting && v.Active() {
+				tool = wait // the tool under way is the check that waits
+			} else if p.Status == core.PkgRunning && tools[p.ID] != "" {
 				tool = tools[p.ID]
+			} else if note := report.GraphNote(v.State, p, holds); note != "" {
+				tool = note
 			}
 			rows = append(rows, []string{fmt.Sprint(b.N), string(p.ID), p.Status, report.Dur(pkgTime(p, now)), tool,
 				report.Tokens(p.Session.Usage.Total()), report.Bytes(p.Session.PeakBytes)})
+		}
+		for _, j := range b.Joins {
+			id, state := core.JoinPkg(j.K), report.JoinResult(j, v.Active())
+			tool := report.JoinWhy(j.Why)
+			if state == core.PkgRunning && tools[id] != "" {
+				tool = tools[id]
+			}
+			rows = append(rows, []string{fmt.Sprint(b.N), report.SessionName(v.State, id), state, report.Dur(j.Session.Total(now)), tool,
+				report.Tokens(j.Session.Usage.Total()), report.Bytes(j.Session.PeakBytes)})
 		}
 		if b.Status == "integrating" || b.Integration != nil {
 			in, state, took := core.SessionState{}, core.PkgRunning, "-"
@@ -435,7 +448,7 @@ func packageTable(v *report.View, now time.Time, width int, color bool) []string
 			if state == core.PkgRunning && tools[id] != "" {
 				tool = tools[id]
 			}
-			rows = append(rows, []string{fmt.Sprint(b.N), string(id), state, took, tool,
+			rows = append(rows, []string{fmt.Sprint(b.N), report.SessionName(v.State, id), state, took, tool,
 				report.Tokens(in.Usage.Total()), report.Bytes(in.PeakBytes)})
 		}
 	}
@@ -557,26 +570,49 @@ func queueLines(q watchQueueState, now time.Time, width int, color bool) []strin
 			text(strings.TrimSuffix(b.String(), "\n"), term.Yellow)
 		}
 	}
-	switch len(q.Waiting) {
+	var sessions, stacks []core.Lease
+	for _, l := range q.Waiting {
+		if l.Kind == core.KindContainers {
+			stacks = append(stacks, l)
+		} else {
+			sessions = append(sessions, l)
+		}
+	}
+	list := func(ls []core.Lease) {
+		for _, l := range ls {
+			why := l.Reason
+			if why == "" {
+				why = "waits its turn"
+			}
+			pkg := cmp.Or(string(l.Pkg), "shared services")
+			if l.Pkg == queue.SharedPkg {
+				pkg = "shared services"
+			}
+			line := fmt.Sprintf("  %s %s of run %s: %s", orDash(l.Project), pkg, l.RunID, why)
+			if !l.EnqueuedAt.IsZero() && now.After(l.EnqueuedAt) {
+				line += " (for " + report.Dur(now.Sub(l.EnqueuedAt)) + ")"
+			}
+			text(line, "")
+		}
+	}
+	switch len(stacks) {
+	case 0:
+	case 1:
+		text("queue: 1 check waits for containers:", "")
+	default:
+		text(fmt.Sprintf("queue: %d checks wait for containers:", len(stacks)), "")
+	}
+	list(stacks)
+	switch len(sessions) {
 	case 0:
 		text("queue: no session waits for memory.", "")
 		return lines
 	case 1:
 		text("queue: 1 session waits:", "")
 	default:
-		text(fmt.Sprintf("queue: %d sessions wait:", len(q.Waiting)), "")
+		text(fmt.Sprintf("queue: %d sessions wait:", len(sessions)), "")
 	}
-	for _, l := range q.Waiting {
-		why := l.Reason
-		if why == "" {
-			why = "waits its turn"
-		}
-		line := fmt.Sprintf("  %s %s of run %s: %s", orDash(l.Project), l.Pkg, l.RunID, why)
-		if !l.EnqueuedAt.IsZero() && now.After(l.EnqueuedAt) {
-			line += " (for " + report.Dur(now.Sub(l.EnqueuedAt)) + ")"
-		}
-		text(line, "")
-	}
+	list(sessions)
 	return lines
 }
 

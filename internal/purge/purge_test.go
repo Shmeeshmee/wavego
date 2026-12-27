@@ -588,3 +588,26 @@ func TestSweepClaudeTranscripts(t *testing.T) {
 		}
 	}
 }
+
+// TestTranscriptsOfAJoin: a join session's stream and passed check logs go, its failed ones and its report stay
+// (v2.33).
+func TestTranscriptsOfAJoin(t *testing.T) {
+	e := newEnv(t)
+	r := e.newRun("p", []core.PackageID{"1.1"}, true)
+	dir, pkg := core.JoinDir(r.Dir(), 1), core.JoinPkg(1)
+	e.emit(r, core.EvJoinStarted, 1, pkg, core.JoinStartedData{K: 1, Why: core.JoinCheck})
+	e.emit(r, core.EvCheckFinished, 1, pkg, core.CheckFinishedData{Name: "c", OK: true, Log: "checks/1-make.log"})
+	e.emit(r, core.EvCheckFinished, 1, pkg, core.CheckFinishedData{Name: "c", OK: false, Log: "checks/2-make.log"})
+	goes := map[string]bool{"stream.jsonl": true, "report.md": false, "checks/1-make.log": true, "checks/2-make.log": false}
+	for name := range goes {
+		write(t, filepath.Join(dir, name), "x\n")
+	}
+	if _, _, err := Transcripts(r, e.state(r)); err != nil {
+		t.Fatal(err)
+	}
+	for name, gone := range goes {
+		if exists(filepath.Join(dir, name)) == gone {
+			t.Errorf("%s: want gone %v", name, gone)
+		}
+	}
+}

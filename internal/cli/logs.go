@@ -15,8 +15,8 @@ func newLogsCmd() *cobra.Command {
 	var follow, raw bool
 	from := -1
 	cmd := &cobra.Command{
-		Use:   "logs <run-id> <pkg|batch-N> [-f] [--raw] [--from N]",
-		Short: "Show the transcript of a package or integration session",
+		Use:   "logs <run-id> <pkg|batch-N|join-K> [-f] [--raw] [--from N]",
+		Short: "Show the transcript of a package, integration or join session",
 		Long: "logs renders a session's stream.jsonl readably: its text and one line per tool call, a subagent's\n" +
 			"calls indented under it, failed tool results and the result. Thinking is left out; --raw prints the\n" +
 			"stream-JSON lines unchanged. -f keeps printing until the session ends. --from N prints the 200 lines\n" +
@@ -41,16 +41,18 @@ func newLogsCmd() *cobra.Command {
 				return core.UsageErr(fmt.Errorf("--from %d: lines count from 0", from))
 			}
 			pkg := core.PackageID(args[1])
+			path := report.StreamPath(r.Dir(), pkg)
 			if core.IntegrationBatch(pkg) == 0 {
 				s, err := r.State()
 				if err != nil {
 					return err
 				}
-				if s.Pkg(pkg) == nil {
-					return core.UsageErr(fmt.Errorf("run %s has no package %s; name a package or batch-N, see `wavego status %s`", r.ID(), pkg, r.ID()))
+				if j := s.Join(pkg); j != nil {
+					path = report.JoinStreamPath(r.Dir(), j.K)
+				} else if s.Pkg(pkg) == nil {
+					return core.UsageErr(fmt.Errorf("run %s has no package %s; name a package, batch-N or join-K, see `wavego status %s`", r.ID(), pkg, r.ID()))
 				}
 			}
-			path := report.StreamPath(r.Dir(), pkg)
 			t := report.Transcript{W: cmd.OutOrStdout(), Raw: raw}
 			if follow {
 				if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {

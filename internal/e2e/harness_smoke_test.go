@@ -86,13 +86,13 @@ func TestSmokeHarnessBuildsOnce(t *testing.T) {
 		t.Errorf("two harnesses use different binaries: %s %s", h1.Wavego, h2.Wavego)
 	}
 	b := Builds()
-	for _, pkg := range []string{"./cmd/wavego", "./cmd/fakeclaude", "./cmd/fakegh", "./internal/e2e/fakeissues/gh"} {
+	for _, pkg := range []string{"./cmd/wavego", "./cmd/fakeclaude", "./cmd/fakegh", "./internal/e2e/fakeissues/gh", "./internal/e2e/fakedocker/docker"} {
 		if b[pkg] != 1 {
 			t.Errorf("%s built %d times, want once per test binary", pkg, b[pkg])
 		}
 	}
-	if len(b) != 4 {
-		t.Errorf("builds %v, want the four binaries", b)
+	if len(b) != 5 {
+		t.Errorf("builds %v, want the five binaries", b)
 	}
 	for _, p := range []string{h1.Wavego, h1.Fakeclaude, h1.Fakegh} {
 		if !Installed(p) {

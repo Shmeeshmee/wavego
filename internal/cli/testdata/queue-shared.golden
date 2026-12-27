@@ -1,0 +1,16 @@
+memory: 12G available of 32G, 6G reserve; sessions: 1 running of 4 at most
+containers: 3 stacks, 7G, 1 waiting
+
+RUNNING (1)
+LEASE  RUN      PROJECT      PACKAGE  KIND     SERVICES  CLASS  ESTIMATE  PID  FOR
+L1     demo-r1  example-app  1.1      package  none      bare   1G        42   20m0s
+
+CONTAINERS (3)
+LEASE  RUN                 PROJECT      PACKAGE                                     SERVICES  ESTIMATE  UP     STATE
+L2     demo-r1             example-app  1.1                                         cache,db  2G        5m0s   testing
+L3     demo-r1             example-app  1.2                                         all       6G        9m0s   idle for 2m0s, held for 8m0s more
+L7     s1-20261123-090000  example-app  shared by 2 packages of s1-20261123-090000  cache,db  2G        12m0s  up
+
+WAITING FOR CONTAINERS (1, before the sessions)
+PLACE  LEASE  RUN      PROJECT      PACKAGE                            SERVICES  ESTIMATE  WAITED  WHY
+1      L8     demo-r2  example-app  shared by the packages of demo-r2  cache,db  2G        12m0s   not tried yet

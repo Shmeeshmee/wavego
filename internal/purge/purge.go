@@ -321,10 +321,17 @@ func transcriptFiles(run core.Run) ([]item, error) {
 	return items, err
 }
 
-// sessionDirs returns the run's packages/<pkg> and batches/<n> folders.
+// sessionDirs returns the run's packages/<pkg>, batches/<n> and batches/<n>/joins/<k> folders.
 func sessionDirs(runDir string) []string {
 	var out []string
-	for _, sub := range []string{"packages", "batches"} {
+	subs := []string{"packages", "batches"}
+	joins, _ := filepath.Glob(filepath.Join(runDir, "batches", "*", "joins"))
+	for _, j := range joins {
+		if rel, err := filepath.Rel(runDir, j); err == nil {
+			subs = append(subs, rel)
+		}
+	}
+	for _, sub := range subs {
 		entries, _ := os.ReadDir(filepath.Join(runDir, sub))
 		for _, e := range entries {
 			if e.IsDir() {
@@ -352,10 +359,13 @@ func checkStatus(run core.Run) (map[string]bool, error) {
 		}
 	}
 	events, err := run.Events()
+	st := core.Fold(events)
 	for _, e := range events {
 		base := filepath.Join(run.Dir(), "packages", string(e.Pkg))
 		if e.Pkg == core.IntegrationPkg(e.Batch) {
 			base = filepath.Join(run.Dir(), "batches", strconv.Itoa(e.Batch))
+		} else if j := st.Join(e.Pkg); j != nil {
+			base = core.JoinDir(run.Dir(), j.K)
 		}
 		mark(base, e)
 	}

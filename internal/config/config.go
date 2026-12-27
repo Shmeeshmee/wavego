@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,14 +30,16 @@ type Config struct {
 	Notify    Notify
 	Land      Land
 	Check     Check
-	Triage    Triage
-	Progress  Progress
-	Tickets   Tickets
-	Deploy    Deploy
-	Tests     Tests
-	PR        PR
-	Flow      Flow
-	Models    Models // models.by_repo (v2.30); read it through ChoiceFor
+	// Containers is when the compose services of a package run (v2.34).
+	Containers Containers
+	Triage     Triage
+	Progress   Progress
+	Tickets    Tickets
+	Deploy     Deploy
+	Tests      Tests
+	PR         PR
+	Flow       Flow
+	Models     Models // models.by_repo (v2.30); read it through ChoiceFor
 	// Warnings are what Parse noticed without refusing the file: keys read as aliases of newer ones (v2.5).
 	// Whoever loads the config shows them.
 	Warnings []string
@@ -52,6 +55,31 @@ type Memory struct {
 	RequireCap      bool  // refuse to start a session that cannot be capped
 	BareEstimate    int64 // bytes per session of class "bare" before anything is learned
 }
+
+// Containers is the [containers] table (v2.34): the compose services of a package run only while a check needs them.
+type Containers struct {
+	Mode  string        // one of ContainerModes
+	Max   int           // stacks at once on this machine; 0: memory alone decides
+	Wait  time.Duration // how long a check waits for room before it gives its turn back
+	Idle  time.Duration // how long a stack no check uses stays up
+	Start time.Duration // how long services may take to become healthy
+}
+
+// ContainerModes are the values of containers.mode: containers are held by a check, or by the whole session as
+// before v2.34.
+var ContainerModes = []string{"check", "session"}
+
+// The bounds of the [containers] table. The default wait, 4 minutes, is below the 5 minutes a session's prompt
+// cache lives by default, so that a waiting session comes back in time; a longer one suits run.cache = "1h".
+const (
+	MaxContainers      = 16
+	MinContainersWait  = 30 * time.Second
+	MaxContainersWait  = 9 * time.Minute
+	MinContainersIdle  = 10 * time.Second
+	MaxContainersIdle  = 30 * time.Minute
+	MinContainersStart = 10 * time.Second
+	MaxContainersStart = 30 * time.Minute
+)
 
 // Run is the [run] table: defaults of a run.
 type Run struct {
@@ -80,7 +108,19 @@ type Run struct {
 	// TurnTooBig is the estimated turns above which a plan check warns that a package should be split.
 	TurnTooBig int
 	Path       []string // absolute folders put in front of the PATH of sessions
+	// Cache is how long the prompt cache of headless sessions lives, one of CacheTTLs; "": claude decides (v2.32).
+	Cache string
 }
+
+// MaxSessions is the most memory.max_sessions and run.max take (v2.32 SPEC S6).
+const MaxSessions = 64
+
+// CacheTTLs are the values of run.cache.
+var CacheTTLs = []string{"", "5m", "1h"}
+
+// DefaultCache is run.cache without a setting: sessions work without long pauses, and an hour's cache costs more
+// to write.
+const DefaultCache = "5m"
 
 // Serve is the [serve] table.
 type Serve struct {
@@ -403,9 +443,9 @@ var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
 // model or effort: without a setting the claude command decides (v1.2 SPEC F7).
 func Default() Config {
 	c := Config{
-		Memory: Memory{Reserve: 6 << 30, DefaultEstimate: 6 << 30, MaxSessions: 4, Cap: true, Floor: 2 << 30, BareEstimate: 2 << 30},
+		Memory: Memory{Reserve: 6 << 30, DefaultEstimate: 6 << 30, MaxSessions: 4, Cap: true, Floor: 2 << 30, BareEstimate: 1 << 30},
 		Run: Run{Max: 3, Timeout: 4 * time.Hour, StallTimeout: 15 * time.Minute, IdleTimeout: 20 * time.Minute, IdleToolLimit: 90 * time.Minute, MCP: "none", BriefWarn: 24 << 10,
-			InlineFile: 12 << 10, InlineTotal: 60 << 10, Path: []string{}, TurnBudgetMargin: DefaultTurnBudgetMargin, TurnTooBig: DefaultTurnTooBig},
+			InlineFile: 12 << 10, InlineTotal: 60 << 10, Path: []string{}, TurnBudgetMargin: DefaultTurnBudgetMargin, TurnTooBig: DefaultTurnTooBig, Cache: DefaultCache},
 		Serve:     Serve{Addr: "127.0.0.1:7878", RefreshLive: 3 * time.Second, RefreshIdle: 15 * time.Second},
 		Retention: Retention{ReadDays: 7, UnreadDays: 30, Plans: 720 * time.Hour, Questions: 336 * time.Hour},
 		MCP:       MCP{AllowRepos: []string{}, AllowParents: []string{}},
@@ -415,9 +455,10 @@ func Default() Config {
 		Land: Land{Reviewers: []string{}, Merge: "squash", DeleteBranch: true, CITimeout: 30 * time.Minute, Rounds: 2, BotComments: true,
 			CIBlocked: "local", LocalTimeout: 30 * time.Minute, CopilotWait: DefaultCopilotWait,
 			RerunFailed: DefaultRerunFailed, BaseWait: DefaultBaseWait, BasePoll: DefaultBasePoll, MergeByRepo: map[string]string{}},
-		Check:    Check{Max: 2, Nice: 10, Procs: 0, Memory: DefaultCheckMemory},
-		Progress: Progress{Story: true},
-		Triage:   Triage{Mode: "on", Timeout: 10 * time.Minute, MaxTurns: 25},
+		Check:      Check{Max: 2, Nice: 10, Procs: 0, Memory: DefaultCheckMemory},
+		Containers: Containers{Mode: "check", Wait: 4 * time.Minute, Idle: 3 * time.Minute, Start: 2 * time.Minute},
+		Progress:   Progress{Story: true},
+		Triage:     Triage{Mode: "on", Timeout: 10 * time.Minute, MaxTurns: 25},
 		Tickets: Tickets{Repos: []string{}, Trusted: []string{}, Sensitive: append([]string{}, DefaultSensitive...),
 			Label: "wavego", MergeLabel: "wavego:merge", MaxLines: 400, MaxRuns: 3, StartRetries: 3,
 			JiraProjects: map[string]string{}, JiraTokenFile: DefaultJiraTokenFile(), JiraTrusted: []string{}},
@@ -494,6 +535,7 @@ type file struct {
 		Path             *[]string
 		TurnBudgetMargin *float64
 		TurnTooBig       *int
+		Cache            *string
 	}
 	Serve struct {
 		Addr        *string
@@ -576,6 +618,13 @@ type file struct {
 		JiraTrusted   *[]string
 		JiraDone      *string
 	}
+	Containers struct {
+		Mode  *string
+		Max   *int
+		Wait  *string
+		Idle  *string
+		Start *string
+	}
 	Deploy struct {
 		Targets *[]string
 		Timeout *string
@@ -635,6 +684,7 @@ func (f *file) fields() map[string]struct {
 		"run.path":                 list(&f.Run.Path),
 		"run.turn_budget_margin":   number(&f.Run.TurnBudgetMargin),
 		"run.turn_too_big":         num(&f.Run.TurnTooBig),
+		"run.cache":                str(&f.Run.Cache),
 		"serve.addr":               str(&f.Serve.Addr),
 		"serve.refresh_live":       str(&f.Serve.RefreshLive),
 		"serve.refresh_idle":       str(&f.Serve.RefreshIdle),
@@ -691,6 +741,11 @@ func (f *file) fields() map[string]struct {
 		"tickets.jira_token_file":  str(&f.Tickets.JiraTokenFile),
 		"tickets.jira_trusted":     list(&f.Tickets.JiraTrusted),
 		"tickets.jira_done":        str(&f.Tickets.JiraDone),
+		"containers.mode":          str(&f.Containers.Mode),
+		"containers.max":           num(&f.Containers.Max),
+		"containers.wait":          str(&f.Containers.Wait),
+		"containers.idle":          str(&f.Containers.Idle),
+		"containers.start":         str(&f.Containers.Start),
 		"deploy.targets":           list(&f.Deploy.Targets),
 		"deploy.timeout":           str(&f.Deploy.Timeout),
 		"deploy.rounds":            num(&f.Deploy.Rounds),
@@ -878,6 +933,13 @@ func Parse(c *Config, text string) error {
 		errs = append(errs, fmt.Errorf("%s = %q: use %s", key, *s, strings.Join(values, ", ")))
 	}
 	oneOf("run.mcp", f.Run.MCP, &c.Run.MCP, "none", "inherit")
+	if v := f.Run.Cache; v != nil {
+		if slices.Contains(CacheTTLs, *v) {
+			c.Run.Cache = *v
+		} else {
+			errs = append(errs, fmt.Errorf(`run.cache = %q: use "5m", "1h", or "" to leave it to claude`, *v))
+		}
+	}
 	size("run.brief_warn", f.Run.BriefWarn, &c.Run.BriefWarn)
 	if f.Run.Budget != nil {
 		if b := *f.Run.Budget; b < 0 || math.IsNaN(b) || math.IsInf(b, 0) {
@@ -1054,6 +1116,22 @@ func Parse(c *Config, text string) error {
 		*dst = *v
 	}
 	between("check.max", f.Check.Max, 1, 16, &c.Check.Max)
+	oneOf("containers.mode", f.Containers.Mode, &c.Containers.Mode, ContainerModes...)
+	between("containers.max", f.Containers.Max, 0, MaxContainers, &c.Containers.Max)
+	durBetween := func(key string, s *string, min, max time.Duration, dst *time.Duration) {
+		if s == nil {
+			return
+		}
+		v, err := ParseDuration(*s)
+		if err != nil || v < min || v > max {
+			errs = append(errs, fmt.Errorf("%s = %q: use a duration from %s to %s", key, *s, FormatDuration(min), FormatDuration(max)))
+			return
+		}
+		*dst = v
+	}
+	durBetween("containers.wait", f.Containers.Wait, MinContainersWait, MaxContainersWait, &c.Containers.Wait)
+	durBetween("containers.idle", f.Containers.Idle, MinContainersIdle, MaxContainersIdle, &c.Containers.Idle)
+	durBetween("containers.start", f.Containers.Start, MinContainersStart, MaxContainersStart, &c.Containers.Start)
 	between("land.rerun_failed", f.Land.RerunFailed, 0, MaxRerunFailed, &c.Land.RerunFailed)
 	between("check.nice", f.Check.Nice, 0, 19, &c.Check.Nice)
 	between("check.procs", f.Check.Procs, 0, 64, &c.Check.Procs)

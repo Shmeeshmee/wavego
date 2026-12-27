@@ -13,11 +13,8 @@ import (
 // host. One box per plan, in columns by depth: a plan with no dependency in the first column, any other one
 // column right of its deepest dependency; the plans of one column are stacked in the flow's order. A line goes
 // from each dependency to the plan that waits for it, with the reason from the lanes as its title.
-//
-// Like the timeline, the SVG has no viewBox: its units are CSS pixels, so its text keeps the page's size, and
-// the box around it scrolls sideways when the page is narrower than the graph.
+// The drawing itself is graphdraw.go's.
 const (
-	fgPad    = 12 // the margin around the graph, px
 	fgBoxW   = 240
 	fgBoxH   = 56 // of a graph with no title
 	fgTitleH = 20 // more for the second line, the title
@@ -79,10 +76,9 @@ func flowLayout(plans []string, deps, why map[string][]string, state map[string]
 		col[p] = c
 		return c
 	}
-	perCol := map[int]int{}
+	var columns []int
 	for _, p := range names {
-		c := depth(p)
-		n := GraphNode{Name: p, Column: c}
+		n := GraphNode{Name: p, Column: depth(p)}
 		if st, ok := state[p]; ok {
 			n.State = st.State
 			if st.Run != "" {
@@ -91,11 +87,7 @@ func flowLayout(plans []string, deps, why map[string][]string, state map[string]
 			n.PRURL = webLink(st.PRURL)
 		}
 		nodes = append(nodes, n)
-		rows = append(rows, perCol[c])
-		perCol[c]++
-		if perCol[c] > widest {
-			widest = perCol[c]
-		}
+		columns = append(columns, n.Column)
 		ws := why[p]
 		for i, d := range deps[p] {
 			if !in[d] || d == p {
@@ -107,6 +99,11 @@ func flowLayout(plans []string, deps, why map[string][]string, state map[string]
 			}
 			edges = append(edges, e)
 		}
+	}
+	var spots []graphSpot
+	spots, _, widest = graphSpots(columns)
+	for _, at := range spots {
+		rows = append(rows, at.row)
 	}
 	return nodes, rows, edges, widest
 }
@@ -125,15 +122,6 @@ func fgState(state string) string {
 	return "fg-" + strings.TrimPrefix(flowBadge(state), "badge badge-")
 }
 
-// fgShort is s cut to n characters, to fit its box.
-func fgShort(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
-}
-
 // FlowGraph is the SVG of a flow: plans in the flow's order, what each waits for (deps) and why (one reason per
 // dependency, in the same order), each plan's state when the flow has started (nil for a preview) and what else
 // is known of the plans (nil: nothing). It is "" with no plan. Every name, title, reason and link is escaped.
@@ -142,45 +130,31 @@ func FlowGraph(plans []string, deps, why map[string][]string, state map[string]f
 	if len(nodes) == 0 {
 		return ""
 	}
-	boxH, down := fgBoxH, 0 // down: how much lower the state is under a title
+	z, down := graphSize{fgBoxW, fgBoxH, fgColGap, fgRowGap}, 0 // down: how much lower the state is under a title
 	for _, n := range nodes {
 		if t := info[n.Name].Title; t != "" && t != n.Name {
-			boxH, down = fgBoxH+fgTitleH, fgTitleH
+			z.boxH, down = fgBoxH+fgTitleH, fgTitleH
 		}
 	}
 	cols := 0
-	at := map[string][2]int{} // a plan's column and row
+	at := map[string]graphSpot{}
 	for i, n := range nodes {
-		if n.Column+1 > cols {
-			cols = n.Column + 1
-		}
-		at[n.Name] = [2]int{n.Column, rows[i]}
+		cols = max(cols, n.Column+1)
+		at[n.Name] = graphSpot{n.Column, rows[i]}
 	}
-	x := func(c int) int { return fgPad + c*(fgBoxW+fgColGap) }
-	y := func(r int) int { return fgPad + r*(boxH+fgRowGap) }
-	w := 2*fgPad + cols*fgBoxW + (cols-1)*fgColGap
-	h := 2*fgPad + widest*boxH + (widest-1)*fgRowGap
 	esc := template.HTMLEscapeString
 
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="flow-graph-svg" width="%d" height="%d" role="img" aria-label="%s">`+"\n", w, h,
-		esc("the flow as a graph: "+flowAtOnce(plans, deps)))
+	z.open(&b, "flow-graph-svg", "img", "the flow as a graph: "+flowAtOnce(plans, deps), cols, widest)
 	for _, e := range edges {
-		f, t := at[e.From], at[e.To]
-		x1, y1 := x(f[0])+fgBoxW, y(f[1])+boxH/2
-		x2, y2 := x(t[0])-2, y(t[1])+boxH/2
-		mid := (x2 - x1) / 2
-		d := fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, x1+mid, y1, x2-mid, y2, x2, y2)
 		title := e.Why
 		if title == "" {
 			title = e.To + " waits for " + e.From
 		}
-		fmt.Fprintf(&b, `<g class="fg-edge" data-from="%s" data-to="%s"><title>%s</title><path class="fg-hit" d="%s"/><path class="fg-line" d="%s"/><polygon class="fg-arrow" points="%d,%d %d,%d %d,%d"/></g>`+"\n",
-			esc(e.From), esc(e.To), esc(title), d, d, x2, y2, x2-7, y2-4, x2-7, y2+4)
+		z.edge(&b, "fg-edge", e.From, e.To, title, at[e.From], at[e.To])
 	}
 	for _, n := range nodes {
-		p := at[n.Name]
-		bx, by := x(p[0]), y(p[1])
+		bx, by := z.corner(at[n.Name])
 		cls := "fg-node"
 		if n.State != "" {
 			cls += " " + fgState(n.State)
@@ -190,10 +164,9 @@ func FlowGraph(plans []string, deps, why map[string][]string, state map[string]f
 		if in.Title != "" && in.Title != n.Name {
 			tip += ": " + in.Title
 		}
-		fmt.Fprintf(&b, `<g class="%s" data-plan="%s"><title>%s</title><rect class="fg-box" x="%d" y="%d" width="%d" height="%d" rx="6"/><text class="fg-name" x="%d" y="%d">%s</text>`,
-			cls, esc(n.Name), esc(tip), bx, by, fgBoxW, boxH, bx+10, by+21, esc(fgShort(n.Name, fgName)))
+		z.box(&b, cls, "plan", n.Name, tip, fgName, at[n.Name])
 		if tip != n.Name {
-			fmt.Fprintf(&b, `<text class="fg-title" x="%d" y="%d">%s</text>`, bx+10, by+39, esc(fgShort(in.Title, fgTitle)))
+			graphTitle(&b, bx, by, in.Title)
 		}
 		lx := bx + 10
 		if n.State != "" {
@@ -201,12 +174,9 @@ func FlowGraph(plans []string, deps, why map[string][]string, state map[string]f
 			if n.State == flow.PlanRunning && in.Total > 0 {
 				pill = fmt.Sprintf("%s, %d of %d", n.State, in.Done, in.Total)
 				fmt.Fprintf(&b, `<rect class="fg-track" x="%d" y="%d" width="%d" height="3"/><rect class="fg-fill" x="%d" y="%d" width="%d" height="3"/>`,
-					bx+1, by+boxH-4, fgBoxW-2, bx+1, by+boxH-4, (fgBoxW-2)*min(in.Done, in.Total)/in.Total)
+					bx+1, by+z.boxH-4, fgBoxW-2, bx+1, by+z.boxH-4, (fgBoxW-2)*min(in.Done, in.Total)/in.Total)
 			}
-			pw := 14 + 7*len([]rune(pill))
-			fmt.Fprintf(&b, `<rect class="fg-pill" x="%d" y="%d" width="%d" height="17" rx="8.5"/><text class="fg-pill-text" x="%d" y="%d" text-anchor="middle">%s</text>`,
-				lx, by+down+31, pw, lx+pw/2, by+down+44, esc(pill))
-			lx += pw + 10
+			lx += graphPill(&b, lx, by+down+31, pill) + 10
 		}
 		if n.RunURL != "" {
 			fmt.Fprintf(&b, `<a class="fg-link" href="%s"><text x="%d" y="%d">run</text></a>`, esc(n.RunURL), lx, by+down+44)

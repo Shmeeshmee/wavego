@@ -127,7 +127,11 @@ func (w *world) ask(r core.Run, pkg core.PackageID, q ...string) {
 
 func (w *world) report(r core.Run, pkg core.PackageID, items ...string) {
 	w.t.Helper()
-	path := reportPath(r.Dir(), pkg)
+	st, err := r.State()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	path := reportPath(r.Dir(), st, pkg)
 	body := "PACKAGE: x\nSTATUS: done\nQUESTIONS FOR A PERSON:\n"
 	for _, it := range items {
 		body += "- " + it + "\n"
@@ -487,5 +491,27 @@ func TestRetentionQuestions(t *testing.T) {
 	e.Cfg.Retention.Questions = 365 * 24 * time.Hour
 	if got := ids(list(t, e, false)); !slices.Contains(got, StoppedID(w.runs["b"].ID())) {
 		t.Fatalf("a longer retention: %v", got)
+	}
+}
+
+// TestJoinDefaults: what a join session's report asks is listed and answerable; the report is in the join's folder
+// (v2.33).
+func TestJoinDefaults(t *testing.T) {
+	w := newWorld(t)
+	r := w.newRun("/r/g", "g", "1.1")
+	w.emit(r, core.EvJoinStarted, 1, core.JoinPkg(1), core.JoinStartedData{K: 1, Why: core.JoinConflict})
+	w.report(r, core.JoinPkg(1), "kept both lines")
+	if _, err := os.Stat(filepath.Join(core.JoinDir(r.Dir(), 1), "report.md")); err != nil {
+		t.Fatal(err)
+	}
+	e, id := w.env(), DefaultID(r.ID(), core.JoinPkg(1), 1)
+	if got := ids(list(t, e, false)); !slices.Contains(got, id) {
+		t.Fatalf("list %v, want %s", got, id)
+	}
+	if _, err := answer(e, id, core.ConfirmVerdict, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(list(t, e, false)); slices.Contains(got, id) {
+		t.Fatalf("still listed: %v", got)
 	}
 }

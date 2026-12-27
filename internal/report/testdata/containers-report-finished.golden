@@ -1,0 +1,71 @@
+# Run report: c1-20261123-090000
+
+- Status: **finished**
+- Project: alpha (/seed/alpha)
+- Plan: docs/c1, prefix c1, feature branch feat/c1
+- Started: 2026-11-23 09:00:00Z, ended 2026-11-23 09:20:00Z, took 20m00s
+
+## Outcome
+
+- Resumes: 0
+- Failed integrations: 0
+- Rate-limit pauses: 0
+- Pressure stops: 0
+- Uncapped sessions: 0
+- Pull request: none
+
+## Packages
+
+| Batch | Package | Type | Result | Commit | Model | Effort | Duration | Queue wait | Tokens in | Tokens out | Cache read | Cache write | Cost | Peak memory | Failed at |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.1 | - | done | c0ffee | claude-opus-5-5 | medium | 15m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $1.00 | - | - |
+| 1 | 1.2 | - | done | c0ffee | claude-opus-5-5 | medium | 20m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $1.00 | - | - |
+| 1 | 1.3 | - | done | c0ffee | claude-opus-5-5 | medium | 20m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $1.00 | - | - |
+| 1 | 1.4 | - | done | c0ffee | claude-opus-5-5 | medium | 20m00s | 0s | 1.0k | 100 | 10.0k | 1.0k | $1.00 | - | - |
+| 1 | integration | - | done | - | - | - | - | - | 0 | 0 | 0 | 0 | $0.00 | - | - |
+
+## Containers
+
+| Package | Services | Waited | Up | Peak memory |
+|---|---|---|---|---|
+| 1.1 | cache, db | 2m00s | 10m00s | 1.5G |
+| 1.2 | all | 30s | 7m00s | 2.0G |
+| 1.3 | db | 0s | 0s | - |
+| **all** | - | 2m30s | 17m00s | - |
+
+## Totals per model
+
+| Model | Tokens in | Tokens out | Cache read | Cache write | Cost |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | 4.0k | 400 | 40.0k | 4.0k | $4.00 |
+| **all** | 4.0k | 400 | 40.0k | 4.0k | $4.00 |
+
+## Reports
+
+### 1.1 (batch 1, done)
+
+(no report)
+
+### 1.2 (batch 1, done)
+
+(no report)
+
+### 1.3 (batch 1, done)
+
+(no report)
+
+### 1.4 (batch 1, done)
+
+(no report)
+
+### Integration of batch 1 (done)
+
+(no report)
+
+## Warnings
+
+None.
+
+## Left to do
+
+- review the feature branch feat/c1 and merge it

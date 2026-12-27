@@ -73,3 +73,17 @@ func TestShapeOfNoBatchLinesNoHeaders(t *testing.T) {
 		t.Fatalf("ShapeOf(nil) = %+v", s)
 	}
 }
+
+func TestShapeOfGraph(t *testing.T) {
+	p, err := plan.Parse([]byte("# prefix: est3\n# model: m\n# package\ttitle\tafter\n2\tB\t1\n1\tA\t-\n3\tC\t1 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := store.ShapeOf(p, "proj", 2)
+	want := core.PlanShape{Project: "proj", Lanes: 2, Batches: 1, Graph: true,
+		Items: []core.EstimateItem{{Model: "m", After: []int{1}}, {Model: "m"}, {Model: "m", After: []int{1, 0}}}}
+	got.PRs = 0
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ShapeOf:\n got %+v\nwant %+v", got, want)
+	}
+}

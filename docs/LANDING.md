@@ -1,6 +1,6 @@
 # Landing pull requests
 
-Once a person has reviewed the pull requests wavego opened, `wavego land` does what the reviews asked. Run it in
+`wavego land` does what the reviews of the pull requests wavego opened asked, and merges them. Run it in
 the repository's main checkout; it needs a remote and a signed-in `gh` (`wavego doctor` shows both on its `land`
 line). Without `--pr` it takes the open pull requests wavego's history records for the repository; `--all`
 takes every open pull request of the signed-in user; others must be named with `--pr`.
@@ -32,8 +32,8 @@ within `land.rounds`. When the rounds are used up it is left, at stage `conflict
 before it), an upper one that still targets the lower one's branch is re-pointed to the branch the lower one
 went into, brought up to date and its CI awaited again before it is merged (`land.retargeted` in the events).
 
-**By say-so.** `wavego land --reviewed` (and `wave_land` with `reviewed: true`) is for when the owner reviewed
-the pull requests but left no answer on GitHub: each chosen pull request with no answer counts as answered
+**By say-so.** `wavego land --reviewed` (and `wave_land` with `reviewed: true`) is the owner's word to
+land, whether or not they reviewed the pull requests: each chosen pull request with no answer counts as answered
 "reviewed", which acts like `/land`. Comments of review bots then count as comments to fix, each fixed or
 answered with a reason and its thread resolved before the merge. An answer on GitHub still wins: `/hold` or a
 change request means fix, push and wait; an approval or `/land` is what it was. Nothing else is loosened. The dry
@@ -151,7 +151,7 @@ part 1 against the base, part *k* against part *k-1*. The run's feature branch i
 ### Copilot and billing
 
 **Land waits for Copilot (C1).** Before a pull request's first decision is acted on: when Copilot
-(`copilot-pull-request-reviewer[bot]` or `Copilot`) is among its requested reviewers and has not reviewed yet, the
+(`copilot-pull-request-reviewer[bot]` or `Copilot`) is requested (see below) and has not reviewed yet, the
 land reads its reviews and requested reviewers every minute for up to `land.copilot_wait` (default 15m; 0 does not
 wait). As soon as the review is there (or Copilot is no longer requested) the pull request is read and decided
 again, so all of Copilot's comments are fixed in one session (with `reviewed` they are comments to fix). At the
@@ -159,6 +159,11 @@ ceiling the land goes on without it; the report and the result's reason say "Cop
 landed on CI alone". A pull request with no Copilot request does not wait. The wait holds no session slot and no
 queue place, and a drain or stop ends it. The dry run says "would wait for Copilot's review, at most 15m". Event
 `land.copilot` has `waited` and `outcome` (`reviewed`, `timeout`, `blocked`, `not_requested`).
+
+Copilot counts as requested when GitHub's REST list of requested reviewers or GraphQL's `reviewRequests` names it
+(the REST list can be empty while the review is pending), or when the wavego run that opened the pull request
+requested it, even if neither list names it. When GraphQL cannot be read, the REST list and the run's request count,
+and the land warns once.
 
 **Keep going when billing is down (B1).** `land.keep_going_billing` (default on; Settings page: "Keep going when
 GitHub billing is down") replaces `land.ci_blocked` on the page, which stays readable in the config file. On: CI

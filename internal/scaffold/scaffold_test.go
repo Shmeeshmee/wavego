@@ -1,4 +1,4 @@
-package scaffold
+package scaffold_test
 
 import (
 	"os"
@@ -6,10 +6,15 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/mcp"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/planstore"
+	. "github.com/Shmeeshmee/wavego/internal/scaffold"
+	"github.com/Shmeeshmee/wavego/internal/startorder"
 )
 
 // chdir moves into dir for the test, so Write can be given a relative folder as `wavego init` is.
@@ -33,7 +38,7 @@ func TestWriteGivesAPlanThatLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 4 {
+	if len(paths) != len(Files) {
 		t.Fatalf("paths: %v", paths)
 	}
 	for i, f := range Files {
@@ -48,8 +53,17 @@ func TestWriteGivesAPlanThatLoads(t *testing.T) {
 	if p.Prefix != "demo" || p.Title != "demo" || p.Base != "main" {
 		t.Errorf("header: prefix %q title %q base %q", p.Prefix, p.Title, p.Base)
 	}
-	if len(p.Batches) != 1 || len(p.Batches[0]) != 2 || len(p.Packages) != 2 {
-		t.Fatalf("want one batch of two packages: %+v", p)
+	if !p.Graph || p.MergeCheck == "" || len(p.Packages) != 3 {
+		t.Fatalf("want a graph of three packages with a merge check: %+v", p)
+	}
+	for i, want := range []string{"", "0.1", "0.1"} {
+		if got := p.Packages[i].After; len(got) != strings.Count(want, ".") || len(got) == 1 && string(got[0]) != want {
+			t.Errorf("%s is after %v, want %q", p.Packages[i].ID, got, want)
+		}
+	}
+	// wavego can run the full check itself, so a run without open notes needs no finishing session.
+	if c, ok := brief.FullCheck(plan.RepoDir(root, "docs/demo"), p, root); !ok || len(c) != 1 || c[0] != "make test" {
+		t.Errorf("full check: %q %v", c, ok)
 	}
 	// No model or effort anywhere (F7).
 	if p.Defaults != (core.Settings{}) || p.Integrate != (core.Settings{}) {
@@ -87,18 +101,35 @@ func TestWriteGivesAPlanThatLoads(t *testing.T) {
 			}
 		}
 	}
-	// The integration prompt fills its placeholders.
-	prompt, err := brief.Integration(brief.IntegrationInput{Plan: p, Batch: 1, Packages: p.Batches[0], RepoRoot: root,
-		RunDir: "/tmp/run", ReportsDir: "/tmp/run/packages", ReportPath: "/tmp/run/batch-1.md"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(prompt, "feat/demo") || !strings.Contains(prompt, "1.1 1.2") || strings.Contains(prompt, "{") {
-		t.Errorf("integration prompt:\n%s", prompt)
-	}
 	readme, _ := os.ReadFile(filepath.Join(root, "docs/demo/README.md"))
 	if !strings.Contains(string(readme), "wavego run docs/demo --all") {
 		t.Errorf("README:\n%s", readme)
+	}
+}
+
+// TestScaffoldPassesPlanPut: the plan is stored by the check of `wavego plan put`, without a problem or a warning.
+func TestScaffoldPassesPlanPut(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("WAVEGO_HOME", home)
+	dir := filepath.Join(t.TempDir(), "demo")
+	if _, err := Write(dir, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []string
+	var order *startorder.Order
+	info, problems, err := planstore.Open(home).Import("example-app", "demo", dir, func(src core.PlanSource) []planstore.Problem {
+		p, w := mcp.CheckPlan(src)
+		warnings, order = w, mcp.OrderOf(src, "example-app", nil, time.Now())
+		return p
+	})
+	if err != nil || len(problems) > 0 || info.Packages != 3 {
+		t.Fatalf("not stored: %+v %v %v", info, problems, err)
+	}
+	if order == nil || order.AtOnce != 2 {
+		t.Fatalf("order: %+v", order)
+	}
+	if warnings = append(warnings, order.Warnings()...); len(warnings) > 0 {
+		t.Errorf("warnings: %q", warnings)
 	}
 }
 

@@ -46,7 +46,7 @@ func facetOf(key string, l *HistoryLine, from, to time.Time) []string {
 					add(m)
 				}
 			case keyType:
-				if isIntegration(p.ID) {
+				if p.session() {
 					continue // a kind, not a type: kind:integration (SPEC §5 K2)
 				}
 				if t := pkgType(p); t != "" {

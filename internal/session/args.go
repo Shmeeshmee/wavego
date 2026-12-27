@@ -1,8 +1,11 @@
 package session
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
 )
@@ -67,6 +70,19 @@ func CapFor(estimate int64) int64 {
 		return floor
 	}
 	return c
+}
+
+// uniqueScope returns the unit name of one start: asked with a dash and a random part before ".scope". A unit
+// name stays taken while any process of the unit lives, so a resumed session cannot have the name of its first
+// start (v2.32 SPEC S3). An empty asked is "wavego".
+func uniqueScope(asked string) string {
+	base := strings.TrimSuffix(asked, ".scope")
+	if base == "" {
+		base = "wavego"
+	}
+	var b [4]byte
+	_, _ = rand.Read(b[:]) // never fails: crypto/rand ends the program instead
+	return base + "-" + hex.EncodeToString(b[:]) + ".scope"
 }
 
 // ScopeArgv wraps argv to run in a user systemd scope named unit, with MemoryMax and swap off.

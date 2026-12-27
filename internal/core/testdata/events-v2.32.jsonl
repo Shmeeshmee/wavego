@@ -1,0 +1,22 @@
+{"ts":"2026-12-04T10:00:00Z","type":"run.started","data":{"id":"wgo-1","project":"example-app","repo":"/r/example-app","plan":"docs/v1","prefix":"wgo","feature":"feat/wgo","pr":"batch","max":3,"pid":42,"argv":["wavego","run"],"batches":[["1.1","1.2","join-1"],["2.1"]],"budget":25}}
+{"ts":"2026-12-04T10:00:01Z","type":"run.checkout","data":{"path":"/r/example-app-run","created":true,"shared":false}}
+{"ts":"2026-12-04T10:00:02Z","type":"batch.started","batch":1,"data":{"packages":["1.1","1.2","join-1"],"base_head":"aaa1111"}}
+{"ts":"2026-12-04T10:00:03Z","type":"pkg.queued","batch":1,"pkg":"1.1","data":{"lease":"l1","estimate":1024}}
+{"ts":"2026-12-04T10:00:04Z","type":"pkg.admitted","batch":1,"pkg":"1.1","data":{"waited_ms":1000}}
+{"ts":"2026-12-04T10:00:05Z","type":"pkg.worktree","batch":1,"pkg":"1.1","data":{"path":"/r/example-app-wgo-1.1","branch":"wt/wgo/1.1","created":true}}
+{"ts":"2026-12-04T10:00:06Z","type":"session.started","batch":1,"pkg":"1.1","data":{"kind":"package","pid":7,"scope":"u1","model":"m","effort":"high","session_id":"s-1","resumed":false,"brief_bytes":5}}
+{"ts":"2026-12-04T10:00:07Z","type":"session.started","batch":1,"pkg":"join-1","data":{"kind":"package","pid":8,"scope":"u2","model":"m","effort":"low","session_id":"s-2","resumed":false,"brief_bytes":5}}
+{"ts":"2026-12-04T10:01:06Z","type":"session.exited","batch":1,"pkg":"1.1","data":{"exit":0,"duration_ms":60000,"usage":{"input":10,"output":2,"cost_usd":0.5}}}
+{"ts":"2026-12-04T10:01:07Z","type":"pkg.finalized","batch":1,"pkg":"1.1","data":{"verdict":"done","commit":"bbb2222"}}
+{"ts":"2026-12-04T10:01:08Z","type":"session.exited","batch":1,"pkg":"join-1","data":{"exit":0,"duration_ms":61000,"usage":{"input":10,"output":2,"cost_usd":0.25}}}
+{"ts":"2026-12-04T10:01:09Z","type":"pkg.finalized","batch":1,"pkg":"join-1","data":{"verdict":"done","commit":"ccc3333"}}
+{"ts":"2026-12-04T10:01:10Z","type":"pkg.question","batch":1,"pkg":"1.2","data":{"question":"Which one?"}}
+{"ts":"2026-12-04T10:01:20Z","type":"pkg.answered","batch":1,"pkg":"1.2","data":{}}
+{"ts":"2026-12-04T10:01:30Z","type":"pkg.finalized","batch":1,"pkg":"1.2","data":{"verdict":"left","stage":"report","reason":"no report"}}
+{"ts":"2026-12-04T10:02:00Z","type":"integration.started","batch":1,"data":{"pre_head":"aaa1111"}}
+{"ts":"2026-12-04T10:02:01Z","type":"session.started","batch":1,"pkg":"batch-1","data":{"kind":"integration","pid":9,"scope":"u3","model":"m","effort":"high","session_id":"s-3","resumed":false,"brief_bytes":5}}
+{"ts":"2026-12-04T10:03:01Z","type":"session.exited","batch":1,"pkg":"batch-1","data":{"exit":0,"duration_ms":60000,"usage":{"input":1,"output":1,"cost_usd":1}}}
+{"ts":"2026-12-04T10:03:02Z","type":"integration.finished","batch":1,"pkg":"batch-1","data":{"ok":true,"head":"ddd4444"}}
+{"ts":"2026-12-04T10:03:03Z","type":"batch.finished","batch":1,"data":{"ok":true,"wiring":["1.1: a note"]}}
+{"ts":"2026-12-04T10:03:04Z","type":"batch.started","batch":2,"data":{"packages":[],"base_head":"ddd4444","held":["2.1"]}}
+{"ts":"2026-12-04T10:03:05Z","type":"run.finished","data":{"status":"stopped","reason":"on hold: 2.1"}}

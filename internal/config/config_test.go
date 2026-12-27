@@ -96,13 +96,13 @@ backoff_max = "2h"
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Memory{Reserve: 8 << 30, DefaultEstimate: 3 << 29, MaxSessions: 2, Cap: false, Floor: 2 << 30, BareEstimate: 2 << 30} // floor, bare_estimate: the defaults
+	want := Memory{Reserve: 8 << 30, DefaultEstimate: 3 << 29, MaxSessions: 2, Cap: false, Floor: 2 << 30, BareEstimate: 1 << 30} // floor, bare_estimate: the defaults
 	if c.Memory != want {
 		t.Fatalf("memory %+v", c.Memory)
 	}
 	if !reflect.DeepEqual(c.Run, Run{Max: 5, Timeout: 2 * time.Hour, StallTimeout: 15 * time.Minute, IdleTimeout: 15 * time.Minute, IdleToolLimit: 90 * time.Minute, Model: "claude-sonnet-x", Effort: "high",
 		MCP: "inherit", BriefWarn: 32 << 10, InlineFile: 12 << 10, InlineTotal: 60 << 10, Path: []string{},
-		TurnBudgetMargin: 1.5, TurnTooBig: 60}) {
+		TurnBudgetMargin: 1.5, TurnTooBig: 60, Cache: "5m"}) {
 		t.Fatalf("run %+v", c.Run)
 	}
 	if c.Serve.Addr != "127.0.0.1:9000" || c.Retention != (Retention{ReadDays: 1, UnreadDays: 2, Plans: 720 * time.Hour, Questions: 336 * time.Hour}) || strings.Join(c.MCP.AllowRepos, ",") != "/a,/b" {

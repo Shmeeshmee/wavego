@@ -119,6 +119,10 @@ type runner struct {
 	defOnce   sync.Once
 	defBranch string // the repository's default branch, "" when unknown (defaultBranch)
 
+	partialOnce sync.Once    // the one warning that GraphQL's review requests could not be read (copilot.go)
+	askedOnce   sync.Once    // askedPRs is read from the run history once
+	askedPRs    map[int]bool // the pull requests whose run requested Copilot's review
+
 	mu         sync.Mutex
 	draining   bool
 	stopping   bool

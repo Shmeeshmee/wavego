@@ -438,7 +438,7 @@ func TestE2EServicesBareFourAtOnce(t *testing.T) {
 	h := New(t)
 	h.EditConfig("default_estimate = \"1G\"\n", "default_estimate = \"8G\"\n")
 	// Free for sessions: 10G available - 1G reserve = 9G: one 8G stack session, or four bare ones at the
-	// default memory.bare_estimate of 2G.
+	// default memory.bare_estimate of 1G.
 	h.SetMemAvailable(10 << 30)
 	pkgs := []string{"1.1", "1.2", "1.3", "1.4"}
 	files := planFiles([][]string{pkgs})
@@ -475,8 +475,8 @@ func TestE2EServicesBareFourAtOnce(t *testing.T) {
 		if err := e.Decode(&d); err != nil {
 			t.Fatal(err)
 		}
-		if d.Class != core.ClassBare || d.Estimate != 2<<30 {
-			t.Errorf("pkg.queued of %s: class %q, estimate %d; want bare at 2G", e.Pkg, d.Class, d.Estimate)
+		if d.Class != core.ClassBare || d.Estimate != 1<<30 {
+			t.Errorf("pkg.queued of %s: class %q, estimate %d; want bare at 1G", e.Pkg, d.Class, d.Estimate)
 		}
 	}
 	// All four started before any of them ended.

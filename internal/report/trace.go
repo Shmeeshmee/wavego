@@ -43,6 +43,7 @@ type tracer struct {
 	pkgs    map[core.PackageID]*span
 	session map[core.PackageID]*span
 	tools   map[string]*span // by package and tool id
+	graph   bool             // a graph run: its own sessions are "join <k>" and "finish"
 }
 
 func (t *tracer) batch(n int, at time.Time) *span {
@@ -67,6 +68,11 @@ func (t *tracer) pkg(e core.Event) *span {
 		if e.Batch == 0 {
 			e.Batch = n
 		}
+		if t.graph {
+			label = finishName
+		}
+	} else if k, ok := core.JoinOf(e.Pkg); ok && t.graph {
+		label = joinName(k)
 	}
 	p := t.batch(e.Batch, e.Time).add(&span{label: label, start: e.Time, pkg: e.Pkg})
 	t.pkgs[e.Pkg] = p
@@ -84,6 +90,10 @@ func (t *tracer) inner(e core.Event) *span {
 func (t *tracer) apply(e core.Event) {
 	switch e.Type {
 	case core.EvRunStarted:
+		var d core.RunStartedData
+		if e.Decode(&d) == nil {
+			t.graph = d.Graph != nil
+		}
 		if t.root.start.IsZero() {
 			t.root.start = e.Time
 		} else {
@@ -222,6 +232,25 @@ func (t *tracer) apply(e core.Event) {
 			p.note = "ok " + short(d.Head)
 		} else {
 			p.note = "failed at " + failedAt(d.Stage, d.Reason)
+		}
+		p.close(e.Time)
+	case core.EvPkgMerged:
+		var d core.PkgMergedData
+		_ = e.Decode(&d)
+		t.pkg(e).add(&span{label: "merged", note: strings.TrimSpace(short(d.Head) + " by " + strings.Replace(d.By, "-", " ", 1)), start: e.Time, point: true})
+	case core.EvJoinStarted:
+		var d core.JoinStartedData
+		_ = e.Decode(&d)
+		p := t.pkg(e)
+		p.closed, p.note = false, JoinWhy(d.Why)
+	case core.EvJoinFinished:
+		var d core.JoinFinishedData
+		_ = e.Decode(&d)
+		p := t.pkg(e)
+		if d.OK {
+			p.note = "ok " + short(d.Head)
+		} else {
+			p.note = "failed: " + d.Reason
 		}
 		p.close(e.Time)
 	case core.EvMainStrays:

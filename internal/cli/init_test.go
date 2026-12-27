@@ -16,7 +16,7 @@ func TestInitWritesAPlan(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	for _, f := range []string{"RUN.tsv", "IMPLEMENTATION_PLAN.md", "INTEGRATE.md", "README.md"} {
+	for _, f := range []string{"RUN.tsv", "IMPLEMENTATION_PLAN.md", "README.md"} {
 		if !strings.Contains(out, filepath.Join(dir, f)) {
 			t.Errorf("output does not name %s: %q", f, out)
 		}
@@ -25,7 +25,7 @@ func TestInitWritesAPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Prefix != "demo" || p.Title != "Demo" || len(p.Packages) != 2 {
+	if p.Prefix != "demo" || p.Title != "Demo" || len(p.Packages) != 3 || !p.Graph {
 		t.Errorf("plan: %+v", p)
 	}
 	if _, errOut, code = run(t, "init", dir); code == 0 || !strings.Contains(errOut, "RUN.tsv") {

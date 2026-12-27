@@ -34,7 +34,7 @@ func gapTimeline(end int, rows ...core.TimelineRow) core.Timeline {
 }
 
 func viewOf(tl core.Timeline) TimelineView {
-	return timelineView(tl, nil, core.Forecast{}, nil, time.Local)
+	return timelineView(tl, nil, false, core.Forecast{}, nil, time.Local)
 }
 
 func pc(t *testing.T, s string) float64 {
@@ -250,7 +250,7 @@ func TestTimelineOnlyQueued(t *testing.T) {
 func TestTimelineCutsAStop(t *testing.T) {
 	t.Parallel()
 	tl := gapTimeline(1720, gapRow("1.1", 0, 1660, 1660, 1720), addSpan(gapRow("1.2", 0, 30), core.SpanQueued, 30, 1720))
-	v := timelineView(tl, []tlGap{{tlAt(60), tlAt(1660)}}, core.Forecast{}, nil, time.Local)
+	v := timelineView(tl, []tlGap{{tlAt(60), tlAt(1660)}}, false, core.Forecast{}, nil, time.Local)
 	if len(v.Gaps) != 1 || v.Gaps[0].Label != "idle 27 h" || len(v.Rows[0].Bars) != 2 || len(v.Rows[1].Bars) != 3 {
 		t.Fatalf("gaps %+v, rows %+v", v.Gaps, v.Rows)
 	}

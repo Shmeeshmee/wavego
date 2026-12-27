@@ -85,6 +85,8 @@ type Package struct {
 	Type string
 	// Turns is the package's turn budget from the turns column (v2.20 SPEC B1); 0: unset.
 	Turns int
+	// After are the packages it waits on, from the after column, once each (v2.33 SPEC G1); nil: none.
+	After []PackageID
 }
 
 // Plan is a parsed plan folder: the RUN.tsv header and rows.
@@ -111,6 +113,11 @@ type Plan struct {
 	DefaultType       string    // "# type:"; "" when the plan has none
 	DefaultTurns      int       // "# turns:", the turn budget of a package without its own (v2.20); 0: none
 	Packages          []Package // file order
+	// Graph is true for a plan with the after column (v2.33 SPEC G1): its packages start when what they wait on
+	// is merged, and Batches is one batch of every package, in file order.
+	Graph bool
+	// MergeCheck is "# merge-check:" as written: the command wavego runs after merging in a graph run; "": none.
+	MergeCheck string
 }
 
 // Package returns the row with the given id.
@@ -166,6 +173,13 @@ const (
 	ServicesAll  = "all"
 )
 
+// OwnPrefix before a service of a services value, as in "own:db", gives the package a server of its own where
+// the run would share one (v2.35 SPEC H3).
+const OwnPrefix = "own:"
+
+// OwnService returns the service that a word of a services value names, and whether it asks for the package's own.
+func OwnService(word string) (service string, own bool) { return strings.CutPrefix(word, OwnPrefix) }
+
 // The memory classes of a lease (v1.4 SPEC §6).
 const (
 	ClassBare  = "bare"
@@ -202,7 +216,7 @@ func (p *Plan) ServicesFor(id PackageID) (services []string, set bool) {
 }
 
 // ServiceClass returns the memory class of a lease: "stack" for a plan without the setting or for "all",
-// "bare" for "none" (or nothing), else "svc:" and the sorted names, such as "svc:db,redis".
+// "bare" for "none" (or nothing), else "svc:" and the sorted names, such as "svc:db,redis". "own:db" counts as db.
 func ServiceClass(services []string, set bool) string {
 	if !set {
 		return ClassStack
@@ -210,7 +224,7 @@ func ServiceClass(services []string, set bool) string {
 	var names []string
 	seen := map[string]bool{}
 	for _, s := range services {
-		s = strings.TrimSpace(s)
+		s, _ = OwnService(strings.TrimSpace(s))
 		switch {
 		case s == ServicesAll:
 			return ClassStack

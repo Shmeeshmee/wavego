@@ -59,6 +59,8 @@ func Summary(v *View, now time.Time) string {
 
 	if v.IsLand() {
 		v.writeLandMarkdown(&b)
+	} else if s.Graph != nil {
+		v.writeGraphSummary(&b, now)
 	} else {
 		b.WriteString("\n## Packages\n\n")
 		b.WriteString("| Batch | Package | Result | Duration | Cost | Failed at |\n|---|---|---|---|---|---|\n")
@@ -161,6 +163,11 @@ func (v *View) Reports() []string {
 				out = append(out, string(p.ID))
 			}
 		}
+		for _, j := range bt.Joins {
+			if exists(v.joinReportPath(j.K)) {
+				out = append(out, string(core.JoinPkg(j.K)))
+			}
+		}
 		if !v.IsLand() && exists(v.batchReportPath(bt.N)) {
 			out = append(out, string(core.IntegrationPkg(bt.N)))
 		}
@@ -192,6 +199,9 @@ func (v *View) Questions() []string {
 	for _, bt := range v.State.Batches {
 		for _, p := range bt.Packages {
 			add(string(p.ID), v.pkgReportPath(p.ID))
+		}
+		for _, j := range bt.Joins {
+			add(string(core.JoinPkg(j.K)), v.joinReportPath(j.K))
 		}
 		if !v.IsLand() {
 			add(string(core.IntegrationPkg(bt.N)), v.batchReportPath(bt.N))
@@ -229,6 +239,9 @@ func (v *View) DefaultQuestions() []string {
 	for _, bt := range v.State.Batches {
 		for _, p := range bt.Packages {
 			add(p.ID, v.pkgReportPath(p.ID))
+		}
+		for _, j := range bt.Joins {
+			add(core.JoinPkg(j.K), v.joinReportPath(j.K))
 		}
 		if !v.IsLand() {
 			add(core.IntegrationPkg(bt.N), v.batchReportPath(bt.N))

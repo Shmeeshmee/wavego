@@ -93,6 +93,111 @@ when its config changed, then ask the chat for a plan, or `wavego init docs/demo
 The chat tool `wave_look`, and the pictures in a progress report, need Google Chrome, Chromium or Microsoft Edge on
 PATH. Everything else works without one; `wavego doctor` says which it found on its `pictures` line.
 
+## Sharing a database between packages
+
+Without this every package that needs a database starts its own server. With a committed file,
+`.wavego/services.conf`, the packages of one run use one server, each with a database or a key prefix of its own.
+`wavego init --services` writes a first file from the compose file; `wavego doctor` checks it (line `shared`).
+
+**The file.** Lines such as `# key: value`. A comment starts with `#` too, but not with one word and a colon
+("# Note: ..." is refused as an unknown key).
+
+| Key | Meaning |
+|---|---|
+| `shared` | the compose services that are shared, such as `db cache`; needed when there is any other key |
+| `env` | `NAME=value`, one line per variable, set for a check that uses a shared service. `{name}` is the package's own name, `{port:<service>:<port>}` the port on this machine, `$NAME` a variable of the environment |
+| `create` | makes what one package needs, at its first check; optional |
+| `drop` | removes it, when the package ends or for `--fresh`; optional |
+| `prepare` | runs after the services start and before the first `create`, once per start; optional |
+
+`{name}` is `wgo_<prefix>_<package>` in small letters, digits and `_`, at most 48 characters: package `1.2` of
+prefix `demo` is `wgo_demo_1_2`. An id that loses more than its dots, such as `join-1`, and a name that is cut end
+in eight characters made from the whole name (`wgo_demo_join_1_` and eight more).
+
+**Where the commands run.** `create`, `drop` and `prepare` run with `sh -c` from a worktree, on this machine, with
+the `env` variables, so the clients they call (`psql`, `redis-cli`) must be installed here. `create` and `prepare`
+have 10 minutes, `drop` at a package's end one. A variable with `{name}` is the calling package's also in
+`prepare`. `WAVEGO_RUN_CHECKOUT` is the run checkout, which holds the feature branch; `WAVEGO_SHARED` lists what
+the run shares. wavego sets both for a session when something is shared.
+
+**What uses it.** `wavego check --services db -- <command>` in a package, join or finishing session of a plan that
+sets [`services`](PLAN_FORMAT.md#services). Everywhere else, such as your terminal, a land or a plan without the
+setting, the check starts the worktree's own stack and sets none of these variables: give the tests a default
+address for that case. The server has a compose project of its own with free ports on 127.0.0.1 and volumes of its
+own; it needs Docker Compose 2.24 or newer (older: a warning, and every package gets its own). It and its data are
+removed when no package left may use it, and at the run's end. A service with `network_mode: host` cannot be
+shared.
+
+A repository has one file. To share both services below, put their lines into one file with one `shared` line.
+
+### Postgres: a template database
+
+The compose file:
+
+```yaml
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: app }
+    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "app"], interval: 2s, retries: 30 }
+```
+
+`.wavego/services.conf` (the password is that of a throwaway server; a real secret goes in as `$NAME`):
+
+```
+# shared: db
+# env: DATABASE_URL=postgres://app:app@127.0.0.1:{port:db:5432}/{name}
+# env: ADMIN_URL=postgres://app:app@127.0.0.1:{port:db:5432}/postgres
+# env: TEMPLATE_URL=postgres://app:app@127.0.0.1:{port:db:5432}/app_template
+# prepare: scripts/test-db.sh template
+# create: scripts/test-db.sh create {name}
+# drop: scripts/test-db.sh drop {name}
+```
+
+`scripts/test-db.sh`, executable, with `make migrate` standing for the repository's migration command:
+
+```sh
+#!/bin/sh
+set -eu
+sql() { psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -qc "$1"; }
+case "$1" in
+template)
+  sql 'CREATE DATABASE app_template'
+  # The feature branch's migrations, not those a package is still writing.
+  DATABASE_URL="$TEMPLATE_URL" make -C "$WAVEGO_RUN_CHECKOUT" migrate
+  ;;
+create)
+  sql "CREATE DATABASE $2 TEMPLATE app_template"
+  make migrate # what this worktree has beyond the template
+  ;;
+drop) sql "DROP DATABASE IF EXISTS $2 WITH (FORCE)" ;;
+esac
+```
+
+A package that changes a migration runs its check with `--fresh`: the database is dropped, copied from the template
+and migrated again. The migration command must write nothing into the folder it runs in.
+
+### Redis: a prefix per package
+
+Nothing has to be made: each package writes its keys under its own name, and `drop` removes them. The code under
+test must put `CACHE_PREFIX` in front of every key.
+
+```yaml
+services:
+  cache:
+    image: redis:7
+    ports: ["6379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30 }
+```
+
+```
+# shared: cache
+# env: CACHE_URL=redis://127.0.0.1:{port:cache:6379}
+# env: CACHE_PREFIX={name}:
+# drop: redis-cli -u "$CACHE_URL" --scan --pattern "$CACHE_PREFIX*" | xargs -r redis-cli -u "$CACHE_URL" del
+```
+
 ## Doing each step by hand, and undoing it
 
 **Allow a repository** (`allow`). From inside the repository, `wavego allow`; for a folder of repositories,

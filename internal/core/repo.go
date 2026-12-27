@@ -1,5 +1,10 @@
 package core
 
+import (
+	"context"
+	"time"
+)
+
 // Verdict says whether a package's worktree is ready to integrate.
 type Verdict struct {
 	Ready                 bool
@@ -29,7 +34,10 @@ type Repo interface {
 	HasRemote() bool
 	Contains(ref, commit string) bool
 	SetBranch(name, commit string) error
-	Push(branch string) error        // never forces
+	Push(branch string) error // never forces
+	// RemoteHead returns the commit of branch on the remote, asked now; ok false: the remote has none. The commit
+	// may not be in this repository.
+	RemoteHead(branch string) (commit string, ok bool, err error)
 	Switch(branch string) error      // checks out branch in Root; refuses a dirty tree
 	Merge(ref, message string) error // --no-ff; on conflict aborts the merge and returns an error
 	BranchExists(name string) bool   // a local branch
@@ -58,6 +66,22 @@ type Docker interface {
 	ComposeServices(dir string) ([]string, error)                  // names in the compose file of dir; nil when none
 	Containers(worktree, mainCheckout string) ([]Container, error) // the containers of the worktree's projects
 	Logs(containerID string, tail int) ([]byte, error)             // the last tail lines of a container's log
+	// Up starts these services (nil: all) of the compose file in worktree, in the project named after its folder,
+	// and waits up to wait until they are healthy, or running without a health check. The error of services that
+	// did not get there has the last lines of their logs. ctx bounds the whole call, pulls and builds included.
+	Up(ctx context.Context, worktree string, services []string, wait time.Duration) error
+	StopServices(worktree, mainCheckout string) error  // stops the running containers, never removes
+	ServicesBytes(worktree, mainCheckout string) int64 // memory in use by the running containers; 0 when unknown
+	// ComposeConfig returns the resolved compose model of dir as JSON, the services of every profile included.
+	ComposeConfig(dir string) ([]byte, error)
+	ComposeVersion() (string, error) // such as "2.24.6"
+	// UpProject is Up for a run's shared services: a compose project with a name of its own, from the compose files
+	// of dir with the override file (dockerx.SharedOverride) on top.
+	UpProject(ctx context.Context, dir, project, override string, services []string, wait time.Duration) error
+	Port(project, service string, port int) (int, error) // the port on this machine of a service's TCP port
+	// RemoveProject removes the containers, networks and volumes of a project UpProject started; it refuses a
+	// project with a container that was started otherwise. Nothing left to remove is no error.
+	RemoveProject(project string) error
 }
 
 // Publisher opens pull requests.

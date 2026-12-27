@@ -428,6 +428,9 @@ func (s *Server) compareSide(id string) (*CompareSide, error) {
 		if b.Integration != nil {
 			c.SessionMS += b.Integration.Total(s.clk.Now()).Milliseconds()
 		}
+		for _, j := range b.Joins {
+			c.SessionMS += j.Session.Total(s.clk.Now()).Milliseconds()
+		}
 	}
 	return c, nil
 }

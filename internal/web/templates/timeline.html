@@ -16,7 +16,7 @@
 </div>
 {{end}}{{if .Empty}}<p class="empty">{{.Empty}}</p>
 {{else}}<div class="timeline-chart">
-<ul class="timeline-labels" aria-hidden="true"><li class="timeline-axis-gap{{if .Gaps}} cut-axis{{end}}"></li>{{range .Rows}}<li class="row-label{{if not .Link}} row-integration{{end}}" title="{{.Title}}">{{if .Link}}<a href="{{.Link}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</li>{{end}}</ul>
+<ul class="timeline-labels" aria-hidden="true"><li class="timeline-axis-gap{{if .Gaps}} cut-axis{{end}}"></li>{{range .Rows}}<li class="row-label{{if not .Link}} row-integration{{end}}{{if .Thin}} row-thin{{end}}" title="{{.Title}}">{{if .Link}}<a href="{{.Link}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</li>{{end}}</ul>
 <svg class="timeline-svg" xmlns="http://www.w3.org/2000/svg" width="100%" height="{{.Height}}" role="img" aria-labelledby="timeline-title timeline-desc">
 <title id="timeline-title">Timeline of run {{.Run}}</title>
 <desc id="timeline-desc">{{.Desc}}</desc>

@@ -418,13 +418,13 @@ func TestDocsV16(t *testing.T) {
 		"skills/wavego/SKILL.md": {"**Packages get the fast set**", "`make check`", "**Integrations get the full set**",
 			"`make check-full`", "`check.max`", "`check.nice`", "`check.procs`", "--no-slot", "**timeline**", "**forecast**",
 			"**Compare**", "insights", "`integration`", "`forecast_reason`", "`full: true`", "`class`",
-			"Pass `reviewed: true` only when the user said in this conversation that they reviewed those pull requests",
+			"pass `reviewed: true` when the user asked in this conversation to land those pull requests",
 			"answer: reviewed (say-so)", "re-pointed"},
 		"README.md": {"`make check-full`", "check.max", "check.nice", "check.procs", "--no-slot", "**Timeline**",
 			"**Forecast**", "**Compare**", "why runs stop", "--reviewed", "answer: reviewed (say-so)", "re-pointed",
 			"report --summary", "`checks` line"},
 		"docs/MCP.md": {"`forecast_reason`", "`integration`", "`full`", "`class`", "`reviewed`",
-			"A chat passes it only when the owner said in that conversation that they reviewed those pull requests"},
+			"A chat passes it when the owner asked in that conversation to land those pull requests, whether or not they reviewed them, and never on its own"},
 	} {
 		text := read(rel)
 		if rel == "README.md" { // the reference moved out of the README (v2.10)

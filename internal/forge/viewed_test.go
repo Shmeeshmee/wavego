@@ -30,7 +30,7 @@ func TestPRFilesPaginatedWithViewedState(t *testing.T) {
 		}
 	}
 	args := argsOf(t, r, "gh api graphql --paginate")
-	if !has(args, "number=7") || !has(args, "owner={owner}") || !has(args, "name={repo}") {
+	if !has(args, "number=7") || !strings.Contains(strings.Join(args, " "), "-F owner={owner} -F name={repo}") {
 		t.Errorf("graphql args %q", args)
 	}
 	if q := args[4]; !strings.Contains(q, "viewerViewedState") || !strings.Contains(q, "$endCursor") {

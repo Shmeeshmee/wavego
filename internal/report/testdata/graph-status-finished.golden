@@ -1,0 +1,15 @@
+run g1-20261123-090000  alpha  docs/g1  feat/g1
+status finished  started 2026-11-23 09:00:00Z  took 1h26m
+tokens in 9.0k  out 900  cache read 90.0k  cache write 9.0k  cost $13.25
+6 of 6 packages merged
+
+BATCH  PACKAGE  STATUS  MODEL            EFFORT  TIME    WAIT  TOKENS  COST   PEAK  NOTE
+1      1.1      done    claude-opus-5-5  medium  10m00s  0s    12.1k   $1.00  -     merged, c0ffee11
+1      1.2      done    claude-opus-5-5  medium  4m00s   0s    12.1k   $2.00  -     merged, c0ffee12
+1      1.3      done    claude-opus-5-5  medium  4m00s   0s    12.1k   $1.00  -     merged, c0ffee13
+1      2.1      done    claude-opus-5-5  medium  10m00s  0s    12.1k   $3.00  -     merged, c0ffee21
+1      2.2      done    claude-opus-5-5  medium  9m00s   0s    12.1k   $2.00  -     merged, c0ffee22
+1      3.1      done    claude-opus-5-5  medium  9m00s   0s    12.1k   $3.00  -     merged, c0ffee31
+1      join 1   done    claude-opus-5-5  medium  5m00s   -     12.1k   $0.50  -     a merge conflicts, bbbb2222
+1      join 2   failed  claude-opus-5-5  medium  6m00s   -     12.1k   $0.25  -     the merge check failed; failed: the merge check still fails
+1      finish   done    claude-opus-5-5  medium  4m00s   -     12.1k   $0.50  -     ffff6666

@@ -1,0 +1,259 @@
+{
+ "ID": "wgo-1",
+ "Project": "example-app",
+ "Repo": "/r/example-app",
+ "Plan": "docs/v1",
+ "Prefix": "wgo",
+ "Feature": "feat/wgo",
+ "Kind": "plan",
+ "Status": "stopped",
+ "Reason": "on hold: 2.1",
+ "After": "",
+ "AfterBranch": "",
+ "Batches": [
+  {
+   "N": 1,
+   "Status": "done",
+   "PreHead": "aaa1111",
+   "Head": "ddd4444",
+   "Packages": [
+    {
+     "ID": "1.1",
+     "Status": "done",
+     "Stage": "",
+     "Reason": "",
+     "Commit": "bbb2222",
+     "QueuedAt": "2026-12-04T10:00:03Z",
+     "StartedAt": "2026-12-04T10:00:04Z",
+     "EndedAt": "2026-12-04T10:01:07Z",
+     "Session": {
+      "SessionID": "s-1",
+      "Model": "m",
+      "Effort": "high",
+      "ModelFrom": "",
+      "EffortFrom": "",
+      "Asked": "",
+      "Exit": 0,
+      "Signal": "",
+      "OOM": false,
+      "Timeout": "",
+      "Duration": 60000000000,
+      "Usage": {
+       "input": 10,
+       "output": 2,
+       "cache_read": 0,
+       "cache_write": 0,
+       "cost_usd": 0.5
+      },
+      "PeakBytes": 0,
+      "Earlier": 0,
+      "Started": "2026-12-04T10:00:06Z"
+     },
+     "RateLimited": 0,
+     "Pressure": 0,
+     "Capped": true,
+     "Measured": "",
+     "Land": null,
+     "Held": false,
+     "Unheld": false,
+     "Checkpoint": "",
+     "Progress": {
+      "at": "0001-01-01T00:00:00Z",
+      "kind": ""
+     },
+     "Question": null
+    },
+    {
+     "ID": "1.2",
+     "Status": "left",
+     "Stage": "report",
+     "Reason": "no report",
+     "Commit": "",
+     "QueuedAt": "2026-12-04T10:01:20Z",
+     "StartedAt": "0001-01-01T00:00:00Z",
+     "EndedAt": "2026-12-04T10:01:30Z",
+     "Session": {
+      "SessionID": "",
+      "Model": "",
+      "Effort": "",
+      "ModelFrom": "",
+      "EffortFrom": "",
+      "Asked": "",
+      "Exit": 0,
+      "Signal": "",
+      "OOM": false,
+      "Timeout": "",
+      "Duration": 0,
+      "Usage": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 0,
+       "cost_usd": 0
+      },
+      "PeakBytes": 0,
+      "Earlier": 0,
+      "Started": "0001-01-01T00:00:00Z"
+     },
+     "RateLimited": 0,
+     "Pressure": 0,
+     "Capped": false,
+     "Measured": "",
+     "Land": null,
+     "Held": false,
+     "Unheld": false,
+     "Checkpoint": "",
+     "Progress": {
+      "at": "0001-01-01T00:00:00Z",
+      "kind": ""
+     },
+     "Question": null
+    },
+    {
+     "ID": "join-1",
+     "Status": "done",
+     "Stage": "",
+     "Reason": "",
+     "Commit": "ccc3333",
+     "QueuedAt": "0001-01-01T00:00:00Z",
+     "StartedAt": "2026-12-04T10:00:07Z",
+     "EndedAt": "2026-12-04T10:01:09Z",
+     "Session": {
+      "SessionID": "s-2",
+      "Model": "m",
+      "Effort": "low",
+      "ModelFrom": "",
+      "EffortFrom": "",
+      "Asked": "",
+      "Exit": 0,
+      "Signal": "",
+      "OOM": false,
+      "Timeout": "",
+      "Duration": 61000000000,
+      "Usage": {
+       "input": 10,
+       "output": 2,
+       "cache_read": 0,
+       "cache_write": 0,
+       "cost_usd": 0.25
+      },
+      "PeakBytes": 0,
+      "Earlier": 0,
+      "Started": "2026-12-04T10:00:07Z"
+     },
+     "RateLimited": 0,
+     "Pressure": 0,
+     "Capped": true,
+     "Measured": "",
+     "Land": null,
+     "Held": false,
+     "Unheld": false,
+     "Checkpoint": "",
+     "Progress": {
+      "at": "0001-01-01T00:00:00Z",
+      "kind": ""
+     },
+     "Question": null
+    }
+   ],
+   "Integration": {
+    "SessionID": "s-3",
+    "Model": "m",
+    "Effort": "high",
+    "ModelFrom": "",
+    "EffortFrom": "",
+    "Asked": "",
+    "Exit": 0,
+    "Signal": "",
+    "OOM": false,
+    "Timeout": "",
+    "Duration": 60000000000,
+    "Usage": {
+     "input": 1,
+     "output": 1,
+     "cache_read": 0,
+     "cache_write": 0,
+     "cost_usd": 1
+    },
+    "PeakBytes": 0,
+    "Earlier": 0,
+    "Started": "2026-12-04T10:02:01Z"
+   }
+  },
+  {
+   "N": 2,
+   "Status": "held",
+   "PreHead": "ddd4444",
+   "Head": "",
+   "Packages": [
+    {
+     "ID": "2.1",
+     "Status": "held",
+     "Stage": "",
+     "Reason": "",
+     "Commit": "",
+     "QueuedAt": "0001-01-01T00:00:00Z",
+     "StartedAt": "0001-01-01T00:00:00Z",
+     "EndedAt": "0001-01-01T00:00:00Z",
+     "Session": {
+      "SessionID": "",
+      "Model": "",
+      "Effort": "",
+      "ModelFrom": "",
+      "EffortFrom": "",
+      "Asked": "",
+      "Exit": 0,
+      "Signal": "",
+      "OOM": false,
+      "Timeout": "",
+      "Duration": 0,
+      "Usage": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 0,
+       "cost_usd": 0
+      },
+      "PeakBytes": 0,
+      "Earlier": 0,
+      "Started": "0001-01-01T00:00:00Z"
+     },
+     "RateLimited": 0,
+     "Pressure": 0,
+     "Capped": false,
+     "Measured": "",
+     "Land": null,
+     "Held": true,
+     "Unheld": false,
+     "Checkpoint": "",
+     "Progress": {
+      "at": "0001-01-01T00:00:00Z",
+      "kind": ""
+     },
+     "Question": null
+    }
+   ],
+   "Integration": null
+  }
+ ],
+ "Budget": 25,
+ "Outcome": {
+  "Resumes": 0,
+  "FailedIntegrations": 0,
+  "RateLimitPauses": 0,
+  "PressureStops": 0,
+  "Uncapped": 0,
+  "PRURL": "",
+  "PRMerged": false
+ },
+ "Carried": [
+  "1.1: a note"
+ ],
+ "StopBy": "",
+ "Triage": null,
+ "Checkout": {
+  "Path": "/r/example-app-run",
+  "Shared": false
+ },
+ "Questions": 0
+}

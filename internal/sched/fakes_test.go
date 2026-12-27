@@ -258,6 +258,9 @@ func (f *fakeRepo) Branch() (string, error)          { f.mu.Lock(); defer f.mu.U
 func (f *fakeRepo) WaveWorktrees() ([]string, error) { return nil, nil }
 func (f *fakeRepo) MergeInProgress() bool            { f.mu.Lock(); defer f.mu.Unlock(); return f.merging }
 func (f *fakeRepo) HasRemote() bool                  { return f.remote }
+
+// RemoteHead: the fake's remote never has a branch; remote_v232_test.go uses a real one.
+func (f *fakeRepo) RemoteHead(string) (string, bool, error) { return "", false, nil }
 func (f *fakeRepo) Switch(b string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -459,7 +462,7 @@ func (s *fakeStore) Runs(core.RunFilter) ([]core.RunSummary, error) {
 	var out []core.RunSummary
 	for i := len(runs) - 1; i >= 0; i-- {
 		st, _ := runs[i].State()
-		out = append(out, core.RunSummary{ID: runs[i].id, Prefix: st.Prefix, Status: st.Status})
+		out = append(out, core.RunSummary{ID: runs[i].id, Repo: st.Repo, Prefix: st.Prefix, Status: st.Status})
 	}
 	return out, nil
 }
@@ -708,6 +711,7 @@ type fakeDocker struct {
 	stopped  []string
 	removed  []string
 	services []string // what Services answers: the compose services that ran in any worktree
+	noPort   string   // a service that is not up: it has no port
 	compose  []string // what ComposeServices answers; nil: no compose file
 	bytes    []string // the worktrees whose Docker memory was sampled
 	// containers is what Containers answers for every worktree; logs is what Logs answers per container ID.
@@ -715,10 +719,30 @@ type fakeDocker struct {
 	logs       map[string][]byte
 	off        bool            // Docker is not available
 	onStop     func(wt string) // called at each Stop, before it is recorded
+	down       []string        // the worktrees StopServices was called for
+	downErr    error           // what StopServices answers
+	stackBytes int64           // what ServicesBytes answers
+	version    string          // what ComposeVersion answers
+	config     string          // what ComposeConfig answers
+	ups        []string        // the projects UpProject was called for
+	gone       []string        // the projects RemoveProject removed
+	goneErr    error           // what RemoveProject answers
 }
 
-func (d *fakeDocker) Available() bool                  { d.mu.Lock(); defer d.mu.Unlock(); return !d.off }
-func (d *fakeDocker) Projects(string, string) []string { return nil }
+func (d *fakeDocker) Available() bool                                           { d.mu.Lock(); defer d.mu.Unlock(); return !d.off }
+func (d *fakeDocker) Projects(string, string) []string                          { return nil }
+func (d *fakeDocker) Up(context.Context, string, []string, time.Duration) error { return nil }
+func (d *fakeDocker) ServicesBytes(string, string) int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stackBytes
+}
+func (d *fakeDocker) StopServices(wt, _ string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.down = append(d.down, filepath.Base(wt))
+	return d.downErr
+}
 func (d *fakeDocker) Stop(wt, _ string) (int, error) {
 	d.mu.Lock()
 	hook := d.onStop
@@ -826,4 +850,30 @@ func (d *fakeDocker) Logs(id string, _ int) ([]byte, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.logs[id], nil
+}
+
+// The Docker calls of v2.35, for shared services.
+func (d *fakeDocker) ComposeConfig(string) ([]byte, error) { return []byte(d.config), nil }
+func (d *fakeDocker) ComposeVersion() (string, error)      { return d.version, nil }
+func (d *fakeDocker) UpProject(_ context.Context, _, project, _ string, _ []string, _ time.Duration) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ups = append(d.ups, project)
+	return nil
+}
+func (d *fakeDocker) Port(_, service string, port int) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if service == d.noPort {
+		return 0, fmt.Errorf("no container of %s", service)
+	}
+	return 40000 + port, nil
+}
+func (d *fakeDocker) RemoveProject(project string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.goneErr == nil {
+		d.gone = append(d.gone, project)
+	}
+	return d.goneErr
 }

@@ -4,9 +4,10 @@
 
 {{define "pkgrow"}}
 <tr class="{{.Row.Status}}">
-<td><a href="{{.Link}}">{{.Row.ID}}</a>{{with .Row.Title}} <span class="pkg-title">{{.}}</span>{{end}}{{with .Row.Section}} <a class="plan-section" href="{{.}}" title="the package's section of the plan">plan</a>{{end}}</td>
-<td><span class="{{badge .Row.Status}}"{{with statusTitle .Row.Status}} title="{{.}}"{{end}}>{{.Row.Status}}</span>{{if .Row.RateLimited}} <span class="why">rate limited{{if eq .Row.Status "queued"}}, resumes after the pause{{end}}</span>{{end}}{{if .Row.Pressure}} <span class="mark pressure">stopped by the memory guard{{if gt .Row.Pressure 1}} {{.Row.Pressure}} times{{end}}{{if eq .Row.Status "queued"}}, resumes when memory frees{{end}}</span>{{end}}{{if .Row.Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}{{if .Row.TurnBudget}} <span class="turns {{if .Row.OverBudget}}error{{else}}why{{end}}"{{if .Row.OverBudget}} title="past the budget times run.turn_budget_margin"{{end}}>turns {{.Row.Turns}} / budget {{.Row.TurnBudget}}</span>{{end}}{{if .Row.WrappedUp}} <span class="mark wrapped-up" title="past its turn budget, wavego asked the session to wrap up">wrapped up</span>{{end}}</td>
-<td class="model">{{dash .Row.Model}}</td><td class="effort">{{dash .Row.Effort}}</td><td class="services">{{dash .Row.Services}}</td><td class="class">{{dash .Row.Class}}</td>
+<td><a href="{{.Link}}">{{.Row.Name}}</a>{{with .Row.Title}} <span class="pkg-title">{{.}}</span>{{end}}{{with .Row.Section}} <a class="plan-section" href="{{.}}" title="the package's section of the plan">plan</a>{{end}}</td>
+<td><span class="{{badge .Row.Status}}"{{with statusTitle .Row.Status}} title="{{.}}"{{end}}>{{.Row.Status}}</span>{{if .Row.Merged}} <span class="why">merged</span>{{end}}{{with .Row.WaitsFor}} <span class="why waits-for">{{.}}</span>{{end}}{{if .Row.RateLimited}} <span class="why">rate limited{{if eq .Row.Status "queued"}}, resumes after the pause{{end}}</span>{{end}}{{if .Row.Pressure}} <span class="mark pressure">stopped by the memory guard{{if gt .Row.Pressure 1}} {{.Row.Pressure}} times{{end}}{{if eq .Row.Status "queued"}}, resumes when memory frees{{end}}</span>{{end}}{{if .Row.Uncapped}} <span class="mark uncapped" title="not in a memory-capped scope; measured as the sum of its processes">uncapped</span>{{end}}{{if .Row.TurnBudget}} <span class="turns {{if .Row.OverBudget}}error{{else}}why{{end}}"{{if .Row.OverBudget}} title="past the budget times run.turn_budget_margin"{{end}}>turns {{.Row.Turns}} / budget {{.Row.TurnBudget}}</span>{{end}}{{if .Row.WrappedUp}} <span class="mark wrapped-up" title="past its turn budget, wavego asked the session to wrap up">wrapped up</span>{{end}}</td>
+{{if .Row.InGraph}}<td class="waits-on">{{.Row.WaitsText}}{{with .Row.MergedText}} <span class="why">merged: {{.}}</span>{{end}}</td>
+{{end}}<td class="model">{{dash .Row.Model}}</td><td class="effort">{{dash .Row.Effort}}</td><td class="services">{{dash .Row.Services}}</td><td class="class">{{dash .Row.Class}}</td>
 <td class="num">{{took .Row.Duration}}</td><td class="num">{{int .Row.Tokens}}</td><td class="num">{{cost .Row.CostUSD}}</td>
 <td class="num">{{if .Row.Peak}}{{bytes .Row.Peak}}{{end}}</td>
 <td>{{.Row.Stage}}{{if .Row.Timeout}} timeout {{.Row.Timeout}}{{end}}{{if .Row.OOM}} oom{{end}}</td>
@@ -44,6 +45,7 @@
 
 {{define "head"}}<link rel="stylesheet" href="/static/timeline.css">
 <link rel="stylesheet" href="/static/pages.css">
+<link rel="stylesheet" href="/static/graph.css">
 <link rel="stylesheet" href="/static/questions.css">{{end}}
 
 {{define "content"}}
@@ -76,11 +78,17 @@
  works in <code class="checkout" title="{{if .Shared}}the main checkout, shared with you{{else}}the run's own checkout{{end}}">{{.Path}}</code> <span class="why">({{if .Shared}}your folder, shared{{else}}run checkout{{end}})</span> &middot; {{end}}{{end}}
  started {{template "ago" .Started}}{{if .Ended.Text}}, ended {{template "ago" .Ended}}{{end}} &middot; {{int .Run.Tokens}} tokens
  &middot; <span class="zone">times in {{.Zone}}</span></p>
-</section>
+{{with .SharedServices}}<p class="meta shared-services">Shared services: {{.}}</p>
+{{end}}</section>
 {{if not .Live}}{{template "outcome" .}}{{end}}
 
 <section id="run-questions" class="questions-part" data-questions="run" data-run="{{.Run.ID}}" hidden></section>
-<section id="timeline" data-run="{{.Run.ID}}"></section>
+{{with .Graph}}<section id="run-graph" tabindex="0" aria-label="The run as a graph">
+<h2>Graph</h2>
+{{.SVG}}
+<p class="run-graph-legend">{{range .Legend}}<span class="legend-item"><span class="rg-key rg-key-{{.Class}}"></span> {{.Label}}</span> {{end}}{{if .Chain}}<span class="legend-item"><span class="rg-key-chain"></span> the longest chain left</span>{{end}}</p>
+</section>
+{{end}}<section id="timeline" data-run="{{.Run.ID}}"></section>
 <p id="run-links" class="run-links"><a href="/compare?a={{.Run.ID}}">Compare with another run</a></p>
 
 {{$id := .Run.ID}}{{$sort := .Sort}}
@@ -108,12 +116,13 @@
 {{else}}
 <section id="batches">
 {{range .Batches}}
-<h2>Batch {{.N}} <span class="{{badge .Status}}">{{.Status}}</span>{{with .CacheShare}} <span class="why cache-share" title="cache read input tokens over all input tokens of the batch's package sessions">cache share {{.}}</span>{{end}}</h2>
+<h2>{{if .Graph}}Packages{{else}}Batch {{.N}} <span class="{{badge .Status}}">{{.Status}}</span>{{end}}{{with .CacheShare}} <span class="why cache-share" title="cache read input tokens over all input tokens of {{if $.Graph}}the run's{{else}}the batch's{{end}} package sessions">cache share {{.}}</span>{{end}}</h2>
 <div class="wide-table">
 <table class="table data-table packages">
-<thead><tr><th>Package</th><th>State</th><th>Model</th><th>Effort</th><th>Services</th><th>Class</th><th class="num"><a href="{{sortHref $sort "duration"}}" title="sort by duration">Duration{{sortMark $sort "duration"}}</a></th><th class="num">Tokens</th><th class="num"><a href="{{sortHref $sort "cost"}}" title="sort by cost">Cost{{sortMark $sort "cost"}}</a></th><th class="num">Peak memory</th><th>Failure stage</th><th>Reason</th><th>Commit</th></tr></thead>
+<thead><tr><th>Package</th><th>State</th>{{if .Graph}}<th>Waits on</th>{{end}}<th>Model</th><th>Effort</th><th>Services</th><th>Class</th><th class="num"><a href="{{sortHref $sort "duration"}}" title="sort by duration">Duration{{sortMark $sort "duration"}}</a></th><th class="num">Tokens</th><th class="num"><a href="{{sortHref $sort "cost"}}" title="sort by cost">Cost{{sortMark $sort "cost"}}</a></th><th class="num">Peak memory</th><th>Failure stage</th><th>Reason</th><th>Commit</th></tr></thead>
 <tbody>
 {{range slice .Packages .Pager.From .Pager.To}}{{template "pkgrow" (link $id .)}}{{end}}
+{{range .Joins}}{{template "pkgrow" (link $id .)}}{{end}}
 {{with .Integration}}{{template "pkgrow" (link $id .)}}{{end}}
 </tbody>
 {{template "total" .Total}}
@@ -121,7 +130,7 @@
 </div>
 {{template "pager" .Pager}}
 {{if .Carried}}<div class="carried">
-<h3>Notes carried from batch {{.N}}</h3>
+<h3>Notes carried from {{if .Graph}}the packages{{else}}batch {{.N}}{{end}}</h3>
 <ul class="carried-notes">
 {{range .Carried}}<li>{{.}}</li>
 {{end}}</ul>

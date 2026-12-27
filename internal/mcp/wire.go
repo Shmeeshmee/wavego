@@ -91,16 +91,15 @@ var toolDefs = []toolDef{
 			`"reload_plan":{"type":"boolean","description":"for a run of a stored plan: take the stored plan again (after wave_plan put revised it) instead of the run's copy; refused for a plan folder of the repository"},` +
 			`"note":{"type":"string","description":"the owner's own note, in the owner's words from this conversation, given to every session this resume starts or continues under \"A note from the owner\"; never write one for the owner"}` +
 			`},"required":["run"],"additionalProperties":false}`)},
-	{ToolQueue, "The machine's session queue: what runs, what waits and why, a pause with its end time, and " +
+	{ToolQueue, "The machine's session queue: what runs, what waits and why, the containers that are up or waited for, a pause with its end time, and " +
 		"the memory estimate per project, kind and class of session.",
 		json.RawMessage(`{"type":"object","properties":{` +
 			`"repo":{"type":"string","description":"only the sessions of this repository's runs"}` +
 			`},"additionalProperties":false}`)},
-	{ToolLand, "Land pull requests a person has already reviewed: call it only after a person has read each " +
-		"pull request and approved it or left comments, /land or /hold. wavego fixes the open comments and failing " +
-		"checks, waits for CI and merges the approved ones; a pull request nobody reviewed is skipped. Set " +
-		"reviewed only when the owner said in this conversation that they reviewed those pull requests: then one " +
-		"with no answer on GitHub counts as reviewed, and an answer on GitHub still wins. With " +
+	{ToolLand, "Land pull requests: call it when the owner asked in this conversation to land or merge them. wavego " +
+		"fixes the open comments and failing checks, waits for CI and merges. The owner's word to land is enough: " +
+		"set reviewed then, and do not ask whether they reviewed; whether to review is theirs to decide. Without " +
+		"reviewed a pull request with no answer on GitHub is skipped; an answer on GitHub, such as /hold, always wins. With " +
 		"dry_run it returns what would happen to each pull request; otherwise it starts a detached land run and " +
 		"returns its run id at once; follow it with wave_status and wave_report. note carries the owner's own words " +
 		"from this conversation to every fix session, such as \"keep the old function name\"; never write one for " +
@@ -111,7 +110,7 @@ var toolDefs = []toolDef{
 			`"all":{"type":"boolean","description":"every open pull request of the signed-in user instead"},` +
 			`"dry_run":{"type":"boolean","description":"only say what would happen to each pull request; changes nothing"},` +
 			`"no_merge":{"type":"boolean","description":"do everything except the merge"},` +
-			`"reviewed":{"type":"boolean","description":"the owner's say-so: set it only when the owner said in this conversation that they reviewed these pull requests; a pull request with no answer on GitHub then counts as reviewed"},` +
+			`"reviewed":{"type":"boolean","description":"the owner's say-so: set it when the owner asked in this conversation to land these pull requests, whether or not they reviewed them; never on your own idea. A pull request with no answer on GitHub is then landed"},` +
 			`"note":{"type":"string","description":"the owner's own words from this conversation, given to every fix session of the land under \"A note from the owner\"; never write one for the owner; at most 2000 characters"}` +
 			`},"required":["repo"],"additionalProperties":false}`)},
 	answerDef,

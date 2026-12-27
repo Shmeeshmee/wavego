@@ -299,10 +299,12 @@ func TestBuiltinIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"on `feat/px` with a clean tree",                                                     // the branch and a clean tree
-		"must report `STATUS: done` and have its commit",                                     // every package done with its commit
-		"`wt/px/<package>` with `--no-ff`, in the order of 2.1 2.2",                          // the merges
-		"plainly\n   independent lines; otherwise `git merge --abort` and stop",              // conflicts
+		"on `feat/px` with a clean tree",                            // the branch and a clean tree
+		"must report `STATUS: done` and have its commit",            // every package done with its commit
+		"`wt/px/<package>` with `--no-ff`, in the order of 2.1 2.2", // the merges
+		"both changes are\n   plainly independent lines, or the reports or notes of the packages involved say what the result must be",
+		"Otherwise do not guess: `git merge --abort` and stop", "how each conflict was resolved and why", // conflicts
+		"`STATUS: stopped`", "`STOPPED FOR: <one sentence, a question when a person must choose>`", // a stop
 		"Apply every `integration:` note. When two disagree, take the one that changes less", // notes
 		"full check set once", "then run it once more", // the checks
 		"Commit\n   `px(batch 2): integrate 2.1 2.2`", // the commit

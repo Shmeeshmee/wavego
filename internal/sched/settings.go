@@ -9,6 +9,7 @@ import (
 
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/queue"
 )
 
 // Live settings (v1.5 SPEC §7): before each admission and each memory sample the supervisor looks at the
@@ -101,6 +102,23 @@ func (r *runner) applySettings(c config.Config) []string {
 	memChanged := len(keys) > 0
 	r.d.Cfg.Memory = now
 
+	// The mode applies to the sessions that start from now on. containers.wait and containers.start are the
+	// check's, which reads the file at each call.
+	box := c.Containers
+	for _, k := range []struct {
+		key     string
+		changed bool
+	}{
+		{"containers.mode", r.d.Cfg.Containers.Mode != box.Mode},
+		{"containers.max", r.d.Cfg.Containers.Max != box.Max},
+		{"containers.idle", r.d.Cfg.Containers.Idle != box.Idle},
+	} {
+		if k.changed {
+			keys = append(keys, k.key)
+		}
+	}
+	r.d.Cfg.Containers = box
+
 	run := &r.d.Cfg.Run
 	if run.Max != c.Run.Max {
 		run.Max = c.Run.Max
@@ -142,6 +160,9 @@ func (r *runner) applySettings(c config.Config) []string {
 		if q, ok := r.d.Queue.(memorySetter); ok {
 			q.SetMemory(now)
 		}
+	}
+	if q, ok := queue.ContainersOf(r.d.Queue); ok {
+		q.SetContainers(box.Max, box.Idle)
 	}
 	sort.Strings(keys)
 	return keys

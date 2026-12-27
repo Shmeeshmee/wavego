@@ -32,6 +32,7 @@ Source: **help** = `claude-help.txt`; **sample** = seen in the sample files or i
 | Newest models | Opus 5.6 and Sonnet 5.6 need Claude Code 2.1.354 or newer, later than the version captured here. | not available (not tried) |
 | Effort, flag | `--effort <level>`, one of `low, medium, high, xhigh, max`. Applied: the session transcript (`~/.claude/projects/<dir>/<id>.jsonl`) records `"effort":"low"`, and `"effort":"high"` after a resume with `--effort high`. An unknown value prints a warning on stderr (`Warning: Unknown --effort value 'bogus' — ignoring it and using the default effort...`) and the session runs at the default, exit 0. | help, sample |
 | Effort, environment | `CLAUDE_CODE_EFFORT_LEVEL=<level>` also works (transcript recorded `"effort":"max"`). A bad value is ignored silently. | sample |
+| Prompt cache lifetime, environment | `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` or `1h` sets how long the prompt cache lives. Needs Claude Code 2.1.242 or newer. wavego passes `run.cache` this way. | not available (not tried) |
 | Effort, setting | `effortLevel` in settings (string found in the binary; not tried). | not available (not tried) |
 | Effort in the stream | Not echoed. `init` only has `per_turn_effort_active: true`. wavego must record the effort it passed. | sample |
 | Session id for a new session | `--session-id <uuid>` (must be a valid UUID); `init.session_id` and every line's `session_id` equal it. | help, sample |

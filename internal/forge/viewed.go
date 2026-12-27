@@ -49,7 +49,7 @@ func (g *gh) PRFiles(number int) ([]core.PRFile, error) {
 		return files, err
 	}
 	out, err = g.run("api", "graphql", "--paginate", "-f", "query="+viewedQuery,
-		"-f", "owner={owner}", "-f", "name={repo}", "-F", "number="+n)
+		"-F", "owner={owner}", "-F", "name={repo}", "-F", "number="+n)
 	if err != nil {
 		return nil, err
 	}
