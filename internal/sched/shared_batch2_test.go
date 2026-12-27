@@ -39,11 +39,12 @@ func TestSharedInTheBrief(t *testing.T) {
 	}
 }
 
-// The main checkout's own compose project is never removed, whatever the run is called.
+// Without the main checkout the shared services have no name: nothing is removed. That the main checkout's own
+// compose project is never removed is shared's TestRemoveServerRefusesCheckouts.
 func TestRemoveSharedRefusesTheMainCheckout(t *testing.T) {
 	w := newWorld(t, "1.1")
 	run := killedRun(t, w)
-	if err := removeShared(w.dock, run, prefix, "/work/"+sharedProj); err == nil || w.gone() != "" || !sharedLeft(run) {
+	if err := removeShared(w.dock, run, prefix, ""); err == nil || w.gone() != "" || !sharedLeft(run) {
 		t.Fatalf("%v, removed %q", err, w.gone())
 	}
 }
@@ -63,7 +64,7 @@ func TestSharedDropOnlyOfThisStart(t *testing.T) {
 	if _, err := Run(context.Background(), w.deps(), w.opts()); err != nil {
 		t.Fatal(err)
 	}
-	if dropped() != "" || strings.Contains(w.sharedEvents(), "dropped") || w.gone() != sharedProj {
+	if dropped() != "" || strings.Contains(w.sharedEvents(), "dropped") || w.gone() != w.sharedProj() {
 		t.Fatalf("dropped %q, events %q, removed %q", dropped(), w.sharedEvents(), w.gone())
 	}
 }

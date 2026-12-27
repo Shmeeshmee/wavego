@@ -19,9 +19,12 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/shared"
 )
 
+// sharedProject is the compose project of the shared services of the run, whose main checkout is sharedRepo.
+var sharedProject = shared.ServerProject("example-app", "x1", sharedRepo)
+
 const (
-	sharedProject = "wavego-example-app-x1"
-	sharedConf    = `# shared: db cache
+	sharedRepo = "/work/example-app"
+	sharedConf = `# shared: db cache
 # env: DATABASE_URL=postgres://127.0.0.1:{port:db:5432}/{name}
 # env: CACHE_URL=redis://127.0.0.1:{port:cache:6379}
 # env: CACHE_PREFIX={name}:
@@ -135,7 +138,7 @@ func newSharedEnv(t *testing.T, conf string) *sharedEnv {
 	e.run = filepath.Join(e.home, "projects", "example-app", "runs", "r1")
 	var lines []string
 	for _, ev := range []core.Event{
-		core.NewEvent(core.EvRunStarted, core.RunStartedData{ID: "r1", Prefix: "x1"}),
+		core.NewEvent(core.EvRunStarted, core.RunStartedData{ID: "r1", Prefix: "x1", Repo: sharedRepo}),
 		core.NewEvent(core.EvRunCheckout, core.RunCheckoutData{Path: filepath.Join(e.root, "example-app-x1-run")}),
 		core.NewEvent(core.EvBatchStarted, core.BatchStartedData{BaseHead: gitIn(t, main, "rev-parse", "--short", "HEAD")}),
 		core.NewEvent(core.EvBatchStarted, core.BatchStartedData{BaseHead: "0000000"}), // a later batch

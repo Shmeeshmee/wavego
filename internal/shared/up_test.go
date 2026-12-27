@@ -227,24 +227,33 @@ func TestRemoveRefusesOtherProjects(t *testing.T) {
 // What the supervisor, a rollback and gc remove has the name made from the run alone, and is neither the main
 // checkout's project nor a worktree's, also where such a folder has a name of the same form.
 func TestRemoveServerRefusesCheckouts(t *testing.T) {
-	for name, c := range map[string]struct{ project, prefix, checkout string }{
-		"main checkout": {"example-app", "ab1", "/work/wavego-example-app-ab1"},
-		"worktree":      {"ab1", "1", "/work/wavego-ab1-1"},
-		"dotted":        {"ab1-1", "2", "/work/Wavego-ab1-1.2"},
-		"no prefix":     {"example-app", "", "/work/example-app"},
-		"no project":    {"", "ab1", "/work/example-app"},
+	const repo = "/work/example-app"
+	for name, c := range map[string]struct{ project, prefix string }{
+		"main checkout": {"example-app", "ab1"},
+		"worktree":      {"ab1", "1"},
+		"dotted":        {"ab1-1", "2"},
+		"no prefix":     {"example-app", ""},
+		"no project":    {"", "ab1"},
 	} {
 		f, d := upFake(t, "2.24.6")
-		if err := RemoveServer(d, c.project, c.prefix, "/work/other", c.checkout); err == nil || len(f.Lines()) != 0 {
+		checkout := "/work/" + ServerProject(c.project, c.prefix, repo)
+		if name == "dotted" {
+			checkout = "/work/W" + strings.Replace(ServerProject(c.project, c.prefix, repo)[1:], "-2-", ".2-", 1)
+		}
+		if err := RemoveServer(d, c.project, c.prefix, repo, "/work/other", checkout); err == nil || len(f.Lines()) != 0 {
 			t.Errorf("%s: %v after %v", name, err, f.Lines())
 		}
 	}
 	f, d := upFake(t, "2.24.6")
-	if err := RemoveServer(d, "example-app", "ab1", "/work/example-app", "/work/example-app-ab1-1.2"); err != nil {
+	if err := RemoveServer(d, "example-app", "ab1", "", repo); err == nil || len(f.Lines()) != 0 {
+		t.Errorf("no main checkout: %v after %v", err, f.Lines())
+	}
+	want := ServerProject("example-app", "ab1", repo)
+	if err := RemoveServer(d, "example-app", "ab1", repo, repo, "/work/example-app-ab1-1.2"); err != nil {
 		t.Fatal(err)
 	}
 	for _, l := range f.Lines() {
-		if !strings.Contains(l, "label=com.docker.compose.project="+testProject+" ") && !strings.HasSuffix(l, "="+testProject) {
+		if !strings.Contains(l, "label=com.docker.compose.project="+want+" ") && !strings.HasSuffix(l, "="+want) {
 			t.Errorf("a call for another project: %s", l)
 		}
 	}
@@ -254,10 +263,38 @@ func TestRemoveServerRefusesCheckouts(t *testing.T) {
 }
 
 func TestServerProject(t *testing.T) {
-	for _, c := range [][3]string{{"example-app", "ab1", testProject}, {"Example.App_2", "AB1", "wavego-example-app_2-ab1"}, {"-x--y.", "p", "wavego-x-y-p"}} {
-		got := ServerProject(c[0], c[1])
-		if got != c[2] || CheckProject(got, "/work/example-app-ab1-run") != nil {
-			t.Errorf("ServerProject(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+	const repo = "/work/example-app"
+	for _, c := range [][3]string{{"example-app", "ab1", "wavego-example-app-ab1-"}, {"Example.App_2", "AB1", "wavego-example-app_2-ab1-"},
+		{"-x--y.", "p", "wavego-x-y-p-"}} {
+		got := ServerProject(c[0], c[1], repo)
+		if !strings.HasPrefix(got, c[2]) || len(got) != len(c[2])+10 || CheckProject(got, "/work/example-app-ab1-run") != nil {
+			t.Errorf("ServerProject(%q, %q) = %q, want %s<repository>", c[0], c[1], got, c[2])
+		}
+	}
+	if a, b := ServerProject("example-app", "ab1", repo), ServerProject("example-app", "ab1", repo+"/"); a != b {
+		t.Errorf("one checkout has two names: %s and %s", a, b)
+	}
+}
+
+// Two repositories with the same name, or names that come out the same, and the same prefix have shared services
+// of their own: one run neither joins nor removes the other's.
+func TestServerProjectOfTwoRepositories(t *testing.T) {
+	for _, c := range [][4]string{
+		{"example-app", "/work/a/example-app", "example-app", "/work/b/example-app"},
+		{"example.app", "/work/example.app", "example-app", "/work/example-app"},
+	} {
+		a, b := ServerProject(c[0], "ab1", c[1]), ServerProject(c[2], "ab1", c[3])
+		if a == b {
+			t.Errorf("%s and %s share the compose project %s", c[1], c[3], a)
+		}
+		f, d := upFake(t, "2.24.6")
+		if err := RemoveServer(d, c[2], "ab1", c[3], c[3]); err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range f.Lines() {
+			if strings.Contains(l, a) {
+				t.Errorf("removing the services of %s touched those of %s: %s", c[3], c[1], l)
+			}
 		}
 	}
 }

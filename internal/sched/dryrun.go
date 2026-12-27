@@ -421,7 +421,7 @@ func (r *runner) trySharing(f *sharedsvc.File, dir, project string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	_, err = sharedsvc.Prepare(r.d.Docker, f, dir, tmp, sharedsvc.ServerProject(project, r.plan.Prefix))
+	_, err = sharedsvc.Prepare(r.d.Docker, f, dir, tmp, sharedsvc.ServerProject(project, r.plan.Prefix, r.root))
 	return err
 }
 

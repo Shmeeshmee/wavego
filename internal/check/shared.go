@@ -146,7 +146,7 @@ func (s *Services) findShared(pkgDir string, apart, asked []string) error {
 		}
 	}
 	s.shared = &sharedServices{file: f, names: names, own: own, apart: apart, name: shared.Name(info.prefix, core.PackageID(s.Pkg)),
-		dir: filepath.Join(runDir, SharedDir), checkout: info.checkout, project: shared.ServerProject(s.Project, info.prefix)}
+		dir: filepath.Join(runDir, SharedDir), checkout: info.checkout, project: shared.ServerProject(s.Project, info.prefix, info.repo)}
 	return nil
 }
 
@@ -165,6 +165,7 @@ type runInfo struct {
 	prefix   string
 	base     string // the commit of the feature branch when the run started
 	checkout string // the folder the run works in
+	repo     string // the main checkout
 }
 
 func readRun(runDir string) (runInfo, error) {
@@ -183,7 +184,7 @@ func readRun(runDir string) (runInfo, error) {
 		case core.EvRunStarted:
 			var d core.RunStartedData
 			if e.Decode(&d) == nil && d.Prefix != "" {
-				in.prefix = d.Prefix
+				in.prefix, in.repo = d.Prefix, d.Repo
 			}
 		case core.EvRunCheckout: // a resumed run may have another
 			var d core.RunCheckoutData
@@ -197,7 +198,7 @@ func readRun(runDir string) (runInfo, error) {
 			}
 		}
 	}
-	if in.prefix == "" || in.base == "" || in.checkout == "" {
+	if in.prefix == "" || in.base == "" || in.checkout == "" || in.repo == "" {
 		return in, fmt.Errorf("%s does not say where the run started", path)
 	}
 	return in, nil

@@ -1203,7 +1203,7 @@ func doctorShared(e doctorEnv, root string, add addFn) {
 		return
 	}
 	defer os.RemoveAll(tmp)
-	_, err = sharedsvc.Prepare(d, f, root, tmp, sharedsvc.ServerProject("doctor", "check"))
+	_, err = sharedsvc.Prepare(d, f, root, tmp, sharedsvc.ServerProject("doctor", "check", root))
 	switch {
 	case errors.Is(err, sharedsvc.ErrOldCompose):
 		add(levelWarning, item, "%v; until it is updated every package gets its own %s", err, names)

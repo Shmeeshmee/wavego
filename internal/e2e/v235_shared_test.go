@@ -174,10 +174,19 @@ func sharedFileText(d *Stacks, name string) string {
 
 func sorted(s []string) []string { return slices.Sorted(slices.Values(s)) }
 
-// sharedServerProject is the compose project of the run's shared services.
+// sharedServerProject is the compose project of the run's shared services, named after the main checkout the run
+// started in.
 func sharedServerProject(t *testing.T, h *Harness) string {
 	t.Helper()
-	return shared.ServerProject(filepath.Base(filepath.Dir(filepath.Dir(onlyRun(t, h)))), Prefix)
+	dir := onlyRun(t, h)
+	for _, e := range readEvents(t, dir) {
+		var d core.RunStartedData
+		if e.Type == core.EvRunStarted && e.Decode(&d) == nil {
+			return shared.ServerProject(filepath.Base(filepath.Dir(filepath.Dir(dir))), Prefix, d.Repo)
+		}
+	}
+	t.Fatalf("run %s has not started", dir)
+	return ""
 }
 
 // TestE2EV235OneServer: five packages test at the same moment, each in a database of its own, on one server, though

@@ -18,7 +18,8 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/shared"
 )
 
-const sharedProj = "wavego-repo-" + prefix
+// sharedProj is the compose project of the shared services of the runs in w.
+func (w *world) sharedProj() string { return shared.ServerProject("repo", prefix, w.root) }
 
 // shareDB lets the repository share db. Its drop command writes a line to the file whose lines dropped returns.
 func shareDB(t *testing.T, w *world) (dropped func() string) {
@@ -85,12 +86,12 @@ func (w *world) useShared(q *queue.Queue, pkg core.PackageID, dir string) (did s
 		if ok, why, err := q.TryAdmit(id); !ok || err != nil {
 			w.t.Errorf("the shared services wait: %s %v", why, err)
 		}
-		_ = w.dock.UpProject(context.Background(), w.root, sharedProj, "", []string{"db"}, 0)
+		_ = w.dock.UpProject(context.Background(), w.root, w.sharedProj(), "", []string{"db"}, 0)
 		b, _ := json.Marshal(map[string]any{"state": core.SharedUp, "lease": id, "prepared": true})
 		if err := os.WriteFile(filepath.Join(home, sharedStateFile), b, 0o644); err != nil {
 			w.t.Error(err)
 		}
-		_ = run.Emit(core.NewEvent(core.EvShared, core.SharedData{State: core.SharedUp, Services: []string{"db"}, Project: sharedProj}))
+		_ = run.Emit(core.NewEvent(core.EvShared, core.SharedData{State: core.SharedUp, Services: []string{"db"}, Project: w.sharedProj()}))
 		did = "up "
 	}
 	note := filepath.Join(dir, sharedNoteFile)
@@ -129,8 +130,8 @@ func (w *world) sharedEvents() string {
 func (w *world) wantSharedGone(q *queue.Queue) {
 	w.t.Helper()
 	run := w.store.only(w.t)
-	if w.gone() != sharedProj {
-		w.t.Errorf("removed the projects %q, want %s once", w.gone(), sharedProj)
+	if w.gone() != w.sharedProj() {
+		w.t.Errorf("removed the projects %q, want %s once", w.gone(), w.sharedProj())
 	}
 	if got := stackLeases(w.t, q); got != "" {
 		w.t.Errorf("leases of %q", got)
@@ -321,11 +322,11 @@ func TestSharedStopWhenNobodyIsLeft(t *testing.T) {
 	var d core.SharedData
 	evs := eventsOf(t, w.store.only(t), core.EvShared)
 	_ = evs[len(evs)-1].Decode(&d)
-	if w.gone() != sharedProj || d.Why != sharedWhyUnused || d.Project != sharedProj || !reflect.DeepEqual(d.Services, []string{"db"}) {
+	if w.gone() != w.sharedProj() || d.Why != sharedWhyUnused || d.Project != w.sharedProj() || !reflect.DeepEqual(d.Services, []string{"db"}) {
 		t.Fatalf("removed %q, event %+v", w.gone(), d)
 	}
 	w.stopAll(t, ch)
-	if w.gone() != sharedProj {
+	if w.gone() != w.sharedProj() {
 		t.Fatalf("removed again at the end: %q", w.gone())
 	}
 }
@@ -420,11 +421,11 @@ func TestSharedIsRemovedAtTheEndOfTheRun(t *testing.T) {
 func killedRun(t *testing.T, w *world) *fakeRun {
 	t.Helper()
 	r := w.store.add(t,
-		ev(core.EvRunStarted, 0, "", core.RunStartedData{ID: "old", Prefix: prefix, Plan: planDir, Feature: feature, PID: 99,
+		ev(core.EvRunStarted, 0, "", core.RunStartedData{ID: "old", Repo: w.root, Prefix: prefix, Plan: planDir, Feature: feature, PID: 99,
 			Batches: [][]core.PackageID{{"1.1"}}}),
 		ev(core.EvBatchStarted, 1, "", core.BatchStartedData{Packages: []core.PackageID{"1.1"}, BaseHead: "base000"}),
 		ev(core.EvPkgQueued, 1, "1.1", core.PkgQueuedData{Lease: "l"}),
-		ev(core.EvShared, 0, "", core.SharedData{State: core.SharedUp, Services: []string{"db"}, Project: sharedProj}))
+		ev(core.EvShared, 0, "", core.SharedData{State: core.SharedUp, Services: []string{"db"}, Project: w.sharedProj()}))
 	writeFile(t, filepath.Join(r.Dir(), sharedDir, sharedStateFile), `{"state":"up","lease":"dead","prepared":true}`)
 	writeFile(t, filepath.Join(r.PkgDir("1.1"), sharedNoteFile), "{}")
 	return r
@@ -445,10 +446,10 @@ func TestSharedResumeStartsAgain(t *testing.T) {
 	if err := Resume(context.Background(), w.deps(), run.ID(), Options{}); err != nil {
 		t.Fatalf("resume: %v\n%s", err, w.out.String())
 	}
-	if before != sharedProj || did != "up created" {
+	if before != w.sharedProj() || did != "up created" {
 		t.Fatalf("removed %q before the first session, whose check did %q", before, did)
 	}
-	if !strings.HasPrefix(dropped(), "wgo_tp_1_1 ") || w.gone() != sharedProj+" "+sharedProj || sharedLeft(run) {
+	if !strings.HasPrefix(dropped(), "wgo_tp_1_1 ") || w.gone() != w.sharedProj()+" "+w.sharedProj() || sharedLeft(run) {
 		t.Fatalf("dropped %q, removed %q", dropped(), w.gone())
 	}
 	if got := stackLeases(t, q); got != "" {
@@ -484,7 +485,7 @@ func TestSharedReplacedRunIsCleanedUp(t *testing.T) {
 	if _, err := Run(context.Background(), w.deps(), w.opts()); err != nil {
 		t.Fatal(err)
 	}
-	if w.gone() != sharedProj || sharedLeft(old) {
+	if w.gone() != w.sharedProj() || sharedLeft(old) {
 		t.Fatalf("removed %q, left %v", w.gone(), sharedLeft(old))
 	}
 }
@@ -497,7 +498,7 @@ func TestSharedRollbackRemoves(t *testing.T) {
 	if err := Rollback(w.deps(), run.ID(), 1, true, strings.NewReader("")); err != nil {
 		t.Fatalf("rollback: %v\n%s", err, w.out.String())
 	}
-	if len(w.repo.resets) != 1 || w.gone() != sharedProj || sharedLeft(run) {
+	if len(w.repo.resets) != 1 || w.gone() != w.sharedProj() || sharedLeft(run) {
 		t.Fatalf("resets %v, removed %q", w.repo.resets, w.gone())
 	}
 }
@@ -526,7 +527,7 @@ func TestSweepShared(t *testing.T) {
 	}
 	w.dock.goneErr = nil
 	sweep(false, run.ID())
-	if w.gone() != sharedProj || sharedLeft(run) {
+	if w.gone() != w.sharedProj() || sharedLeft(run) {
 		t.Fatalf("removed %q", w.gone())
 	}
 	sweep(false)

@@ -462,7 +462,7 @@ func (s *fakeStore) Runs(core.RunFilter) ([]core.RunSummary, error) {
 	var out []core.RunSummary
 	for i := len(runs) - 1; i >= 0; i-- {
 		st, _ := runs[i].State()
-		out = append(out, core.RunSummary{ID: runs[i].id, Prefix: st.Prefix, Status: st.Status})
+		out = append(out, core.RunSummary{ID: runs[i].id, Repo: st.Repo, Prefix: st.Prefix, Status: st.Status})
 	}
 	return out, nil
 }

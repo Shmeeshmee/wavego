@@ -4,6 +4,8 @@ package shared
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,7 +28,7 @@ var ErrOldCompose = errors.New("shared services need Docker Compose 2.24 or newe
 
 // Server is the compose project of a run's shared services.
 type Server struct {
-	Project  string   // wavego-<project>-<prefix>
+	Project  string   // wavego-<project>-<prefix>-<repository>
 	Dir      string   // the run checkout, whose compose files are used
 	Override string   // the override file in the run folder
 	Services []string // the shared services; compose starts what they depend on with them
@@ -39,11 +41,14 @@ var (
 	notInName  = regexp.MustCompile(`[^a-z0-9_]+`)
 )
 
-// ServerProject is the compose project of the shared services of the run prefix in project:
-// wavego-<project>-<prefix>, in the characters compose allows.
-func ServerProject(project, prefix string) string {
+// ServerProject is the compose project of the shared services of the run prefix in project, whose main checkout is
+// repo: wavego-<project>-<prefix>-<repository>, in the characters compose allows. Compose projects are global to
+// the machine's Docker, and two repositories may have the same project name and prefix, or names that come out the
+// same here; <repository>, made from the main checkout's path, keeps their services apart.
+func ServerProject(project, prefix, repo string) string {
 	clean := func(s string) string { return strings.Trim(notInName.ReplaceAllString(strings.ToLower(s), "-"), "-") }
-	return "wavego-" + clean(project) + "-" + clean(prefix)
+	sum := sha256.Sum256([]byte(filepath.Clean(repo)))
+	return "wavego-" + clean(project) + "-" + clean(prefix) + "-" + hex.EncodeToString(sum[:5])
 }
 
 // CheckProject refuses a compose project that cannot be the shared services' own: another form than ServerProject
@@ -51,15 +56,18 @@ func ServerProject(project, prefix string) string {
 func CheckProject(project string, checkouts ...string) error {
 	own := func(dir string) bool { return project == dockerx.ProjectName(dir) }
 	if !serverForm.MatchString(project) || slices.ContainsFunc(checkouts, own) {
-		return fmt.Errorf("%q is not the compose project of a run's shared services (wavego-<project>-<prefix>)", project)
+		return fmt.Errorf("%q is not the compose project of a run's shared services (wavego-<project>-<prefix>-<repository>)", project)
 	}
 	return nil
 }
 
-// RemoveServer is Server.Remove for services of which only the run is known: its project and prefix. It refuses the
-// compose project of each of the checkouts too.
-func RemoveServer(d core.Docker, project, prefix string, checkouts ...string) error {
-	name := ServerProject(project, prefix)
+// RemoveServer is Server.Remove for services of which only the run is known: its project, prefix and main checkout
+// repo. It refuses the compose project of each of the checkouts too.
+func RemoveServer(d core.Docker, project, prefix, repo string, checkouts ...string) error {
+	if repo == "" {
+		return errors.New("the main checkout of the run is not known: its shared services cannot be named")
+	}
+	name := ServerProject(project, prefix, repo)
 	if err := CheckProject(name, checkouts...); err != nil {
 		return err
 	}

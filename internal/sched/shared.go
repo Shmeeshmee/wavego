@@ -136,7 +136,7 @@ func (r *runner) checkouts() []string {
 }
 
 // sharedProject is the compose project of the run's shared services.
-func (r *runner) sharedProject() string { return shared.ServerProject(r.project, r.shr.prefix) }
+func (r *runner) sharedProject() string { return shared.ServerProject(r.project, r.shr.prefix, r.root) }
 
 // sharedFile reads the services.conf of the checkout at root as shared.Load does, through the run's Docker; nil when
 // there is none.
@@ -468,7 +468,7 @@ func removeShared(d core.Docker, run core.Run, prefix, root string) error {
 	if d == nil || !d.Available() {
 		return errors.New("Docker does not answer")
 	}
-	if err := shared.RemoveServer(d, projectOf(run.Dir()), prefix, root); err != nil {
+	if err := shared.RemoveServer(d, projectOf(run.Dir()), prefix, root, root); err != nil {
 		return err
 	}
 	return forgetShared(run)
