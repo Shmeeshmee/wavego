@@ -120,6 +120,8 @@ type server struct {
 	order   []string          // normalized allow_repos in config order
 	parents []string          // normalized allow_parents in config order
 
+	stale *staleWatch // whether another wavego is installed by now
+
 	mu      sync.Mutex
 	runRepo map[string]string // run id -> repository, for queue leases
 }
@@ -167,7 +169,7 @@ func newServer(d Deps) *server {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	s := &server{d: d, runRepo: map[string]string{}}
+	s := &server{d: d, runRepo: map[string]string{}, stale: newStaleWatch(d.Self, d.Version, d.Now, d.Runner)}
 	s.setAllow(config.MCP{AllowRepos: d.AllowRepos, AllowParents: d.AllowParents})
 	return s
 }
@@ -500,13 +502,15 @@ type projectOut struct {
 	Error string    `json:"error,omitempty"`
 	// Version is the line of the wavego that answers (v2.1), on every repository so the list keeps its shape.
 	Version string `json:"wavego_version"`
+	// Installed is the version installed since this server started, only when it is another one (v2.36 SPEC S4).
+	Installed string `json:"wavego_installed,omitempty"`
 }
 
 // version is the wavego that answers, as wave_projects gives it: the line of `wavego version` without the
 // name.
 func (s *server) version() string { return strings.TrimPrefix(s.d.Build.Line(), "wavego ") }
 
-func (s *server) projects(_ context.Context, in ProjectsIn) (string, error) {
+func (s *server) projects(ctx context.Context, in ProjectsIn) (string, error) {
 	repos := s.repos()
 	if in.Repo != "" {
 		n, err := s.allowed(in.Repo)
@@ -520,8 +524,9 @@ func (s *server) projects(_ context.Context, in ProjectsIn) (string, error) {
 			"a folder of repositories. wavego_version: " + s.version(), nil
 	}
 	out := []projectOut{}
+	installed := s.stale.installed(ctx)
 	for _, repo := range repos {
-		p := projectOut{Repo: repo, Plans: []planOut{}, Version: s.version()}
+		p := projectOut{Repo: repo, Plans: []planOut{}, Version: s.version(), Installed: installed}
 		files, err := filepath.Glob(filepath.Join(repo, "docs", "*", "RUN.tsv"))
 		if err != nil || !isDir(repo) {
 			p.Error = "not a folder; `wavego allow --remove` takes it out of mcp.allow_repos"
