@@ -724,7 +724,9 @@ Unit tests per package, with a fake clock, a fake launcher and a fake queue. End
 (through `WAVE_CLAUDE`), which plays scripted sessions with lines shaped like the captured samples; its
 `hold_mb` and `sleep_ms` steps make a session hold memory long enough to be measured. A fake `/proc/meminfo`
 (`WAVEGO_TEST_MEMINFO`) sets the available memory the queue and the pressure guard see, and a `systemd-run`
-that always fails stands for a machine without scopes. `cmd/fakegh` stands for `gh`: it answers the calls of
+that always fails stands for a machine without scopes. `WAVEGO_TEST_RUNTIME_DIR` names the folder used in place of
+`/run/user/<uid>` when wavego looks for the user's bus; the harness sets it to an empty folder of its own, so no test
+starts a service in the real systemd manager. `cmd/fakegh` stands for `gh`: it answers the calls of
 `internal/forge` from JSON files (the user, the repository, one file per pull request with its reviews,
 comments and checks) and records every call and every change it was asked for; the harness puts it first on
 PATH with a bare repository as `origin`, so a land pushes and merges for real against files. A shell script

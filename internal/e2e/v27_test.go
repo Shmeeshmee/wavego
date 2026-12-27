@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/mem"
 )
 
 // userManager skips the test when this machine has no systemd user manager that can make a scope.
@@ -70,6 +71,8 @@ func TestE2EV27CheckKilledByCap(t *testing.T) {
 	userManager(t)
 	t.Parallel()
 	h := New(t)
+	// The one test here that needs the machine's own user manager, and only for the scope of a check.
+	h.Env = append(h.Env, mem.RuntimeDirEnv+"=")
 	code, out, d, log := checkIn(t, h, filepath.Join(h.Root, "pkg"), nil,
 		"--mem", "64M", "--name", "grow", "--", "sh", "-c", `echo started; x=a; while :; do x="$x$x"; done`)
 	const head = "FAIL grow: killed by the memory cap of 64M after "

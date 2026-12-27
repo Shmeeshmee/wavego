@@ -19,6 +19,10 @@ import (
 // MeminfoEnv names the variable that replaces /proc/meminfo, for tests.
 const MeminfoEnv = "WAVEGO_TEST_MEMINFO"
 
+// RuntimeDirEnv names the variable that replaces /run/user/<uid>, for tests: SessionEnv, and with it everything
+// that looks for the user's systemd manager, then finds only the bus in that folder.
+const RuntimeDirEnv = "WAVEGO_TEST_RUNTIME_DIR"
+
 // NewProbe returns the probe of this machine: /proc/meminfo (or $WAVEGO_TEST_MEMINFO) and cgroup v2.
 func NewProbe() core.MemProbe {
 	p := &probe{meminfo: "/proc/meminfo", cgroupRoot: "/sys/fs/cgroup", uid: os.Getuid(), trial: trialScope, proc: "/proc"}
@@ -180,12 +184,25 @@ func trialScope() bool {
 	return cmd.Run() == nil
 }
 
+// RuntimeDir is the user's runtime folder, /run/user/<uid> (or $WAVEGO_TEST_RUNTIME_DIR).
+func RuntimeDir() string {
+	if d := os.Getenv(RuntimeDirEnv); d != "" {
+		return d
+	}
+	return fmt.Sprintf("/run/user/%d", os.Getuid())
+}
+
+// NoUserSession says why SessionEnv gives an environment without XDG_RUNTIME_DIR.
+func NoUserSession() string {
+	return "no user session: XDG_RUNTIME_DIR is not set and " + filepath.Join(RuntimeDir(), "bus") + " does not exist"
+}
+
 // SessionEnv returns env with XDG_RUNTIME_DIR=/run/user/<uid> and
 // DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/<uid>/bus added, each only when env lacks it (or has it
 // empty), and only when that bus socket exists. A process started by a desktop application or a service
 // often has neither, and then systemd-run --user cannot reach the user's manager.
 func SessionEnv(env []string) []string {
-	return sessionEnv(env, fmt.Sprintf("/run/user/%d", os.Getuid()))
+	return sessionEnv(env, RuntimeDir())
 }
 
 func sessionEnv(env []string, runtimeDir string) []string {
