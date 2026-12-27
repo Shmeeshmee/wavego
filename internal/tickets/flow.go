@@ -566,14 +566,18 @@ func (d Deps) startExhausted(t core.Ticket) bool {
 }
 
 // blocked steps a blocked ticket. At the start stage (or blocked before v2.11 by a run that did not start), a
-// /retry or a try left starts the stored plan again; any other blocked ticket waits for a /retry, which plans
-// it again.
+// /retry or a try left starts the stored plan again; any other blocked ticket is planned again by a /retry,
+// else follows its run, which a person may have resumed (v2.36 S1).
 func (d Deps) blocked(ctx context.Context, f core.IssueForge, t core.Ticket) (core.Ticket, error) {
 	if t.Stage == "" && t.Run == "" && t.Plan != "" && strings.Contains(t.Reason, notStarted) {
 		t.Stage, t.StartTries = StageStart, 0 // blocked before v2.11: no tries used
 	}
 	if t.Stage != StageStart {
-		return d.retry(f, t)
+		nt, err := d.retry(f, t)
+		if err != nil || nt.State != core.TicketBlocked {
+			return nt, err
+		}
+		return d.refollow(f, t)
 	}
 	asked, err := d.retried(f, t)
 	if err != nil {
@@ -588,6 +592,40 @@ func (d Deps) blocked(ctx context.Context, f core.IssueForge, t core.Ticket) (co
 		return t, nil
 	}
 	return d.restart(ctx, f, t)
+}
+
+// refollow looks at the run of a blocked ticket (v2.36 S1): finished with a pull request → review; at work
+// again → running, with no comment, since the issue has one for this run. Anything else, a run that cannot be
+// read included, leaves the ticket exactly as it is: it never resumes a run, and its updated time, from which a
+// /retry counts when blocked_at is missing, stays. The blocked label goes first, so that a failure there leaves
+// the ticket blocked and the next poll does the whole step again.
+func (d Deps) refollow(f core.IssueForge, t core.Ticket) (core.Ticket, error) {
+	if d.RunState == nil || t.Run == "" {
+		return t, nil
+	}
+	info, err := d.RunState(t.Repo, t.Run)
+	if err != nil {
+		return t, nil // gc removed the run's folder, say: nobody is told at every poll
+	}
+	switch info.Status {
+	case core.RunFinished:
+		if info.PR <= 0 {
+			return t, nil
+		}
+		if err := f.RemoveLabel(t.Number, LabelBlocked); err != nil {
+			return t, err
+		}
+		return d.toReview(f, t, info), nil
+	case core.RunWaiting, core.RunRunning, core.RunDraining:
+		if err := f.RemoveLabel(t.Number, LabelBlocked); err != nil {
+			return t, err
+		}
+		t.State, t.Reason, t.CostUSD, t.Updated = core.TicketRunning, "", info.CostUSD, d.now()
+		t.Commented = t.State // or the next poll would write the running comment (pending)
+		t.StartTries = 0      // a person resumed it: resumeSignalled has all its tries again
+		d.emit(core.EventTicketStarted, t)
+	}
+	return t, nil
 }
 
 // restart starts a start-stage ticket's stored plan again, with no new planning: it runs, and the blocked label
@@ -728,12 +766,10 @@ func (d Deps) follow(ctx context.Context, f core.IssueForge, t core.Ticket) (cor
 	}
 	switch info.Status {
 	case core.RunFinished:
-		t.CostUSD = info.CostUSD
 		if info.PR > 0 {
-			t.PR = info.PR
-			t.Reason = d.linkPR(f, t, info.PRURL)
-			return d.enter(f, t, core.TicketReview, core.EventTicketReview), nil
+			return d.toReview(f, t, info), nil
 		}
+		t.CostUSD = info.CostUSD
 		t.Reason = "The run finished without opening a pull request."
 		if r := strings.TrimSpace(info.Reason); r != "" {
 			t.Reason += " " + r
@@ -752,6 +788,14 @@ func (d Deps) follow(ctx context.Context, f core.IssueForge, t core.Ticket) (cor
 	}
 	t.CostUSD = info.CostUSD
 	return t, nil
+}
+
+// toReview puts a ticket whose run finished with a pull request in review: its number, the cost, the link on a
+// Jira ticket, the event, the label and the comment. The link's warning, or "", replaces the ticket's reason.
+func (d Deps) toReview(f core.IssueForge, t core.Ticket, info RunInfo) core.Ticket {
+	t.CostUSD, t.PR = info.CostUSD, info.PR
+	t.Reason = d.linkPR(f, t, info.PRURL)
+	return d.enter(f, t, core.TicketReview, core.EventTicketReview)
 }
 
 // StopBySignal is the StopBy of a run a signal interrupted (SIGTERM or SIGINT to its supervisor), not wavego
