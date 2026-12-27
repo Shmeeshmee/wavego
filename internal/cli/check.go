@@ -42,7 +42,8 @@ func newCheckCmd() *cobra.Command {
 			"environment sets them. The three settings are read from the config file at each call.\n\n" +
 			"The command runs in its own systemd user scope with a memory cap, so a runaway test is killed\n" +
 			"alone: --mem, else $WAVEGO_CHECK_MEM, else check.memory (default 4G); 0 or off: no cap. Where\n" +
-			"no scope can be made the check runs uncapped, with a warning in its log.\n\n" +
+			"no scope can be made the check runs uncapped, with a warning in its log. Without a cap of its own the\n" +
+			"command stays under the memory cap of the session it runs in, and a line says so.\n\n" +
 			"--services db,cache (or all) starts these compose services of the worktree, waits until they are\n" +
 			"healthy and then runs the command. When the machine has no room for them within containers.wait\n" +
 			"the check prints one line and exits with status 75: run the same command again, its place in the\n" +
@@ -55,10 +56,11 @@ func newCheckCmd() *cobra.Command {
 		Args: usageArgs(1, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o := check.Options{
-				Name:   name,
-				Tail:   tail,
-				Argv:   args,
-				PkgDir: os.Getenv("WAVEGO_PKG_DIR"),
+				Name:       name,
+				Tail:       tail,
+				Argv:       args,
+				PkgDir:     os.Getenv("WAVEGO_PKG_DIR"),
+				SessionCap: sessionCap,
 			}
 			cfg := checkLimits(&o, noSlot, cmd.OutOrStdout())
 			if cmd.Flags().Changed("mem") {
@@ -101,12 +103,15 @@ func newCheckCmd() *cobra.Command {
 	cmd.Flags().SetInterspersed(false) // flags after the command belong to it
 	cmd.Flags().IntVar(&tail, "tail", check.DefaultTail, "lines of output to show when it fails")
 	cmd.Flags().BoolVar(&noSlot, "no-slot", false, "run at once, without waiting for a check slot (for a tiny check)")
-	cmd.Flags().StringVar(&memCap, "mem", "", "the memory cap of the command, such as 4G or 512M; 0 or off: none (default: $WAVEGO_CHECK_MEM, else check.memory)")
+	cmd.Flags().StringVar(&memCap, "mem", "", "the memory cap of the command, such as 4G or 512M; 0 or off: none (default: $WAVEGO_CHECK_MEM, else check.memory); off does not lift a session's cap, which then holds for the command")
 	cmd.Flags().StringVar(&svcs, "services", "", "the compose services the command needs, such as db,cache, or all; started when they do not run")
 	cmd.Flags().DurationVar(&hold, "hold", 0, "keep the services up this long after the command, for work by hand, at most 30m (inside a session)")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "drop the package's part of the shared services, such as its database, and make it again first")
 	return cmd
 }
+
+// sessionCap reads the memory limit of the group wavego check runs in; a test sets a fake.
+var sessionCap = check.GroupLimit
 
 // checkDocker is the Docker of --services; a test sets a fake.
 var checkDocker = dockerx.New

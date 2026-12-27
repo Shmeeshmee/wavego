@@ -53,6 +53,10 @@ type Options struct {
 
 	// Mem is the memory cap of the command in bytes, in its own systemd user scope; 0: no cap (v2.7).
 	Mem int64
+	// SessionCap reads the memory limit of the group this process is in, 0 for none, such as GroupLimit; when
+	// the command runs without a cap of its own, a line on stdout says that this limit holds. nil: nothing is
+	// said (v2.36).
+	SessionCap func() int64
 
 	// Services are the compose services the command needs; nil: none, and nothing about containers happens (v2.34).
 	Services *Services
@@ -116,7 +120,7 @@ func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 	}
 
 	start := time.Now()
-	res := runCmd(ctx, o, logFile)
+	res := runCmd(ctx, o, logFile, stdout)
 	elapsed := time.Since(start)
 	if use != nil {
 		if ctx.Err() != nil {
@@ -193,9 +197,9 @@ type cmdResult struct {
 
 // runCmd runs o.Argv with stdout and stderr to w, at the niceness o.Nice, with the core limit o.Procs, and in
 // its own memory-capped user scope when o.Mem is set. When no scope can be made it writes a warning to w and
-// runs the command uncapped. When the command cannot be started it returns 127 or 126 and a line that says
-// why.
-func runCmd(ctx context.Context, o Options, w io.Writer) cmdResult {
+// runs the command uncapped. An uncapped command in a limited memory group is told on stdout, not in the log,
+// see Options.SessionCap. When the command cannot be started it returns 127 or 126 and a line that says why.
+func runCmd(ctx context.Context, o Options, w, stdout io.Writer) cmdResult {
 	argv := o.Argv
 	env := session.Env(limitEnv(append(os.Environ(), o.env...), o.Procs), o.Run)
 	setEnv := o.Procs > 0 || len(o.Run.Path) > 0 || len(o.env) > 0
@@ -212,6 +216,11 @@ func runCmd(ctx context.Context, o Options, w io.Writer) cmdResult {
 			env, setEnv = mem.SessionEnv(env), true
 		} else {
 			fmt.Fprintf(w, "wavego check: warning: no memory cap (%s); the check runs uncapped\n", why)
+		}
+	}
+	if memCap == 0 && o.SessionCap != nil {
+		if limit := o.SessionCap(); limit > 0 {
+			fmt.Fprintln(stdout, sessionCapLine(limit))
 		}
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)

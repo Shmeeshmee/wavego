@@ -50,6 +50,18 @@ func checkIn(t *testing.T, h *Harness, dir string, env []string, args ...string)
 	return code, out, d, string(log)
 }
 
+// dropSessionCap returns out without the lines `wavego check` prints when it has no cap of its own in a limited
+// memory group (v2.36): whether they come depends on where these tests run.
+func dropSessionCap(out string) string {
+	var b strings.Builder
+	for _, line := range strings.SplitAfter(out, "\n") {
+		if !strings.HasPrefix(line, "wavego check: no memory cap of its own") {
+			b.WriteString(line)
+		}
+	}
+	return b.String()
+}
+
 // TestE2EV27CheckKilledByCap: under a real 64M cap a shell that doubles a string without end is killed alone;
 // the check fails with the status line of SPEC §1 C4, first in its output and in its log after what the command
 // wrote, and its check.finished has OOM and the cap in bytes.
@@ -83,6 +95,7 @@ func TestE2EV27CheckMemOff(t *testing.T) {
 	h := New(t)
 	h.NoScopes()
 	code, out, d, log := checkIn(t, h, filepath.Join(h.Root, "off"), []string{"WAVEGO_CHECK_MEM=0"}, "--name", "plain", "--", "sh", "-c", "echo ran")
+	out = dropSessionCap(out)
 	if code != 0 || !strings.HasPrefix(out, "ok  plain") || strings.Count(out, "\n") != 1 {
 		t.Errorf("wavego check with WAVEGO_CHECK_MEM=0: exit %d, stdout %q; want one ok line", code, out)
 	}
@@ -91,6 +104,7 @@ func TestE2EV27CheckMemOff(t *testing.T) {
 	}
 
 	code, out, d, log = checkIn(t, h, filepath.Join(h.Root, "default"), nil, "--name", "plain", "--", "sh", "-c", "echo ran")
+	out = dropSessionCap(out)
 	const warn = "wavego check: warning: no memory cap ("
 	if code != 0 || !strings.HasPrefix(out, "ok  plain") || d.MemCap != 0 || !d.OK {
 		t.Errorf("the default cap with no scope: exit %d, stdout %q, %+v; want an uncapped pass", code, out, d)

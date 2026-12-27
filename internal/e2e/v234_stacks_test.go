@@ -186,7 +186,7 @@ echo "second: $?"`)
 
 	mustRun(t, h, 0, "run", Plan, "--all")
 	assertStacksDone(t, h, d, pkgs)
-	lines := strings.Split(strings.TrimSpace(d.Out("1.2")), "\n")
+	lines := strings.Split(strings.TrimSpace(dropSessionCap(d.Out("1.2"))), "\n")
 	if len(lines) != 4 || lines[0] != "waiting for containers: place 1 of 1, about 2 min; run the same command again" ||
 		lines[1] != "first: 75" || !strings.HasPrefix(lines[2], "ok  ") || lines[3] != "second: 0" {
 		t.Errorf("1.2 saw:\n%s", d.Out("1.2"))

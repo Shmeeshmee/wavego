@@ -176,7 +176,7 @@ Every `wavego check`, in any repository, keeps checks from taking the machine aw
 - **Memory.** The command runs in its own systemd user scope with a memory cap (`MemoryMax`, no swap), outside
   the session's scope, so a runaway test is killed alone and the session sees a failed check instead of being
   killed itself. The cap is the first that is set of `wavego check --mem <size>`, the variable
-  `WAVEGO_CHECK_MEM`, and the config key `check.memory`; default `4G`, and `0` or `off` runs the check uncapped.
+  `WAVEGO_CHECK_MEM`, and the config key `check.memory`; default `4G`, and `0` or `off` gives the check no cap of its own.
   A plan sets its own with the RUN.tsv header `# check-mem: <size>`, which wavego puts into the environment of
   that plan's package and integration sessions as `WAVEGO_CHECK_MEM`. A check killed at the cap fails with
   `FAIL <name>: killed by the memory cap of <limit> after <n>s; the command used more memory than that. Run the
@@ -184,6 +184,13 @@ Every `wavego check`, in any repository, keeps checks from taking the machine aw
   `check.finished` has `oom` and `mem_cap`, and the run page's checks table says "memory cap". Where no scope can
   be made (no `systemd-run`, no user manager, not Linux) the check runs uncapped with one line in its log,
   `wavego check: warning: no memory cap (<why>); the check runs uncapped`, and never fails because of it.
+  `off` does not lift a session's cap: a check without a cap of its own (`--mem off` or `0`, the variable, the
+  setting, or no scope) stays in the memory group it was started in, so that group's limit holds, and reaching it
+  would end the session. When there is such a limit (the smallest cgroup v2 `memory.max` of the group and those
+  above it), `wavego check` says so on its output before the command runs, for a limit of 8G: `wavego check: no
+  memory cap of its own, so the session's cap of 8G holds and would end the session; give the command a larger
+  cap of its own with --mem 12G` (one and a half times the limit, rounded up to a whole gigabyte). The exit
+  status does not change; with no limit, or one that cannot be read, nothing is printed.
 
 The first three are read from the config at each check and can be changed on the Settings page (group
 "Checks"); `wavego doctor` shows them on its `checks` line with the slots in use now, and on its `check mem` line
