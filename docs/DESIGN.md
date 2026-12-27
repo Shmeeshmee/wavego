@@ -13,10 +13,12 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 | Nothing wavego produces lives in a checkout. Every run has its own id and folder in one store. | A report written into a checkout once stopped a run; runs of one plan must never share files. |
 | Checks run through `wavego check`: one line when they pass, the tail and a log path when they fail. | Full check output fills a session's context for nothing. |
 | `wavego check` takes one of `check.max` machine-wide slots, runs at niceness `check.nice` and holds Go commands to `check.procs` cores. A wait for a slot is recorded and never fails a check. | Parallel packages each running the whole suite took the machine away from the sessions, and end-to-end tests failed under that load. |
-| `wavego check` runs its command in its own systemd user scope with a memory cap (`check.memory`, default 4G; `--mem`, `WAVEGO_CHECK_MEM`, a plan's `# check-mem:`), outside the session's scope. A check killed at the cap fails with a line that says so; without scopes it runs uncapped with a warning in its log. | A runaway test once used gigabytes and the kernel killed the whole session that ran it; now only the check dies, and the session reads why. |
+| `wavego check` runs its command in its own systemd user scope with a memory cap (`check.memory`, default 4G; `--mem`, `WAVEGO_CHECK_MEM`, a plan's `# check-mem:`), outside the session's scope. A check killed at the cap fails with a line that says so; without scopes it runs uncapped with a warning in its log. A check without a cap of its own stays under the session's cap, and says so on its output. | A runaway test once used gigabytes and the kernel killed the whole session that ran it; now only the check dies, and the session reads why. |
 | One machine-wide queue. A session starts only when its estimated memory fits; each session has a hard cap. | Several runs on one machine must not run it out of memory. |
 | A plan can be a graph: a package starts when what it waits on is merged, the longest chain first by estimated time. | A batch waits for its slowest package and then for a merge session, and most of the machine is idle meanwhile. |
 | In a graph run wavego merges in code; a session starts only for a conflict, a red merge check or a note that something about to start needs. | Most merges need no judgement, and a session for each would cost money and hold up what waits. |
+| A blocked ticket follows its run once a person resumes it, to `running` or `review`; it never resumes a run itself. | The pull request of a resumed run was open while its ticket stayed blocked, so the merge step never ran. |
+| A ticket's run that waits for no other is cut from the remote's base commit, else, with a line in the poll's log, from the local base. | A local base days behind gave pull requests that conflicted with merged work. |
 | Ctrl-C once drains; twice stops everything and keeps the worktrees. | Stopping must never lose work. |
 | `wavego rollback` puts the feature branch back to before an integration, only on explicit command. | An integration that went wrong is undone without hand-written git. |
 | wavego has no built-in model or effort. Without a setting it passes neither and the CLI decides. | A default that names a model goes stale and costs money nobody chose to spend. |
@@ -436,7 +438,8 @@ check holds a second one. That lease is never stopped to make room. Checks and s
   doctor` prints the same line first, as its `version` line. The page
   header shows the short form with the full line as its title, the Settings page shows the line, and a page
   whose server is older than the binary on disk shows a notice to restart `wavego serve`. `wave_projects`
-  answers with `wavego_version`.
+  answers with `wavego_version`. A `wavego mcp` whose binary was replaced by another version says so after the
+  answers of `wave_projects`, `wave_status`, `wave_start` and `wave_plan` ([MCP](MCP.md)).
 
 ## Rate limits
 

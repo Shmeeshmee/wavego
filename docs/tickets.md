@@ -23,7 +23,8 @@ each repository of `tickets.repos` it:
 The poll itself makes only `gh` calls and file writes. The planning session, the run and the land are the only
 things that cost Claude usage, and each starts from a state change below. Only one poll runs at a time on the
 machine; a second exits at once with "another poll is running". Nothing is planned again by itself: a ticket that is
-blocked stays blocked until you act (a `running` ticket whose run a signal interrupted is not blocked yet: its run is
+blocked stays blocked until you act: a `/retry` comment, or a resume of its run, which the ticket follows
+(see [A resumed run](#a-resumed-run)) (a `running` ticket whose run a signal interrupted is not blocked yet: its run is
 resumed, see "The states"), with one exception: a ticket whose plan is stored but whose run did not start
 (`stage: start`) has its stored plan started again by the next polls, at most `tickets.start_retries` of them (see
 "The states"). To retry a blocked ticket, a trusted login (the owner by default) comments `/retry` on a
@@ -47,7 +48,7 @@ issue, and the next poll plans it.
 | `review` | the pull request is open for you to review | you merge it yourself (the issue closes), or the merge label counts and the guard passes: `merging` |
 | `merging` | a land with your say-so runs for that one pull request | the land merges it: `merged`; it ends without a merge: back to `review` with the reason |
 | `merged` | the pull request is merged and the issue closed | never: done |
-| `blocked` | the planning failed, the run did not start, or the run stopped and is not resumed by itself | planning failed or run stopped: never by itself; fix the cause, then comment `/retry` to plan it again (`picked`), resume the run, or remove the label and put it back to plan afresh. Run did not start (`stage: start` kept on the ticket, the plan is stored): each later poll starts the stored plan again, no new planning, at most `tickets.start_retries` polls (default 3); a start that succeeds moves it to `running` and takes `wavego:blocked` off. After the last failed try it stays blocked and one comment gives the start's error and says `/retry` tries again, which starts the stored plan again. A ticket blocked before v2.11 with "is stored, but its run did not start" in its reason counts as `stage: start` with no tries used |
+| `blocked` | the planning failed, the run did not start, or the run stopped and is not resumed by itself | planning failed or run stopped: not until you act; fix the cause, then comment `/retry` to plan it again (`picked`), resume the run ([A resumed run](#a-resumed-run)), or remove the label and put it back to plan afresh. Run did not start (`stage: start` kept on the ticket, the plan is stored): each later poll starts the stored plan again, no new planning, at most `tickets.start_retries` polls (default 3); a start that succeeds moves it to `running` and takes `wavego:blocked` off. After the last failed try it stays blocked and one comment gives the start's error and says `/retry` tries again, which starts the stored plan again. A ticket blocked before v2.11 with "is stored, but its run did not start" in its reason counts as `stage: start` with no tries used |
 | `dropped` | the issue was closed or lost its label | the label is put on again by a trusted login: `picked` again |
 | `ignored` | someone who is not trusted labelled the issue | a trusted login puts the label on again: `picked` |
 
@@ -55,6 +56,32 @@ A ticket in `question` is also in the owner's inbox as `t:<project>:<issue>`, an
 (`notify.questions`). Besides commenting on the issue yourself you can answer with `wavego answer`, on the page or
 through `wave_answer`: the text is posted as a comment through `gh`, as the login it is signed in as, and a poll of
 the repository starts at once. See [Commands](COMMANDS.md#questions).
+
+### A resumed run
+
+When you resume the run of a `blocked` ticket (command line, page or chat), the ticket follows it. Each poll of a
+blocked ticket that has a run and is not at `stage: start` first looks for a trusted `/retry`, which wins; else it
+reads the run's state:
+
+- finished with a pull request: `review`, as for a `running` ticket (the `wavego:review` label and comment, the
+  cost, the link on a Jira issue); the old reason is cleared, `wavego:blocked` is taken off, and the merge label
+  and guard work as usual;
+- waiting, running or draining: back to `running`, the reason cleared and `wavego:blocked` taken off, with no
+  comment, and with all its `tickets.start_retries` tries again. A run that stops again blocks it again, with the
+  new reason and one comment;
+- stopped, interrupted, cancelled, finished without a pull request, or a state that cannot be read (`wavego gc`
+  removed the run, say): nothing changes and nothing is written. A blocked ticket never resumes a run by itself.
+
+### Where a ticket's run starts
+
+A run that waits for no other ticket's run is cut from the base branch as the remote has it (`# base:`, `main`
+when unset): the start fetches that branch from the remote (`origin`, else the first one; at most 60 seconds) and
+passes its commit as `--from`, so the new branch has no upstream. No local branch, checkout or file of yours is
+touched, only the remote-tracking branch moves, and the pull request's base does not change. A run that waits for
+another carries on from that one instead. Without a remote, when the fetch fails, when the remote lacks the base
+or when the stored plan cannot be read, the run starts from the local base and the poll logs one line with the
+reason; the ticket is not blocked by it. Commits the local base has and the remote does not are not in the run;
+the poll logs their number.
 
 ## The labels
 
@@ -80,7 +107,7 @@ example values:
 - **running**: "wavego: the plan is ready and its run has started." then the one-sentence summary, the packages,
   the files the work will touch, and, when the run waits for another ticket's run, "The run waits for run
   `<id>` to finish first, because both change the same files." It ends with how to stop following it (remove the
-  label).
+  label). A blocked ticket that goes back to `running` with a resumed run gets no new one.
 - **review**: "wavego: the run finished and opened pull request #12; it cost $3.46." then, when the packages'
   reports have them, the "how to try" and "what to look at" notes, and "Review the pull request and merge it, or
   add the label wavego:merge to let wavego land it."
@@ -107,7 +134,8 @@ ticket's summary, so the merge closes the issue. Copilot is asked to review it, 
 Tickets live in `$WAVEGO_HOME/projects/<project>/tickets/<n>.json`, one file each, written atomically. Every
 state change adds an event to the machine's `$WAVEGO_HOME/events.jsonl`: `ticket.picked`, `ticket.ignored`,
 `ticket.planned`, `ticket.question`, `ticket.started`, `ticket.review`, `ticket.blocked`, `ticket.merging`,
-`ticket.merged` and `ticket.dropped`. The planning session's files are under
+`ticket.merged` and `ticket.dropped`. `ticket.started` is also added when a blocked ticket goes back to `running`
+with a resumed run. The planning session's files are under
 `$WAVEGO_HOME/projects/<project>/ticketplan/issue-<n>/`: its brief, its stream and what it wrote.
 
 ## Turning tickets on
@@ -187,9 +215,10 @@ merge label, who labelled it, run, pull request, when it changed, and why it wai
 run of its plan (its packages and integration sessions, as any run), and, with the merge label, a land, which
 starts a session only when there is something to fix: a review comment, a failed check or a conflict. A question costs a planning
 session each time it is answered. A run a signal interrupted is resumed by itself, at most `tickets.start_retries`
-times, and its sessions cost as usual; a blocked ticket costs nothing more until you act. The review comment says what the run cost.
+times, and its sessions cost as usual; a blocked ticket costs nothing more until you act (`/retry` or a resume). The review comment says what the run cost.
 
-**Retrying a blocked ticket.** Comment `/retry` on a line of its own on the issue (as the owner, or a login in
+**Retrying a blocked ticket.** To carry on with the run it has, resume that run ([A resumed run](#a-resumed-run)).
+To plan it again, comment `/retry` on a line of its own on the issue (as the owner, or a login in
 `tickets.trusted`; anyone else's `/retry` is ignored). The next poll takes the `wavego:blocked` label off, moves
 the ticket back to `picked` and plans the issue again with the whole thread, so add what the planning needed in
 the same comment or an earlier one. Only a `/retry` written after the ticket was blocked counts; a new failure
