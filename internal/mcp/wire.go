@@ -161,7 +161,13 @@ func (s *server) call(ctx context.Context, name string, args json.RawMessage) (o
 		return run(ctx, args, s.progress)
 	}
 	text, ok, err := s.callText(ctx, name, args)
-	return []content{{Text: text}}, ok, err
+	out = []content{{Text: text}}
+	if err == nil {
+		if note := s.staleNote(ctx, name); note != "" {
+			out = append(out, content{Text: note})
+		}
+	}
+	return out, ok, err
 }
 
 // callText runs a tool that answers one text.
