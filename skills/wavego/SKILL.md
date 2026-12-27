@@ -118,7 +118,7 @@ Header keys:
 - `timeout`: the ceiling on a session's total time (`4h` by default); `idle-timeout`: how long it may make no
   progress (no output, no CPU, no file change; `15m` by default).
 - `mem`: a fixed memory estimate per session (`4G`) instead of the learned one.
-- `check-mem`: the memory cap of every `wavego check` in the plan's sessions (`8G`, or `off`), over the config's
+- `check-mem`: the memory cap of every `wavego check` in the plan's sessions (`8G`; `off` keeps the session's cap), over the config's
   `check.memory` (default `4G`). Set it only when the checks need more.
 - `budget`: the dollars a run of the plan may spend (`25` or `$25`); at that cost the run drains
   and stops. The user's `--budget` overrides it.
@@ -392,8 +392,8 @@ A ticket is a GitHub issue wavego works on by itself, in a repository of the con
    asked something (`show` gives the questions; the user answers in a comment on the issue, and the next poll
    plans again); `running` has the run id; `review` has the
    pull request and the cost; `blocked` has the reason (failed planning, or the stopped run's triage):
-   once the cause is dealt with, the owner comments `/retry` on a line of its own on the issue and the next
-   poll plans it again with the whole thread (a `/retry` by anyone not trusted is ignored); `merged` is done. `ignored`: an untrusted login labelled it; nothing was written.
+   fix the cause, then `wave_resume` its run (the ticket follows), or the owner comments `/retry` on its own line
+   to plan it again (ignored from anyone untrusted); `merged` is done. `ignored`: an untrusted login labelled it; nothing was written.
 
 `merge: true` also puts the merge label on, so wavego lands the pull request after the merge guard (at most
 `tickets.max_lines` changed lines, no sensitive file such as migrations, auth code or `go.mod`). Pass it only
