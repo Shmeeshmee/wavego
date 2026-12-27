@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/mem"
 )
 
 // Prefix, Plan, Feature and Base describe the plan of the temporary repository.
@@ -63,6 +65,7 @@ type Harness struct {
 	UserHome   string   // HOME of every command the harness runs
 	FakeDir    string   // FAKECLAUDE_DIR: scripts and calls.jsonl
 	MemInfo    string   // WAVEGO_TEST_MEMINFO: a file in the format of /proc/meminfo
+	RuntimeDir string   // WAVEGO_TEST_RUNTIME_DIR: an empty folder in place of /run/user/<uid>
 	Wavego     string   // the built wavego binary
 	Fakeclaude string   // the built fakeclaude binary
 	Fakegh     string   // the built fakegh binary, named gh
@@ -205,11 +208,12 @@ func New(t testing.TB) *Harness {
 		UserHome:   filepath.Join(root, "home"),
 		FakeDir:    filepath.Join(root, "fake"),
 		MemInfo:    filepath.Join(root, "meminfo"),
+		RuntimeDir: filepath.Join(root, "no-user-session"),
 		Wavego:     filepath.Join(bin, "wavego"),
 		Fakeclaude: filepath.Join(bin, "fakeclaude"),
 		Fakegh:     filepath.Join(bin, "forge", "gh"),
 	}
-	for _, d := range []string{h.Repo, h.Home, h.FakeDir, filepath.Join(h.UserHome, ".config", "wavego")} {
+	for _, d := range []string{h.Repo, h.Home, h.FakeDir, h.RuntimeDir, filepath.Join(h.UserHome, ".config", "wavego")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -264,7 +268,8 @@ func (h *Harness) environment(bin string) []string {
 		"WAVE_CLAUDE="+h.Fakeclaude,
 		"FAKECLAUDE_DIR="+h.FakeDir,
 		"WAVEGO_TEST_MEMINFO="+h.MemInfo,
-		harnessMark+"="+h.Root, // inherited by every process wavego starts or detaches: reap finds them by it
+		mem.RuntimeDirEnv+"="+h.RuntimeDir, // no bus there: no command finds the real systemd manager
+		harnessMark+"="+h.Root,             // inherited by every process wavego starts or detaches: reap finds them by it
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=e2e", "GIT_AUTHOR_EMAIL=e2e@example.com",
 		"GIT_COMMITTER_NAME=e2e", "GIT_COMMITTER_EMAIL=e2e@example.com",

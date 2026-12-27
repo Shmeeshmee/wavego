@@ -578,10 +578,14 @@ to the starter's own unit (`NOTIFY_SOCKET`, `INVOCATION_ID`, `JOURNAL_STREAM`, `
 `LISTEN_*`, `WATCHDOG_*`). A unit of that name that is still active is a second supervisor and the start is refused.
 The supervisor writes its own pid as always, and its sessions keep their own scopes.
 
-Without `systemd-run`, without `XDG_RUNTIME_DIR`, or when the user manager does not answer, the process starts in a
-session of its own (`Setsid`) and wavego warns: "the supervisor runs in the starter's group; if the starter's unit
-stops, the run stops with it", with the reason. A run records the warning as an event; a land prints it. `wavego
-doctor`'s `detach` line says which of the two applies.
+The starter needs no user session in its environment: a desktop application starts `wavego mcp` without one. Where
+`XDG_RUNTIME_DIR` or `DBUS_SESSION_BUS_ADDRESS` is missing and `/run/user/<uid>/bus` exists, wavego adds it, as it does
+for scopes, to ask the manager and for the new service; a variable that is set is never replaced.
+
+Without `systemd-run`, with neither `XDG_RUNTIME_DIR` nor `/run/user/<uid>/bus`, or when the user manager does not
+answer, the process starts in a session of its own (`Setsid`) and wavego warns: "the supervisor runs in the
+starter's group; if the starter's unit stops, the run stops with it", with the reason. A run records the warning as
+an event; a land prints it. `wavego doctor`'s `detach` line says which of the two applies.
 
 ## Stop, resume, rollback
 
@@ -724,7 +728,9 @@ Unit tests per package, with a fake clock, a fake launcher and a fake queue. End
 (through `WAVE_CLAUDE`), which plays scripted sessions with lines shaped like the captured samples; its
 `hold_mb` and `sleep_ms` steps make a session hold memory long enough to be measured. A fake `/proc/meminfo`
 (`WAVEGO_TEST_MEMINFO`) sets the available memory the queue and the pressure guard see, and a `systemd-run`
-that always fails stands for a machine without scopes. `cmd/fakegh` stands for `gh`: it answers the calls of
+that always fails stands for a machine without scopes. `WAVEGO_TEST_RUNTIME_DIR` names the folder used in place of
+`/run/user/<uid>` when wavego looks for the user's bus; the harness sets it to an empty folder of its own, so no test
+starts a service in the real systemd manager. `cmd/fakegh` stands for `gh`: it answers the calls of
 `internal/forge` from JSON files (the user, the repository, one file per pull request with its reviews,
 comments and checks) and records every call and every change it was asked for; the harness puts it first on
 PATH with a bare repository as `origin`, so a land pushes and merges for real against files. A shell script

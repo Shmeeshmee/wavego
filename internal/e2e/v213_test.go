@@ -52,20 +52,30 @@ case " $* " in *" is-active "*) exit 3 ;; esac
 exit 0
 `
 
-// withFakeSystemd puts the fake systemd-run and systemctl first on PATH of every command h runs, and gives
-// them a user session (XDG_RUNTIME_DIR), so detached starts take the unit path. The starter's environment
-// also gets variables of its own unit, which must not reach the new one. It returns the fakes' folder.
+// withFakeSystemd puts the fake systemd on PATH and gives the commands h runs a user session (XDG_RUNTIME_DIR),
+// so detached starts take the unit path. The starter's environment also gets variables of its own unit, which
+// must not reach the new one. It returns the fakes' folder.
 func withFakeSystemd(t *testing.T, h *Harness) string {
+	t.Helper()
+	dir := fakeSystemdOnPath(t, h)
+	runtime := filepath.Join(h.Root, "runtime")
+	if err := os.MkdirAll(runtime, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.Env = append(h.Env, "XDG_RUNTIME_DIR="+runtime, "INVOCATION_ID=e2e-starter-unit", "MANAGERPID=1")
+	return dir
+}
+
+// fakeSystemdOnPath puts the fake systemd-run and systemctl first on PATH of every command h runs, and nothing
+// that says where the user's manager is. It returns the fakes' folder.
+func fakeSystemdOnPath(t *testing.T, h *Harness) string {
 	t.Helper()
 	if _, err := exec.LookPath("setsid"); err != nil {
 		t.Skip("the fake systemd-run needs setsid")
 	}
 	dir := filepath.Join(h.Root, "fake-systemd")
-	runtime := filepath.Join(h.Root, "runtime")
-	for _, d := range []string{filepath.Join(dir, "calls"), runtime} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(filepath.Join(dir, "calls"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	h.WriteExecutable(filepath.Join(dir, "systemd-run"), []byte(fakeUnitSystemdRun))
 	h.WriteExecutable(filepath.Join(dir, "systemctl"), []byte(fakeUserSystemctl))
@@ -74,7 +84,6 @@ func withFakeSystemd(t *testing.T, h *Harness) string {
 			h.Env[i] = "PATH=" + dir + string(os.PathListSeparator) + v
 		}
 	}
-	h.Env = append(h.Env, "XDG_RUNTIME_DIR="+runtime, "INVOCATION_ID=e2e-starter-unit", "MANAGERPID=1")
 	return dir
 }
 

@@ -183,6 +183,29 @@ func TestSessionEnv(t *testing.T) {
 	}
 }
 
+// TestSessionEnvRuntimeDirVariable: $WAVEGO_TEST_RUNTIME_DIR takes the place of /run/user/<uid>, whether it has a
+// bus or not, and NoUserSession names the folder that was looked at (v2.37 SPEC S3).
+func TestSessionEnvRuntimeDirVariable(t *testing.T) {
+	t.Setenv(RuntimeDirEnv, "")
+	if got, want := RuntimeDir(), fmt.Sprintf("/run/user/%d", os.Getuid()); got != want {
+		t.Fatalf("RuntimeDir() = %q, want %q", got, want)
+	}
+	rt := t.TempDir()
+	t.Setenv(RuntimeDirEnv, rt)
+	base := []string{"PATH=/usr/bin"}
+	if got := SessionEnv(base); len(got) != 1 {
+		t.Fatalf("a folder without a bus: %q", got)
+	}
+	if got, want := NoUserSession(), "no user session: XDG_RUNTIME_DIR is not set and "+rt+"/bus does not exist"; got != want {
+		t.Fatalf("NoUserSession() = %q, want %q", got, want)
+	}
+	writeFile(t, filepath.Join(rt, "bus"), "")
+	want := "PATH=/usr/bin XDG_RUNTIME_DIR=" + rt + " DBUS_SESSION_BUS_ADDRESS=unix:path=" + rt + "/bus"
+	if got := strings.Join(SessionEnv(base), " "); got != want {
+		t.Fatalf("a folder with a bus: %q, want %q", got, want)
+	}
+}
+
 func TestScopeProbeAskedPerProcess(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "cgroup.controllers"), "cpu memory io\n")
