@@ -198,7 +198,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 	s.parser = newParser(toolEvents(s.watch, s.emit), l.clock.Now, s.started)
 	s.parser.rateLimited = s.rateLimited
 	s.parser.turn = s.watch.Turn
-	s.parser.command = s.commands.add
+	s.parser.command, s.parser.returned = s.commands.add, s.commands.returned
 	go s.read()
 	go func() {
 		s.waitErr = cmd.Wait()
@@ -432,7 +432,7 @@ func (s *session) supervise(ctx context.Context) {
 			s.signalGroup(syscall.SIGKILL)
 		case <-oomCh:
 			s.lookKills(false)
-			if s.kills.atCap >= MaxCapKills && !s.asked {
+			if s.kills.tooMany() && !s.asked {
 				s.capStop = true
 				term(TermGrace)
 			}

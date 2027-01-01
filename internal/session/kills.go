@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,8 +21,11 @@ import (
 )
 
 const (
-	// MaxCapKills is how many kills at its memory cap a session has before it is stopped.
-	MaxCapKills = 3
+	// MaxCapCommands is at how many commands with kills at its memory cap a session is stopped. A command counts
+	// once, however many of its processes were killed.
+	MaxCapCommands = 3
+	// MaxCommandKills is at how many kills of one command it is stopped: a runaway that starts again each time.
+	MaxCommandKills = 10
 	// KillsFile is the file beside a session's stream that tells it which of its processes were killed at the
 	// memory cap: a headless session takes no message while it runs, so its brief names the file instead.
 	KillsFile = "memory-kills.md"
@@ -245,12 +249,30 @@ type killWatch struct {
 	pids    map[int]bool
 	unnamed int // kills recorded before the kernel's log showed them
 	all     []kill
-	atCap   int  // those of all at the session's own cap
-	unread  bool // the kernel's log could not be read at the last look
-	late    bool // the last look left a kill for this one, as the log did not show it yet
+	atCap   int // those of all at the session's own cap
+	// commands are the commands with kills at the session's own cap, by tool call, and how many each had.
+	commands map[string]int
+	unread   bool // the kernel's log could not be read at the last look
+	late     bool // the last look left a kill for this one, as the log did not show it yet
 	// total is the machine's count of kills when this session's were last all recorded; totalOK: it could be read.
 	total   int64
 	totalOK bool
+}
+
+// tooMany reports whether the session is to be stopped for its kills at the cap.
+func (w *killWatch) tooMany() bool {
+	_, n := w.worst()
+	return len(w.commands) >= MaxCapCommands || n >= MaxCommandKills
+}
+
+// worst returns the command with the most kills at the cap and how many it had.
+func (w *killWatch) worst() (id string, n int) {
+	for c, k := range w.commands {
+		if k > n {
+			id, n = c, k
+		}
+	}
+	return id, n
 }
 
 // lookKills records the kills since the last look. ended says the session has exited: its cgroup may be gone, and
@@ -266,6 +288,7 @@ func (s *session) lookKills(ended bool) {
 	need := int(ev.oomKill - w.counted)
 	if live && need <= 0 {
 		w.oom, w.total, w.totalOK = max(w.oom, ev.oom), total, totalOK
+		s.commands.looked()
 		return
 	}
 	if !live && !ended {
@@ -330,6 +353,7 @@ func (s *session) lookKills(ended bool) {
 		s.addKill(core.MemKillData{Cause: cause})
 	}
 	w.counted, w.oom, w.total, w.totalOK = ev.oomKill, max(w.oom, ev.oom), total, totalOK
+	s.commands.looked()
 }
 
 // newInLog returns the kills of the kernel's log that are not recorded yet.
@@ -347,11 +371,19 @@ func (s *session) newInLog(src *killSource) ([]kernelKill, bool) {
 // addKill records one kill: the event, and for one at the session's cap the file its brief names.
 func (s *session) addKill(d core.MemKillData) {
 	w := &s.kills
-	d.Cap, d.Command = s.spec.MemMax, s.commands.of(d.Process)
+	from := s.commands.of(d.Process, w.commands)
+	d.Cap, d.Command = s.spec.MemMax, from.text
 	if d.Cause == core.KillCap {
 		w.atCap++
+		if w.commands == nil {
+			w.commands = map[string]int{}
+		}
+		if from.id == "" { // no command is known: the kill counts on its own
+			from.id = "kill " + strconv.Itoa(w.atCap)
+		}
+		w.commands[from.id]++
+		d.N, d.OfCommand = len(w.commands), w.commands[from.id]
 	}
-	d.N = w.atCap
 	w.all = append(w.all, kill{MemKillData: d, at: s.l.clock.Now()})
 	s.started("", "") // keep session.started first
 	s.emit(core.NewEvent(core.EvMemKill, d))
@@ -373,10 +405,11 @@ func (s *session) tellKill(d core.MemKillData) error {
 	if st, err := f.Stat(); err == nil && st.Size() == 0 {
 		fmt.Fprintf(f, "# Killed at the memory cap\n\nThe kernel killed these processes because the session reached its memory "+
 			"cap. Do not run such a command again unchanged: find out why it needs that much (an endless loop is the usual "+
-			"reason), fix that, and run it through `wavego check`. The session is stopped at kill %d.\n", MaxCapKills)
+			"reason), fix that, and run it through `wavego check`. The session is stopped "+
+			"at the command number %d that does this, and at kill %d of one command.\n", MaxCapCommands, MaxCommandKills)
 	}
-	fmt.Fprintf(f, "\n## %s, kill %d of %d\n\nThe session's cap of %s was reached: %s.\n", s.l.clock.Now().Format("15:04:05"),
-		d.N, MaxCapKills, config.FormatSize(d.Cap), KilledText(d))
+	fmt.Fprintf(f, "\n## %s, command %d of %d, its kill %d\n\nThe session's cap of %s was reached: %s.\n", s.l.clock.Now().Format("15:04:05"),
+		d.N, MaxCapCommands, d.OfCommand, config.FormatSize(d.Cap), KilledText(d))
 	if d.Command != "" {
 		fmt.Fprintf(f, "\nThe command it most likely came from:\n\n    %s\n", strings.ReplaceAll(d.Command, "\n", "\n    "))
 	}
@@ -402,7 +435,11 @@ func (s *session) killEnd(signal string, exit int) (cause, text string) {
 	all := s.kills.all
 	if s.capStop {
 		last := all[len(all)-1]
-		return core.KillCap, fmt.Sprintf("stopped after %d kills at the memory cap of %s; the last: %s", s.kills.atCap, size, KilledText(last.MemKillData))
+		why := fmt.Sprintf("%d commands hit the memory cap of %s", len(s.kills.commands), size)
+		if _, n := s.kills.worst(); len(s.kills.commands) < MaxCapCommands {
+			why = fmt.Sprintf("one command caused %d kills at the memory cap of %s", n, size)
+		}
+		return core.KillCap, "stopped after " + why + "; the last: " + KilledText(last.MemKillData)
 	}
 	byKill, byTerm := signal == "SIGKILL" || exit == 137, signal == "SIGTERM" || exit == 143
 	if s.asked || !byKill && !byTerm {
@@ -461,39 +498,90 @@ func (s *session) died() bool {
 	return c == 137 || c == 143
 }
 
+// shellCommand is one shell command of a session.
+type shellCommand struct {
+	id, text string // its tool call, and the command
+	// background: its call returns at once and it runs on, so it is never seen to end.
+	background bool
+	ended      bool // the call returned
+	failed     bool // with an error
+	old        bool // it had returned before the last look at the kills
+}
+
 // commandLog keeps the last shell commands of a session, whole, for the kill they may cause.
 type commandLog struct {
 	mu   sync.Mutex // the stream's goroutine adds, the supervising one reads
-	last []string   // newest last
+	last []*shellCommand
 }
 
-// commandsKept is how many commands are searched for a killed process.
-const commandsKept = 5
+const (
+	commandsKept = 5   // how many commands that returned before the last look are kept
+	commandsMost = 200 // how many are kept at all, for a session nobody looks at
+)
 
-// add keeps c.
-func (l *commandLog) add(c string) {
+func (l *commandLog) add(id, c string, background bool) {
 	if c = strings.TrimSpace(c); c == "" {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.last = append(l.last, clipMiddle(c, 1200))
-	l.last = l.last[max(len(l.last)-commandsKept, 0):]
+	l.last = append(l.last, &shellCommand{id: id, text: clipMiddle(c, 1200), background: background})
+	l.last = l.last[max(len(l.last)-commandsMost, 0):]
 }
 
-// of returns the newest command that names process, else the newest.
-func (l *commandLog) of(process string) string {
+func (l *commandLog) returned(id string, failed bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.last) == 0 {
-		return ""
-	}
-	for i := len(l.last) - 1; i >= 0 && process != ""; i-- {
-		if strings.Contains(l.last[i], process) {
-			return l.last[i]
+	for _, c := range l.last {
+		if c.id == id && !c.background {
+			c.ended, c.failed = true, failed
 		}
 	}
-	return l.last[len(l.last)-1]
+}
+
+// looked says that the kills so far are recorded: a command that has returned by now caused none of the next ones.
+func (l *commandLog) looked() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	old := 0
+	for _, c := range l.last {
+		if c.old = c.ended; c.old {
+			old++
+		}
+	}
+	l.last = slices.DeleteFunc(l.last, func(c *shellCommand) bool {
+		if !c.old || old <= commandsKept {
+			return false
+		}
+		old--
+		return true
+	})
+}
+
+// of returns the command a killed process most likely came from, the zero one when none is known. Those that ran
+// since the last look come before older ones, then those that name the process before the others. Of several left, it
+// is one that had a kill already (by killed), then one that failed, one that still runs, and the newest.
+func (l *commandLog) of(process string, killed map[string]int) shellCommand {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var best *shellCommand
+	top := -1
+	for _, c := range l.last {
+		score := 0
+		for _, is := range []bool{!c.old, process != "" && strings.Contains(c.text, process), killed[c.id] > 0, c.ended && c.failed, !c.ended} {
+			score *= 2
+			if is {
+				score++
+			}
+		}
+		if score >= top {
+			best, top = c, score
+		}
+	}
+	if best == nil {
+		return shellCommand{}
+	}
+	return *best
 }
 
 // clipMiddle cuts s to n characters in its middle: the start says what a command is, and the program that used

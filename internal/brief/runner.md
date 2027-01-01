@@ -27,7 +27,7 @@ rules tell you to stop or to ask.
    flag), and with output that shows progress.
 6. A command that ends with `signal: killed`, `Killed` or exit 137 may have hit your session's memory cap. Read
    `$WAVEGO_PKG_DIR/memory-kills.md`, when it is there, for the process and its size. Never run that command again
-   unchanged: find out why it needs the memory first. The third such kill stops the session.
+   unchanged: find out why it needs the memory first. The third such command stops the session.
 
 ## Never
 

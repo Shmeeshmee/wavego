@@ -536,8 +536,11 @@ type MemKillData struct {
 	Process string `json:"process,omitempty"` // as the kernel names it: at most 15 characters
 	PID     int    `json:"pid,omitempty"`
 	Bytes   int64  `json:"bytes,omitempty"`   // its resident memory when it was killed
-	Command string `json:"command,omitempty"` // the session's last command when the kill was seen
-	N       int    `json:"n"`                 // the kills at the cap of this session so far, this one included
+	Command string `json:"command,omitempty"` // the session's command it most likely came from
+	// N is the number of that command among those of the session with kills at the cap; OfCommand is which of its
+	// kills this is. Both 0 for KillMachine.
+	N         int `json:"n"`
+	OfCommand int `json:"of_command,omitempty"`
 	// SampleAgeMS is how old the last memory sample was when the kill was seen; 0: not known.
 	SampleAgeMS int64 `json:"sample_age_ms,omitempty"`
 	// SampleBytes is what that sample read.

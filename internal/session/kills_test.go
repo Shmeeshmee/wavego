@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,12 +205,12 @@ func TestSessionSurvivesAChildsKill(t *testing.T) {
 	f.poll()
 	until(t, func() bool { return len(f.memKills()) == 1 })
 	want := core.MemKillData{Cause: core.KillCap, Cap: 8 << 30, Process: "validate", PID: 4231, Bytes: (8301140 + 36) << 10,
-		Command: "go run ./cmd/gensamples; go run ./cmd/validate", N: 1}
+		Command: "go run ./cmd/gensamples; go run ./cmd/validate", N: 1, OfCommand: 1}
 	if got := f.memKills()[0]; got != want {
 		t.Errorf("mem.kill = %+v, want %+v", got, want)
 	}
 	told, _ := os.ReadFile(filepath.Join(f.dir, "run", KillsFile))
-	for _, want := range []string{"kill 1 of 3", "validate (pid 4231) had 7.9G", "cap of 8G", "go run ./cmd/validate", "Do not run such a command again unchanged"} {
+	for _, want := range []string{"command 1 of 3, its kill 1", "validate (pid 4231) had 7.9G", "cap of 8G", "go run ./cmd/validate", "Do not run such a command again unchanged"} {
 		if !strings.Contains(string(told), want) {
 			t.Errorf("%s lacks %q:\n%s", KillsFile, want, told)
 		}
@@ -307,22 +308,150 @@ func TestReadCounter(t *testing.T) {
 	}
 }
 
-func TestThirdKillStopsTheSession(t *testing.T) {
+// bash is the stream's line of a shell command.
+func bash(id, command string) string {
+	return fmt.Sprintf(`{"type":"assistant","message":{"id":"m-%s","content":[{"type":"tool_use","id":"%s","name":"Bash","input":{"command":"%s"}}]}}`, id, id, command)
+}
+
+// capKill is a kill of the sample's log with another process.
+type capKill struct{ process, pid string }
+
+// hit makes the cgroup and the log show kills, of all so far, and looks at them.
+func (f *fixture) hit(k *fakeKills, kills ...capKill) {
+	f.t.Helper()
+	text := kernelSample(f.t)
+	k.set(func(k *fakeKills) {
+		k.ev = memEvents{oom: int64(len(kills)), oomKill: int64(len(kills))}
+		k.log = func(scope string) string {
+			var b strings.Builder
+			for _, c := range kills {
+				b.WriteString(strings.NewReplacer(demoScope, scope, "4231", c.pid, "validate", c.process).Replace(text))
+			}
+			return b.String()
+		}
+	})
+	f.poll()
+	until(f.t, func() bool { return len(f.memKills()) == len(kills) })
+}
+
+// TestKillsCountPerCommand: all kills of one tool call count as one, and the third command that hits the cap stops
+// the session.
+func TestKillsCountPerCommand(t *testing.T) {
 	k := &fakeKills{live: true}
-	f := cappedFixture(t, "echo '"+validateCall+"'; exec sleep 60", true, k)
+	f := cappedFixture(t, "echo '"+bash("a", "make -j alpha")+"'; echo '"+bash("b", "./beta")+"'; echo '"+bash("c", "./gamma")+"'; exec sleep 60", true, k)
 	s := f.start(core.SessionSpec{MemMax: 8 << 30})
-	f.streamed()
-	for i, pids := range [][]string{{"11"}, {"11", "12"}, {"11", "12", "13"}} {
-		k.set(func(k *fakeKills) {
-			k.ev, k.log = memEvents{oom: int64(i + 1), oomKill: int64(i + 1)}, capKills(t, pids...)
-		})
-		f.poll()
-		until(t, func() bool { return len(f.memKills()) == i+1 })
+	until(t, func() bool { return len(f.rec.of(core.EvToolStarted)) == 3 })
+	kills := []capKill{{"alpha", "11"}, {"alpha", "12"}, {"alpha", "13"}, {"alpha", "14"}}
+	f.hit(k, kills...)
+	kills = append(kills, capKill{"alpha", "15"}, capKill{"beta", "16"})
+	f.hit(k, kills...)
+	f.waiters(2) // the look is over
+	select {
+	case <-f.terms:
+		t.Fatal("two commands stopped the session")
+	default:
 	}
+	f.hit(k, append(kills, capKill{"gamma", "17"})...)
 	f.term()
 	r := f.wait(s)
-	if !r.OOM || r.KillCause != core.KillCap || r.CapKills != 3 || r.Error != "stopped after 3 kills at the memory cap of 8G; the last: validate (pid 13) had 7.9G" {
+	if !r.OOM || r.KillCause != core.KillCap || r.CapKills != 7 || r.Error != "stopped after 3 commands hit the memory cap of 8G; the last: gamma (pid 17) had 7.9G" {
 		t.Errorf("result %+v", r)
+	}
+	var got []string
+	for _, d := range f.memKills() {
+		got = append(got, fmt.Sprintf("%s %d.%d", d.Process, d.N, d.OfCommand))
+	}
+	if want := "alpha 1.1, alpha 1.2, alpha 1.3, alpha 1.4, alpha 1.5, beta 2.1, gamma 3.1"; strings.Join(got, ", ") != want {
+		t.Errorf("kills %v, want %s", got, want)
+	}
+}
+
+// TestRespawningRunawayStops: one command whose process starts again after each kill does not go on for ever.
+func TestRespawningRunawayStops(t *testing.T) {
+	k := &fakeKills{live: true}
+	f := cappedFixture(t, "echo '"+bash("a", "while true; do ./validate; done")+"'; exec sleep 60", true, k)
+	s := f.start(core.SessionSpec{MemMax: 8 << 30})
+	until(t, func() bool { return len(f.rec.of(core.EvToolStarted)) == 1 })
+	var kills []capKill
+	for i := 1; i <= MaxCommandKills; i++ {
+		if kills = append(kills, capKill{"validate", strconv.Itoa(100 + i)}); i == MaxCommandKills-1 {
+			f.hit(k, kills...)
+			f.waiters(2)
+			select {
+			case <-f.terms:
+				t.Fatalf("stopped at kill %d of one command", i)
+			default:
+			}
+		}
+	}
+	f.hit(k, kills...)
+	f.term()
+	if r := f.wait(s); !r.OOM || r.CapKills != 10 || r.Error != "stopped after one command caused 10 kills at the memory cap of 8G; the last: validate (pid 110) had 7.9G" {
+		t.Errorf("result %+v", r)
+	}
+}
+
+// TestKillsWithoutACommand: with no command known each kill counts on its own, so the session still stops.
+func TestKillsWithoutACommand(t *testing.T) {
+	k := &fakeKills{live: true}
+	f := cappedFixture(t, "echo '{}'; exec sleep 60", true, k)
+	s := f.start(core.SessionSpec{MemMax: 8 << 30})
+	f.streamed()
+	f.hit(k, capKill{"x", "1"}, capKill{"x", "2"}, capKill{"x", "3"})
+	f.term()
+	if r := f.wait(s); !r.OOM || r.CapKills != 3 || !strings.HasPrefix(r.Error, "stopped after 3 commands") {
+		t.Errorf("result %+v", r)
+	}
+}
+
+// TestKillsCommand: which command a kill is counted for.
+func TestKillsCommand(t *testing.T) {
+	for _, c := range []struct {
+		name, process, want string
+		killed              map[string]int
+		log                 func(l *commandLog)
+	}{
+		{"none", "validate", "", nil, func(l *commandLog) {}},
+		{"the one that names it", "validate", "a", nil, func(l *commandLog) {
+			l.add("a", "./validate", false)
+			l.add("b", "./other", false)
+		}},
+		{"the one that failed, not the next", "cc1", "a", nil, func(l *commandLog) {
+			l.add("a", "make", false)
+			l.returned("a", true)
+			l.add("b", "ls", false)
+		}},
+		{"one of an earlier look only without another", "validate", "b", nil, func(l *commandLog) {
+			l.add("a", "./validate", false)
+			l.returned("a", true)
+			l.looked()
+			l.add("b", "make check", false)
+		}},
+		{"one in the background still runs", "validate", "a", nil, func(l *commandLog) {
+			l.add("a", "./validate", true)
+			l.returned("a", false)
+			l.looked()
+			l.add("b", "make check", false)
+		}},
+		{"one with kills before", "cc1", "a", map[string]int{"a": 2}, func(l *commandLog) {
+			l.add("a", "make", false)
+			l.add("b", "make docs", false)
+		}},
+	} {
+		var l commandLog
+		c.log(&l)
+		if got := l.of(c.process, c.killed).id; got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	var l commandLog
+	l.add("open", "sleep 100", false)
+	for i := range 20 {
+		l.add(strconv.Itoa(i), "ls", false)
+		l.returned(strconv.Itoa(i), false)
+	}
+	if l.looked(); len(l.last) != commandsKept+1 || l.last[0].id != "open" {
+		t.Errorf("%d commands kept", len(l.last))
 	}
 }
 

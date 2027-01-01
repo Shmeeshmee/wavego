@@ -32,7 +32,7 @@ bullets under `integration:`; when a digest shows none, open the report and look
 
 A command that ends with `signal: killed`, `Killed` or exit 137 may mean your session's memory cap: read
 `$WAVEGO_PKG_DIR/memory-kills.md`, when it is there, for the process and its size, and never run that command again
-unchanged. Run heavy programs through `wavego check`, where a runaway ends alone. The third such kill stops the session.
+unchanged. Run heavy programs through `wavego check`, where a runaway ends alone. The third such command stops the session.
 
 Never: push, delete a branch or open a pull request (wavego does what is needed); `git stash`, a force push, a
 rebase, a merge into `main`; a new dependency; anything outside this repository; copy any file of a plan kept

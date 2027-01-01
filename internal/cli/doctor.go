@@ -597,7 +597,7 @@ func doctorCapKills(e doctorEnv, add addFn) {
 	}
 	switch v := e.Systemd(); {
 	case v >= session.SurviveSystemd:
-		add(levelOK, "cap kills", "a process that reaches a session's memory cap dies alone and the session goes on (systemd %d); the session is stopped at kill %d", v, session.MaxCapKills)
+		add(levelOK, "cap kills", "a process that reaches a session's memory cap dies alone and the session goes on (systemd %d); the session is stopped at command number %d that does this", v, session.MaxCapCommands)
 	case v == 0:
 		add(levelWarning, "cap kills", "the version of the user's systemd manager cannot be read: a process that reaches a session's memory cap ends the whole session")
 	default:

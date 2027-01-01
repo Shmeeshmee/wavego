@@ -413,7 +413,9 @@ check holds a second one. That lease is never stopped to make room. Checks and s
   the scope lives wavego reads `memory.events` and `memory.peak` of its cgroup, and takes the process and its size from
   the kernel log, by the exact scope name. Each kill is a `mem.kill` event. A headless session cannot be sent a message,
   so the kill is also written to `memory-kills.md` in the package's folder, which the briefs tell a session to read after
-  a `signal: killed` or exit 137. The third kill at the cap stops the session with that reason.
+  a `signal: killed` or exit 137. The third command that hits the cap stops the
+  session with that reason; all kills of one tool call count as one command. So does the tenth kill of one command, a
+  runaway that starts again each time.
 - **Whose kill it was.** A SIGKILL counts as the cap's only when the cgroup or the kernel log says so. wavego's own stop,
   the pressure guard, systemd-oomd and a machine that ran out of memory are told apart (`kill_cause` of
   `session.exited`: `cap`, `machine`, `oomd` or `unknown`); an `unknown` one is a failed session, not stage `oom`.
