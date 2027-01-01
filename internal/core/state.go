@@ -280,6 +280,7 @@ type SessionState struct {
 	Duration                 time.Duration // of the last session, once it exited; Total has them all
 	Usage                    Usage
 	PeakBytes                int64
+	PeakCapped               bool          `json:",omitempty"` // it hit its memory cap: the peak is at least PeakBytes
 	Earlier                  time.Duration // the sessions before this one
 	Started                  time.Time     // when this one started
 	// ended is when a session was over: it exited, or its package, integration or run ended without it
@@ -791,7 +792,7 @@ func (s *RunState) apply(e Event) {
 			}
 			*ss = SessionState{SessionID: d.SessionID, Model: d.Model, Effort: d.Effort,
 				ModelFrom: d.ModelFrom, EffortFrom: d.EffortFrom, Asked: d.Asked,
-				PeakBytes: ss.PeakBytes, Usage: ss.Usage, Earlier: earlier, Started: e.Time}
+				PeakBytes: ss.PeakBytes, PeakCapped: ss.PeakCapped, Usage: ss.Usage, Earlier: earlier, Started: e.Time}
 		}
 	case EvSessionExited:
 		var d SessionExitedData
@@ -839,8 +840,11 @@ func (s *RunState) apply(e Event) {
 			return
 		}
 		if ss := s.sessionOf(e); ss != nil {
-			if peak := d.CgroupBytes + d.DockerBytes; peak > ss.PeakBytes {
-				ss.PeakBytes = peak
+			switch peak := d.CgroupBytes + d.DockerBytes; {
+			case peak > ss.PeakBytes:
+				ss.PeakBytes, ss.PeakCapped = peak, d.CapHit // a later session may peak higher below a higher cap
+			case peak == ss.PeakBytes:
+				ss.PeakCapped = ss.PeakCapped || d.CapHit
 			}
 		}
 	case EvPkgFinalized:

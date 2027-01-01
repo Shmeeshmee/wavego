@@ -211,7 +211,7 @@ func (v *View) writeGraphPackages(b *strings.Builder, now time.Time) {
 			u := p.Session.Usage
 			row(b, string(p.ID), v.TypeOf(p.ID), idList(p.After), v.graphResult(p), stamp(p.MergedAt), short(p.Commit),
 				p.Session.Model, p.Session.Effort, Dur(pkgTime(p, now)), v.waitText(p.ID), Tokens(u.Input), Tokens(u.Output),
-				Tokens(u.CacheRead), Tokens(u.CacheWrite), UsageCost(u), Bytes(p.Session.PeakBytes), pkgFailedAt(p))
+				Tokens(u.CacheRead), Tokens(u.CacheWrite), UsageCost(u), Peak(p.Session), pkgFailedAt(p))
 		}
 	}
 	b.WriteString("\n## Joins\n\n")
@@ -220,7 +220,7 @@ func (v *View) writeGraphPackages(b *strings.Builder, now time.Time) {
 	line := func(name, why, merges, result, head string, in core.SessionState, where string) {
 		u := in.Usage
 		row(b, name, why, merges, result, short(head), in.Model, in.Effort, Dur(in.Total(now)), Tokens(u.Input), Tokens(u.Output),
-			Tokens(u.CacheRead), Tokens(u.CacheWrite), UsageCost(u), Bytes(in.PeakBytes), where)
+			Tokens(u.CacheRead), Tokens(u.CacheWrite), UsageCost(u), Peak(in), where)
 	}
 	for _, bt := range v.State.Batches {
 		for _, j := range bt.Joins {

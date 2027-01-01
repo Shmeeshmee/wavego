@@ -354,6 +354,16 @@ func Bytes(n int64) string {
 	}
 }
 
+// Peak formats a session's memory peak: "4.2G", or "at least 8.0G" when it hit its cap.
+func Peak(s core.SessionState) string { return peakText(s.PeakBytes, s.PeakCapped) }
+
+func peakText(n int64, capped bool) string {
+	if capped && n > 0 {
+		return "at least " + Bytes(n)
+	}
+	return Bytes(n)
+}
+
 // Cost formats dollars: "$1.50".
 func Cost(c float64) string { return fmt.Sprintf("$%.2f", c) }
 

@@ -38,6 +38,12 @@ the reason in a `disagree` reply: short, polite, and concrete. The reply is post
 pull request then waits for the reviewer instead of merging, so disagree only with a real reason.
 A comment that asks a question and needs no change gets an `answered` reply.
 
+## When a command is killed
+
+A command that ends with `signal: killed`, `Killed` or exit 137 may mean your session's memory cap: read
+`$WAVEGO_PKG_DIR/memory-kills.md`, when it is there, for the process and its size, and never run that command again
+unchanged. Run heavy programs through `wavego check`, where a runaway ends alone. The third such kill stops the session.
+
 ## Never
 
 Push, pull, merge (except the base, when the brief asks you to bring it in), rebase, stash, switch or create branches, amend or rewrite a commit that is already there,

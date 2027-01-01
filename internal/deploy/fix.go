@@ -320,8 +320,12 @@ func (x *fixer) session(round int, logs map[string]string, earlier string) (repo
 			"run wavego deploy --commit %s %s", x.short, x.short, when)
 	case r.Timeout != "":
 		return "", VerdictFailed, core.StageTimeout, "the fix session timed out: " + r.Timeout
-	case r.OOM:
+	case r.OOM && r.Error == "":
 		return "", VerdictFailed, core.StageOOM, "the fix session was killed by the memory cap"
+	case r.OOM || r.KillCause == core.KillMachine || r.KillCause == core.KillOomd:
+		return "", VerdictFailed, core.StageOOM, "the fix session was " + fixLine(r.Error)
+	case r.KillCause != "":
+		return "", VerdictFailed, core.StageSession, "the fix session was " + fixLine(r.Error)
 	case r.Signal != "":
 		return "", VerdictFailed, core.StageSession, "the fix session was killed by " + r.Signal
 	case r.Exit != 0:

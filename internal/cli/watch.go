@@ -424,7 +424,7 @@ func packageTable(v *report.View, now time.Time, width int, color bool) []string
 				tool = note
 			}
 			rows = append(rows, []string{fmt.Sprint(b.N), string(p.ID), p.Status, report.Dur(pkgTime(p, now)), tool,
-				report.Tokens(p.Session.Usage.Total()), report.Bytes(p.Session.PeakBytes)})
+				report.Tokens(p.Session.Usage.Total()), report.Peak(p.Session)})
 		}
 		for _, j := range b.Joins {
 			id, state := core.JoinPkg(j.K), report.JoinResult(j, v.Active())
@@ -433,7 +433,7 @@ func packageTable(v *report.View, now time.Time, width int, color bool) []string
 				tool = tools[id]
 			}
 			rows = append(rows, []string{fmt.Sprint(b.N), report.SessionName(v.State, id), state, report.Dur(j.Session.Total(now)), tool,
-				report.Tokens(j.Session.Usage.Total()), report.Bytes(j.Session.PeakBytes)})
+				report.Tokens(j.Session.Usage.Total()), report.Peak(j.Session)})
 		}
 		if b.Status == "integrating" || b.Integration != nil {
 			in, state, took := core.SessionState{}, core.PkgRunning, "-"
@@ -449,7 +449,7 @@ func packageTable(v *report.View, now time.Time, width int, color bool) []string
 				tool = tools[id]
 			}
 			rows = append(rows, []string{fmt.Sprint(b.N), report.SessionName(v.State, id), state, took, tool,
-				report.Tokens(in.Usage.Total()), report.Bytes(in.PeakBytes)})
+				report.Tokens(in.Usage.Total()), report.Peak(in)})
 		}
 	}
 	if len(rows) == 0 {

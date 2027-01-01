@@ -13,7 +13,7 @@ format is in [PLAN_FORMAT.md](PLAN_FORMAT.md), the MCP server in [MCP.md](MCP.md
 | Nothing wavego produces lives in a checkout. Every run has its own id and folder in one store. | A report written into a checkout once stopped a run; runs of one plan must never share files. |
 | Checks run through `wavego check`: one line when they pass, the tail and a log path when they fail. | Full check output fills a session's context for nothing. |
 | `wavego check` takes one of `check.max` machine-wide slots, runs at niceness `check.nice` and holds Go commands to `check.procs` cores. A wait for a slot is recorded and never fails a check. | Parallel packages each running the whole suite took the machine away from the sessions, and end-to-end tests failed under that load. |
-| `wavego check` runs its command in its own systemd user scope with a memory cap (`check.memory`, default 4G; `--mem`, `WAVEGO_CHECK_MEM`, a plan's `# check-mem:`), outside the session's scope. A check killed at the cap fails with a line that says so; without scopes it runs uncapped with a warning in its log. A check without a cap of its own stays under the session's cap, and says so on its output. | A runaway test once used gigabytes and the kernel killed the whole session that ran it; now only the check dies, and the session reads why. |
+| `wavego check` runs its command in its own systemd user scope with a memory cap (`check.memory`, default 4G; `--mem`, `WAVEGO_CHECK_MEM`, a plan's `# check-mem:`), outside the session's scope. The cap is lowered to what is free beside `memory.reserve`, not below 2G. A check killed at the cap fails with a line that says so; without scopes it runs uncapped with a warning in its log. A check without a cap of its own stays under the session's cap, and says so on its output. | A runaway test once used gigabytes and the kernel killed the whole session that ran it; now only the check dies, and the session reads why. |
 | One machine-wide queue. A session starts only when its estimated memory fits; each session has a hard cap. | Several runs on one machine must not run it out of memory. |
 | A plan can be a graph: a package starts when what it waits on is merged, the longest chain first by estimated time. | A batch waits for its slowest package and then for a merge session, and most of the machine is idle meanwhile. |
 | In a graph run wavego merges in code; a session starts only for a conflict, a red merge check or a note that something about to start needs. | Most merges need no judgement, and a session for each would cost money and hold up what waits. |
@@ -406,7 +406,17 @@ needs them starts them under a lock, with one container lease `svc:<names>` owne
 check holds a second one. That lease is never stopped to make room. Checks and supervisor agree through files in
 `shared/`; `shared` events record each start, database made or dropped, stop and failure.
 - With systemd user scopes each session runs in one with `MemoryMax = max(1.5 × estimate, 8 GB)` and swap off.
-  `--force` skips the memory test, never the cap.
+  `--force` skips the memory test, never the cap. `wavego resume --mem <pkg>=<size>` raises the cap of one package for
+  that resume, and its estimate with it, so the queue finds the room first.
+- **A kill at the cap.** From systemd 253 on the scope has `OOMPolicy=continue`: the process that reached the cap dies
+  alone and the session goes on; on an older one systemd ends the whole scope (`wavego doctor`, line `cap kills`). While
+  the scope lives wavego reads `memory.events` and `memory.peak` of its cgroup, and takes the process and its size from
+  the kernel log, by the exact scope name. Each kill is a `mem.kill` event. A headless session cannot be sent a message,
+  so the kill is also written to `memory-kills.md` in the package's folder, which the briefs tell a session to read after
+  a `signal: killed` or exit 137. The third kill at the cap stops the session with that reason.
+- **Whose kill it was.** A SIGKILL counts as the cap's only when the cgroup or the kernel log says so. wavego's own stop,
+  the pressure guard, systemd-oomd and a machine that ran out of memory are told apart (`kill_cause` of
+  `session.exited`: `cap`, `machine`, `oomd` or `unknown`); an `unknown` one is a failed session, not stage `oom`.
 - Every start gets a scope name of its own: the asked name, a dash and a random part before `.scope`. A name stays
   taken while any process in the scope lives, so a resumed session cannot reuse its first one. `session.started`
   carries the real name.
@@ -419,7 +429,9 @@ check holds a second one. That lease is never stopped to make room. Checks and s
 - Measuring: a capped session from its cgroup; otherwise the sum of the resident memory of the session's
   process and every descendant, from `/proc` (`session.started` says `measured: cgroup` or `tree`). Docker
   memory of the worktree is added either way. A sample at the start, one a second later, then every five
-  seconds. A peak of zero is never recorded or learned from; the run warns once instead.
+  seconds. A peak of zero is never recorded or learned from; the run warns once instead. A session that hit its cap has
+  a peak of at least the cap (`cap_hit` of `mem.peak`, shown as "at least 8.0G"), since samples miss a fast spike; it is
+  kept on record and not learned from.
 - Learning: the lease's peak is recorded when the session ends, so later sessions of the same run already use
   it. `wavego queue` and `wave_queue` show the estimate per project and kind, its source and the last peaks.
 - The pressure guard runs with every sample, in every supervisor and every land process, all reading the shared
@@ -562,6 +574,10 @@ Sessions), through the stop request kept in the shared queue.
 - **Output.** Its final message is written by wavego, not by the session, to `triage.md`: Cause, Kind, Next step,
   Confidence. A kind outside the list reads as `unknown`. Without a cause and a next step triage did not finish,
   which is a warning and changes nothing else.
+- **Memory evidence.** wavego puts what it recorded of a package's kills into the brief: the cap, the process, its size,
+  the command, the last sample's age, or that the cause is not known. It also holds the diagnosis to it: with a named
+  process a plain resume becomes a resume with a note naming the command and the process, and kind `memory` becomes
+  `unknown` when nothing says what sent the kill.
 - **Guard.** The head, branch and changed paths of the run checkout are compared before and after. A difference is a
   warning naming it; nothing is restored, because wavego cannot know who made the change.
 - **Readers.** The events `triage.started` and `triage.finished` fold into the run's state; the report, the
@@ -624,7 +640,8 @@ W3C trace-context sizes. The types: `run.started`, `run.plan_reloaded`, `run.dra
 `pkg.admitted`, `pkg.worktree`, `pkg.question` (the questions, the default and the session id), `pkg.answered` (the
 text and who answered), `pkg.finalized`, `session.started` (with the command line without the prompt
 and whether MCP servers were left out), `session.rate_limited`, `session.exited`, `tool.started`,
-`tool.finished`, `check.finished`, `mem.peak`, `main.strays`, `integration.started`, `integration.finished`,
+`tool.finished`, `check.finished`, `mem.peak`, `mem.kill` (the cause, the cap, the process with its size, the command
+it most likely came from, and the last memory sample with its age), `main.strays`, `integration.started`, `integration.finished`,
 `pkg.merged` (the commit, the feature branch's head after it and who merged: wavego or a join), `join.started`
 (its number, why, what is left to merge, how many notes), `join.finished`, `push.done`, `pr.opened`, `triage.started`, `triage.finished`, `queue.paused`, `purge.done`, `land.read`, `land.pushed`, `land.replied`, `land.ci`,
 `land.merged`, `land.retargeted`, `shared`, `run.rolledback` (the feature branch went back: no package of a graph run is merged any more), `settings.changed`, `warning`, `mem.pressure` (available memory, the floor,

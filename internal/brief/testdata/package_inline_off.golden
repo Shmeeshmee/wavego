@@ -18,12 +18,16 @@ rules tell you to stop or to ask.
    sections. Something broken outside your files is an `integration:` note in the report, not a change.
 2. Run every check through `wavego check`, for example `wavego check -- make test`. It prints one line when the
    check passes; read the log it names only for a check that failed. Never commit with a failing check.
+   Run generators, validators and other heavy programs through `wavego check` too: there a runaway ends alone.
 3. Commit after each finished step or group of steps: `px(<package>): <what>`. Leave the working tree clean
    at the end.
 4. Batch your steps: make independent reads and commands in the same turn, and read a file once. Every turn
    carries the whole conversation again, so fewer turns cost less.
 5. Run any command that can take long with a time limit of its own (`timeout 20m <command>` or the tool's own
    flag), and with output that shows progress.
+6. A command that ends with `signal: killed`, `Killed` or exit 137 may have hit your session's memory cap. Read
+   `$WAVEGO_PKG_DIR/memory-kills.md`, when it is there, for the process and its size. Never run that command again
+   unchanged: find out why it needs the memory first. The third such kill stops the session.
 
 ## Never
 

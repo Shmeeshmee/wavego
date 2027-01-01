@@ -85,7 +85,7 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 			}
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", b.N, p.ID, p.Status, dash(p.Session.Model),
 				dash(p.Session.Effort), Dur(pkgTime(p, now)), wait, Tokens(p.Session.Usage.Total()),
-				UsageCost(p.Session.Usage), Bytes(p.Session.PeakBytes), dash(note))
+				UsageCost(p.Session.Usage), Peak(p.Session), dash(note))
 		}
 		if v.IsTest() {
 			continue // a test run never integrates (v2.24 X3)
@@ -98,7 +98,7 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 				note += ", " + short(j.Head)
 			}
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, joinName(j.K), JoinResult(j, v.Active()), dash(ss.Model),
-				dash(ss.Effort), Dur(ss.Total(now)), Tokens(ss.Usage.Total()), UsageCost(ss.Usage), Bytes(ss.PeakBytes), note)
+				dash(ss.Effort), Dur(ss.Total(now)), Tokens(ss.Usage.Total()), UsageCost(ss.Usage), Peak(ss), note)
 		}
 		name := SessionName(s, core.IntegrationPkg(b.N))
 		status, note := v.integrationResult(b), ""
@@ -113,7 +113,7 @@ func (v *View) WriteStatus(w io.Writer, now time.Time) error {
 		}
 		in := b.Integration
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\t%s\n", b.N, name, status, dash(in.Model),
-			dash(in.Effort), Dur(in.Duration), Tokens(in.Usage.Total()), UsageCost(in.Usage), Bytes(in.PeakBytes), dash(note))
+			dash(in.Effort), Dur(in.Duration), Tokens(in.Usage.Total()), UsageCost(in.Usage), Peak(*in), dash(note))
 	}
 	return tw.Flush()
 }
@@ -307,11 +307,12 @@ type SessionDoc struct {
 	DurationMS int64      `json:"duration_ms"`
 	Usage      core.Usage `json:"usage"`
 	PeakBytes  int64      `json:"peak_bytes"`
+	PeakCapped bool       `json:"peak_capped,omitempty"` // it hit its memory cap: the peak is at least peak_bytes
 }
 
 func sessionDoc(s core.SessionState) SessionDoc {
 	return SessionDoc{SessionID: s.SessionID, Model: s.Model, Effort: s.Effort, Exit: s.Exit, Signal: s.Signal, OOM: s.OOM,
-		Timeout: s.Timeout, DurationMS: s.Duration.Milliseconds(), Usage: s.Usage, PeakBytes: s.PeakBytes}
+		Timeout: s.Timeout, DurationMS: s.Duration.Milliseconds(), Usage: s.Usage, PeakBytes: s.PeakBytes, PeakCapped: s.PeakCapped}
 }
 
 // Doc returns the run's status as a StatusDoc.

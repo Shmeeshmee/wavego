@@ -93,6 +93,7 @@ type parser struct {
 	// turn, when set, is told the main-thread turns so far and whether the session is at a turn boundary
 	// (v2.20 SPEC B2) after every assistant line and every tool result of the main thread.
 	turn     func(turns int, boundary bool)
+	command  func(c string)  // when set, is told every shell command, whole
 	open     map[string]bool // the main-thread tool calls of the last assistant message not yet returned
 	boundary bool            // the last main-thread assistant message's tool calls have all returned
 }
@@ -154,6 +155,14 @@ func (p *parser) Line(b []byte) {
 			parent := ""
 			if l.ParentToolUseID != nil {
 				parent = *l.ParentToolUseID
+			}
+			if p.command != nil {
+				var in struct {
+					Command string `json:"command"`
+				}
+				if json.Unmarshal(c.Input, &in) == nil {
+					p.command(in.Command)
+				}
 			}
 			p.emit(core.NewEvent(core.EvToolStarted, core.ToolStartedData{
 				ID: c.ID, Name: c.Name, Summary: Summary(c.Name, c.Input), ParentTool: parent, AgentID: l.AgentID,

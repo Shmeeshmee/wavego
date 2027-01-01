@@ -763,8 +763,10 @@ func sessionFailure(res core.SessionResult) string {
 	switch {
 	case res.Timeout != "":
 		return "the session hit its time limit (" + res.Timeout + ")"
-	case res.OOM:
+	case res.OOM && res.Error == "":
 		return "the session ran out of memory"
+	case res.KillCause != "":
+		return "the session was " + res.Error
 	case res.Error != "":
 		return "the session failed: " + res.Error
 	case res.Signal != "":

@@ -49,8 +49,10 @@ It shows each package's and integration's model with where it came from (`row`, 
 project's setting, and warns about each model name that pins a version.
 Without `--replace`, `run` refuses while an unfinished run of the plan's prefix exists and says how to resume
 it. `resume` takes `--max`, `--detach`, `--dry-run`, `--no-push`, `--timeout`, `--idle-timeout`, `--force`,
-`--trust-git`, `--reload-plan`, `--unhold`, `--budget` and `--note <text>` (a note for the sessions of this resume, see
-"Questions"). `resume`, `rollback` and `run --after` also work when wavego is started from a linked worktree.
+`--trust-git`, `--reload-plan`, `--unhold`, `--budget`, `--note <text>` (a note for the sessions of this resume, see
+"Questions") and `--mem <package>=<size>`, such as `--mem 2.1=16G`: a higher memory cap for that package's session in
+this resume only, for work that really needs it. It can be given more than once, and must be above the 8G every
+session has. `resume`, `rollback` and `run --after` also work when wavego is started from a linked worktree.
 
 **Graph plans** (RUN.tsv with an `after` column; [DESIGN.md](DESIGN.md#graph-runs)). `wavego run <plan> <pkg>...` takes a
 part of the plan, and refuses a package whose `after` is not among them or their own, with the ids to add; `--then`
@@ -177,6 +179,8 @@ Every `wavego check`, in any repository, keeps checks from taking the machine aw
   the session's scope, so a runaway test is killed alone and the session sees a failed check instead of being
   killed itself. The cap is the first that is set of `wavego check --mem <size>`, the variable
   `WAVEGO_CHECK_MEM`, and the config key `check.memory`; default `4G`, and `0` or `off` gives the check no cap of its own.
+  When the command starts, the cap is lowered to the memory that is free beside `memory.reserve`, but not below 2G (a
+  smaller cap you set stays); the log then says `memory cap 5G instead of 16G`, and so does the line of a kill at it.
   A plan sets its own with the RUN.tsv header `# check-mem: <size>`, which wavego puts into the environment of
   that plan's package and integration sessions as `WAVEGO_CHECK_MEM`. A check killed at the cap fails with
   `FAIL <name>: killed by the memory cap of <limit> after <n>s; the command used more memory than that. Run the
@@ -336,8 +340,11 @@ buttons, `wave_stop`), not after a budget stop, not for a cancelled waiting run 
   servers. wavego compares the head, the branch and `git status` before and after; a difference is a warning in
   the report naming the paths, and wavego restores nothing by itself.
 - **What it leaves.** `triage.md` in the run folder: Cause (with the evidence), Kind (plan error, code error,
-  flaky test, environment, memory, rate limit or unknown), Next step (resume as it is, fix this first, or change
-  the plan) and Confidence (high, medium or low).
+  flaky test, environment, memory, rate limit or unknown), Next step (resume as it is, resume with a note, fix this
+  first, or change the plan) and Confidence (high, medium or low).
+- **Kills for memory.** wavego gives triage what it recorded: the cap, the process, its size, the command and the age of
+  the last memory sample. With a named process the next step is never a plain resume; when nothing says what killed the
+  session, the kind is unknown.
 - **Where it shows.** Near the top of the run report and of the summary (so also in `wave_report`), on the run page,
   and in the notification (`stopped: <kind>; <next step>`). When the session fails or writes nothing, they say
   triage did not finish; nothing else changes.

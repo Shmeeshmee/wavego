@@ -194,6 +194,9 @@ func Run(ctx context.Context, d Deps, id string) (Result, error) {
 
 	res, why := session1(ctx, d, tc, root, dir, sid, out.Prompt)
 	if res.Finished {
+		if r, text, changed := hold(res.Result, id, in.Packages); changed {
+			res.Result, res.raw = r, text
+		}
 		if err := os.WriteFile(outPath, []byte(strings.TrimSpace(res.raw)+"\n"), 0o644); err != nil {
 			res.Finished, why = false, "its diagnosis could not be written: "+err.Error()
 		}

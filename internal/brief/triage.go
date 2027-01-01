@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 )
 
@@ -37,6 +38,67 @@ type TriagePackage struct {
 	// CheckName and Check are the last failing check and its log; both "" when no check failed.
 	CheckName, Check string
 	Section          string // the package's section of the plan, "" when it was not found
+	Memory           *MemoryEvidence
+}
+
+// MemoryEvidence is what wavego recorded of a package's kills for memory, or of a kill nobody can explain.
+type MemoryEvidence struct {
+	Kills []core.MemKillData // of its last session, oldest first
+	End   string             // how that session ended, in wavego's words; "" when no kill ended it
+	Cause string             // the kill cause of that end, one of core's Kill causes
+}
+
+// Named returns the last kill whose process is known.
+func (m *MemoryEvidence) Named() (core.MemKillData, bool) {
+	if m != nil {
+		for i := len(m.Kills) - 1; i >= 0; i-- {
+			if m.Kills[i].Process != "" {
+				return m.Kills[i], true
+			}
+		}
+	}
+	return core.MemKillData{}, false
+}
+
+// Unknown reports whether the session was killed and nothing says by what.
+func (m *MemoryEvidence) Unknown() bool {
+	return m != nil && m.Cause == core.KillUnknown && len(m.Kills) == 0
+}
+
+// text writes the evidence as a list.
+func (m *MemoryEvidence) text() string {
+	var b strings.Builder
+	if m.End != "" {
+		b.WriteString("- The session's end: " + oneLine(m.End) + "\n")
+	}
+	if m.Unknown() {
+		b.WriteString("- The cause is not known. Say so, and do not blame wavego for it.\n")
+	}
+	const most = 5
+	for i, k := range m.Kills {
+		if i < len(m.Kills)-most {
+			continue
+		}
+		fmt.Fprintf(&b, "- Kill %d: ", i+1)
+		if k.Cause == core.KillMachine {
+			fmt.Fprintf(&b, "the machine ran out of memory, not the session's cap of %s; ", config.FormatSize(k.Cap))
+		} else {
+			fmt.Fprintf(&b, "the session's cap of %s was reached; ", config.FormatSize(k.Cap))
+		}
+		if k.Process == "" {
+			b.WriteString("the process is not known")
+		} else {
+			fmt.Fprintf(&b, "process `%s` (pid %d) had %s", k.Process, k.PID, config.FormatSize(k.Bytes))
+		}
+		if k.SampleAgeMS > 0 {
+			fmt.Fprintf(&b, "; the last memory sample was %.1f s old and read %s", float64(k.SampleAgeMS)/1000, config.FormatSize(k.SampleBytes))
+		}
+		b.WriteString("\n")
+		if k.Command != "" {
+			b.WriteString("  The command it most likely came from: " + oneLine(tail(k.Command, 600)) + "\n")
+		}
+	}
+	return b.String()
 }
 
 // TriageInput is what the brief of a run's triage session is made from (v2.0 SPEC §4).
@@ -156,6 +218,9 @@ func triagePackage(pk TriagePackage, share int) string {
 		text = cut(text, max)
 		f := fence(text)
 		b.WriteString(f + "\n" + text + "\n" + f + "\n\n")
+	}
+	if pk.Memory != nil {
+		b.WriteString("### Memory evidence, collected by wavego\n\n" + pk.Memory.text() + "\n")
 	}
 	body := share - b.Len() - 300
 	if body < 800 {

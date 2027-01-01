@@ -66,7 +66,8 @@ func (r *runner) integrationServices() services {
 // that pkg.queued records the brief's sizes (v1.7), and its turn budget tb (v2.20); an integration passes nil
 // and a zero budget.
 func (r *runner) acquire(ev evFn, pkg core.PackageID, kind string, svc services, b *brief.Output, tb budget.Budget) (lease string, est int64, ok bool, reason string) {
-	est = r.d.Queue.Estimate(r.project, kind, svc.class, r.plan.MemEstimate)
+	// A cap raised for this package raises its estimate with it, so the queue finds the room first.
+	est = max(r.d.Queue.Estimate(r.project, kind, svc.class, r.plan.MemEstimate), r.o.MemCaps[pkg]/3*2)
 	req := core.LeaseRequest{RunID: r.id, Project: r.project, Pkg: pkg, Kind: kind, Estimate: est, RunMax: r.runMax(),
 		Force: r.o.Force, Class: svc.class, Score: r.leaseScore(pkg, kind)}
 	lease, err := r.d.Queue.Enqueue(req)
@@ -140,6 +141,7 @@ type sessionEnd struct {
 	res      core.SessionResult
 	stopped  bool   // stopped by the second interrupt
 	pressure bool   // stopped by the pressure guard
+	capped   bool   // it ran in a scope with a memory cap
 	startErr string // set: the session never started
 }
 
@@ -153,6 +155,7 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 	var (
 		lmu      sync.Mutex
 		l        *live
+		sm       *sampler
 		capped   bool
 		measured string
 	)
@@ -182,6 +185,15 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 						uncappedWhy = "no systemd user scope could be made for it"
 					}
 				}
+				e = withData(e, d)
+			}
+		case core.EvMemKill:
+			lmu.Lock()
+			m := sm
+			lmu.Unlock()
+			var d core.MemKillData
+			if m != nil && e.Decode(&d) == nil {
+				d.SampleAgeMS, d.SampleBytes = m.lastSample()
 				e = withData(e, d)
 			}
 		case core.EvSessionExited:
@@ -216,7 +228,7 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 			measured = core.MeasuredCgroup
 		}
 	}
-	sm := &sampler{r: r, scope: s.Scope(), pid: s.PID(), tree: measured == core.MeasuredTree, sr: sr}
+	sm = &sampler{r: r, scope: s.Scope(), pid: s.PID(), tree: measured == core.MeasuredTree, sr: sr}
 	lmu.Unlock()
 	reg := r.register(s, sr.n, sr.pkg, sm)
 	lmu.Lock()
@@ -250,19 +262,26 @@ func (r *runner) startSession(sr sessionRun) func() sessionEnd {
 		sm.sample()
 		stopped, pressure := r.unregister(reg)
 		cg, dk := sm.peaks()
+		capHit := res.CapKills > 0
+		if capHit {
+			cg = max(cg, sr.spec.MemMax) // the samples can miss it, the kernel does not
+		}
 		peak := cg + dk
 		if peak > 0 {
-			r.emitData(core.EvMemPeak, sr.n, sr.pkg, core.MemPeakData{CgroupBytes: cg, DockerBytes: dk, Estimate: sr.est})
+			r.emitData(core.EvMemPeak, sr.n, sr.pkg, core.MemPeakData{CgroupBytes: cg, DockerBytes: dk, Estimate: sr.est, CapHit: capHit})
 		} else {
 			// A peak of zero is never recorded and never learned from (v1.3 G1).
 			r.warnOnce(&r.warnedNoPeak, sr.n, sr.pkg, fmt.Sprintf("the memory of %s could not be measured; no peak is recorded for it", sr.pkg))
+		}
+		if capHit {
+			peak = 0 // what it would have used is not known, and a runaway must not raise later estimates
 		}
 		_ = r.d.Queue.Release(sr.lease, peak)
 		if b, err := json.MarshalIndent(res, "", "  "); err == nil {
 			_ = os.WriteFile(filepath.Join(sr.dir, "result.json"), b, 0o644)
 		}
 		r.checkBudget()
-		return sessionEnd{res: res, stopped: stopped, pressure: pressure}
+		return sessionEnd{res: res, stopped: stopped, pressure: pressure, capped: s.Scope() != ""}
 	}
 }
 
@@ -295,7 +314,19 @@ type sampler struct {
 	mu         sync.Mutex
 	cg, dk     int64
 	cgroupPeak int64
-	last       int64 // the latest sample, cgroup or tree plus Docker
+	last       int64     // the latest sample, cgroup or tree plus Docker
+	seenAt     time.Time // when the cgroup or tree last had memory, and how much
+	seen       int64
+}
+
+// lastSample returns how old the last sample of the running session is, and what it read; 0 without one.
+func (m *sampler) lastSample() (ageMS, bytes int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.seenAt.IsZero() {
+		return 0, 0
+	}
+	return m.r.d.Clock.Since(m.seenAt).Milliseconds(), m.seen
 }
 
 // sample measures once, tells the queue, and appends the sample to mem.jsonl.
@@ -304,6 +335,9 @@ func (m *sampler) sample() {
 	m.mu.Lock()
 	m.cg, m.dk, m.cgroupPeak = max(m.cg, c), max(m.dk, d), max(m.cgroupPeak, cp)
 	m.last = c + d
+	if c > 0 {
+		m.seenAt, m.seen = m.r.d.Clock.Now(), c
+	}
 	m.mu.Unlock()
 	if m.sr.lease != "" {
 		_ = m.r.d.Queue.Used(m.sr.lease, c+d)
@@ -383,8 +417,12 @@ func sessionFailure(end sessionEnd) (verdict, stage, reason string) {
 		return core.VerdictFailed, stage, why
 	case res.Timeout != "":
 		return core.VerdictFailed, core.StageTimeout, "timeout: " + res.Timeout
-	case res.OOM:
+	case res.OOM && res.Error == "":
 		return core.VerdictFailed, core.StageOOM, "killed by the memory cap"
+	case res.OOM || res.KillCause == core.KillMachine || res.KillCause == core.KillOomd:
+		return core.VerdictFailed, core.StageOOM, oneLine(res.Error)
+	case res.KillCause != "":
+		return core.VerdictFailed, core.StageSession, "the session was " + oneLine(res.Error)
 	case res.Signal != "":
 		return core.VerdictFailed, core.StageSession, "the session was killed by " + res.Signal
 	case res.Exit != 0:
@@ -521,7 +559,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 		Scope: scopeName(r.id, string(id)),
 	}
 	if r.mem().Cap {
-		spec.MemMax = session.CapFor(est)
+		spec.MemMax = max(session.CapFor(est), r.o.MemCaps[id])
 	}
 	if m.resumeID != "" {
 		spec.ResumeID = m.resumeID
@@ -590,7 +628,7 @@ func (r *runner) startPackage(n int, id core.PackageID, m mode, baseHead string)
 			}
 			spec = r.keepModel(resumeSpec(spec, sessionIDOf(end.res, spec), note), n, id)
 			if r.mem().Cap {
-				spec.MemMax = session.CapFor(est)
+				spec.MemMax = max(session.CapFor(est), r.o.MemCaps[id])
 			}
 			r.say("%s: resumed after %s (session %s)", id, after, spec.ResumeID)
 			end = r.startSession(sessionRun{n: n, pkg: id, span: span, spec: spec, lease: lease, est: est,

@@ -23,10 +23,19 @@ One of: plan error, code error, flaky test, environment, memory, rate limit, unk
 
 ## Next step
 
-The first line, in a few words, is one of: resume as it is; fix this first; change the plan. The lines after it
-give the exact change to make first, or what to change in the plan and where.
+The first line, in a few words, is one of: resume as it is; resume with a note; fix this first; change the plan. The
+lines after it give the note, the exact change to make first, or what to change in the plan and where.
 
 ## Confidence
 
 One of: high, medium, low.
 ```
+
+For a package with "Memory evidence", that evidence is what wavego read from the kernel and the cgroup; hold to it, and
+not to the memory samples, which miss a fast spike:
+
+- It names a process: that process used the memory, and the cap did its work. Look for why the command needs so much
+  (an endless loop, a missing limit). Never answer "resume as it is": the same command would do it again. Answer "fix
+  this first", or "resume with a note" and give a note that names the command and the process.
+- It says the cause is not known: say so in Cause, with the kind unknown. Do not blame wavego, its cap or its estimate
+  without evidence of your own.

@@ -85,9 +85,13 @@ func uniqueScope(asked string) string {
 	return base + "-" + hex.EncodeToString(b[:]) + ".scope"
 }
 
-// ScopeArgv wraps argv to run in a user systemd scope named unit, with MemoryMax and swap off.
-func ScopeArgv(unit string, memMax int64, argv []string) []string {
+// ScopeArgv wraps argv to run in a user systemd scope named unit, with MemoryMax and swap off. With survive a
+// process killed at the cap dies alone (OOMPolicy=continue, see SurviveSystemd); else systemd ends the scope.
+func ScopeArgv(unit string, memMax int64, survive bool, argv []string) []string {
 	out := []string{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit=" + unit,
-		"-p", "MemoryMax=" + strconv.FormatInt(memMax, 10), "-p", "MemorySwapMax=0", "--"}
-	return append(out, argv...)
+		"-p", "MemoryMax=" + strconv.FormatInt(memMax, 10), "-p", "MemorySwapMax=0"}
+	if survive {
+		out = append(out, "-p", "OOMPolicy=continue")
+	}
+	return append(append(out, "--"), argv...)
 }

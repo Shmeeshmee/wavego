@@ -70,6 +70,7 @@ const (
 	EvCheckFinished       = "check.finished"
 	EvSessionExited       = "session.exited"
 	EvMemPeak             = "mem.peak"
+	EvMemKill             = "mem.kill"
 	EvPkgFinalized        = "pkg.finalized"
 	EvMainStrays          = "main.strays"
 	EvIntegrationStarted  = "integration.started"
@@ -130,7 +131,7 @@ const (
 var EventTypes = []string{
 	EvRunStarted, EvRunPlanReloaded, EvRunDraining, EvRunStopping, EvRunFinished, EvBatchStarted,
 	EvPkgQueued, EvPkgAdmitted, EvPkgWorktree, EvSessionStarted, EvToolStarted, EvToolFinished,
-	EvCheckFinished, EvSessionExited, EvMemPeak, EvPkgFinalized, EvMainStrays, EvIntegrationStarted,
+	EvCheckFinished, EvSessionExited, EvMemPeak, EvMemKill, EvPkgFinalized, EvMainStrays, EvIntegrationStarted,
 	EvIntegrationFinished, EvBatchFinished, EvPushDone, EvPROpened, EvWarning, EvPurgeDone,
 	EvSessionRateLimited, EvQueuePaused, EvRunWaiting, EvRunCancelled, EvMemPressure, EvNotifySent,
 	EvServicesExtra, EvLandRead, EvLandPushed, EvLandReplied, EvLandCI, EvLandMerged,
@@ -515,6 +516,32 @@ type SessionExitedData struct {
 	// StallReason is, for a session stopped for time (v2.5), the reason as SPEC §2 words it: "stalled: no
 	// output, no CPU and no file change for 15m (last tool: ...)" or "ceiling: ran 4h".
 	StallReason string `json:"stall_reason,omitempty"`
+	// KillCause says, for a session a signal wavego did not send ended, who sent it: one of the Kill causes.
+	KillCause string `json:"kill_cause,omitempty"`
+}
+
+// The causes of a kill (MemKillData.Cause, SessionExitedData.KillCause).
+const (
+	KillCap     = "cap"     // the session's own memory cap
+	KillMachine = "machine" // the machine, or a group above the session's, ran out of memory
+	KillOomd    = "oomd"    // systemd-oomd
+	KillUnknown = "unknown" // nothing says who
+)
+
+// MemKillData is the data of mem.kill: the kernel killed a process of a session for memory. Process, PID and
+// Bytes come from the kernel's log; they are empty when it cannot be read.
+type MemKillData struct {
+	Cause   string `json:"cause"`             // KillCap or KillMachine
+	Cap     int64  `json:"cap"`               // the session's memory cap
+	Process string `json:"process,omitempty"` // as the kernel names it: at most 15 characters
+	PID     int    `json:"pid,omitempty"`
+	Bytes   int64  `json:"bytes,omitempty"`   // its resident memory when it was killed
+	Command string `json:"command,omitempty"` // the session's last command when the kill was seen
+	N       int    `json:"n"`                 // the kills at the cap of this session so far, this one included
+	// SampleAgeMS is how old the last memory sample was when the kill was seen; 0: not known.
+	SampleAgeMS int64 `json:"sample_age_ms,omitempty"`
+	// SampleBytes is what that sample read.
+	SampleBytes int64 `json:"sample_bytes,omitempty"`
 }
 
 // MemPressureData is the data of mem.pressure: available memory fell below the floor and the guard stopped
@@ -544,6 +571,8 @@ type MemPeakData struct {
 	CgroupBytes int64 `json:"cgroup_bytes"`
 	DockerBytes int64 `json:"docker_bytes"`
 	Estimate    int64 `json:"estimate"`
+	// CapHit is set when the session hit its memory cap: it would have used more, so the peak is at least this.
+	CapHit bool `json:"cap_hit,omitempty"`
 }
 
 // The verdicts of pkg.finalized. Merged, waiting and skipped are verdicts of a land's pull requests.

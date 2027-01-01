@@ -279,9 +279,19 @@ func TestCapFor(t *testing.T) {
 	if CapFor(2<<30) != 8<<30 || CapFor(8<<30) != 12<<30 {
 		t.Fatal("CapFor: want max(1.5 × estimate, 8 GB)")
 	}
-	argv := strings.Join(ScopeArgv("u.scope", 123, []string{"claude", "-p"}), " ")
-	if argv != "systemd-run --user --scope --quiet --collect --unit=u.scope -p MemoryMax=123 -p MemorySwapMax=0 -- claude -p" {
-		t.Fatalf("scope argv = %q", argv)
+	// Never below the estimate.
+	for _, est := range []int64{0, 1, 2 << 30, 5 << 30, 6 << 30, 40 << 30} {
+		if CapFor(est) < est || CapFor(est) < 8<<30 {
+			t.Errorf("CapFor(%d) = %d", est, CapFor(est))
+		}
+	}
+	for survive, want := range map[bool]string{
+		false: "systemd-run --user --scope --quiet --collect --unit=u.scope -p MemoryMax=123 -p MemorySwapMax=0 -- claude -p",
+		true:  "systemd-run --user --scope --quiet --collect --unit=u.scope -p MemoryMax=123 -p MemorySwapMax=0 -p OOMPolicy=continue -- claude -p",
+	} {
+		if argv := strings.Join(ScopeArgv("u.scope", 123, survive, []string{"claude", "-p"}), " "); argv != want {
+			t.Errorf("survive %v: scope argv = %q", survive, argv)
+		}
 	}
 }
 

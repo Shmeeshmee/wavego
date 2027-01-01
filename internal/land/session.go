@@ -456,9 +456,15 @@ func (x *pr) start(spec core.SessionSpec, h *hold, dir string, briefBytes int) (
 	if p {
 		x.pressureEvent(h, sm.current())
 	}
-	peak := sm.peak()
+	peak, capHit := sm.peak(), res.CapKills > 0
+	if capHit {
+		peak = max(peak, spec.MemMax)
+	}
 	if peak > 0 {
-		x.ev(core.EvMemPeak, core.MemPeakData{CgroupBytes: peak, Estimate: h.est})
+		x.ev(core.EvMemPeak, core.MemPeakData{CgroupBytes: peak, Estimate: h.est, CapHit: capHit})
+	}
+	if capHit {
+		peak = 0 // not learned from, as in a run
 	}
 	h.release(peak)
 	if b, err := json.MarshalIndent(res, "", "  "); err == nil {
@@ -589,8 +595,12 @@ func sessionFailure(res core.SessionResult, stopped bool, startErr string) (verd
 		return core.VerdictInterrupted, core.StageSession, "stopped by the second interrupt"
 	case res.Timeout != "":
 		return core.VerdictFailed, core.StageTimeout, "timeout: " + res.Timeout
-	case res.OOM:
+	case res.OOM && res.Error == "":
 		return core.VerdictFailed, core.StageOOM, "killed by the memory cap"
+	case res.OOM || res.KillCause == core.KillMachine || res.KillCause == core.KillOomd:
+		return core.VerdictFailed, core.StageOOM, res.Error
+	case res.KillCause != "":
+		return core.VerdictFailed, core.StageSession, "the session was " + res.Error
 	case res.Signal != "":
 		return core.VerdictFailed, core.StageSession, "the session was killed by " + res.Signal
 	case res.Exit != 0:
