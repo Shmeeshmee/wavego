@@ -24,12 +24,13 @@ var scopeCheck = ScopeCheck
 // TermGrace is how long a timed-out session has between SIGTERM and SIGKILL (SPEC §7).
 const TermGrace = 10 * time.Second
 
-// oomPoll is how often a capped session's cgroup is checked for OOM kills.
+// oomPoll is how often a capped session's cgroup is checked for kills.
 const oomPoll = 2 * time.Second
 
 // NewLauncher returns the launcher that runs cfg.Claude.
 func NewLauncher(cfg config.Config) core.Launcher {
-	l := &launcher{cfg: cfg, clock: core.RealClock{}, cli: Installed, exe: os.Executable}
+	l := &launcher{cfg: cfg, clock: core.RealClock{}, cli: Installed, exe: os.Executable, kills: liveKills, logLag: logLag,
+		survives: sync.OnceValue(func() bool { return SystemdVersion() >= SurviveSystemd })}
 	var once sync.Once
 	var ok bool
 	var why string
@@ -46,6 +47,9 @@ type launcher struct {
 	clock     core.Clock
 	cli       CLI
 	scopes    func() (ok bool, why string) // whether a memory-capped scope can be made, and if not, why
+	survives  func() bool                  // whether a process killed at the cap dies alone; nil: no
+	kills     func() *killSource           // makes what a session's kills are read from; nil: they are not looked for
+	logLag    time.Duration                // how long to wait for a kill to show in the kernel's log
 	afterTerm func()                       // test hook: called after SIGTERM was sent and the SIGKILL timer set
 	exe       func() (string, error)       // the running binary, whose folder goes first on the child's PATH
 	signals   func(s *session) signals     // the signals the stall clock samples; nil: the live ones
@@ -86,7 +90,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 		claude = config.Claude()
 	}
 	argv := append([]string{claude}, args...)
-	scope, why := "", ""
+	scope, why, survives := "", "", false
 	switch {
 	case !l.cfg.Memory.Cap:
 		why = "memory.cap is off in the config"
@@ -98,7 +102,8 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 		var ok bool
 		if ok, why = l.scopes(); ok {
 			scope = uniqueScope(spec.Scope)
-			argv = ScopeArgv(scope, spec.MemMax, argv)
+			survives = l.survives != nil && l.survives()
+			argv = ScopeArgv(scope, spec.MemMax, survives, argv)
 		}
 	}
 	if scope != "" {
@@ -163,9 +168,13 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 	recorded := append([]string(nil), argv...)
 	recorded[len(recorded)-1] = core.PromptPlaceholder // Args puts the prompt last
 	s := &session{
-		l: l, spec: spec, scope: scope, uncappedWhy: why, argv: recorded, strictMCP: spec.StrictMCP && l.cli.StrictMCP != "", emitFn: emit, stream: stream, stderr: stderr, pipe: pr,
+		l: l, spec: spec, scope: scope, survives: survives, uncappedWhy: why, argv: recorded, strictMCP: spec.StrictMCP && l.cli.StrictMCP != "", emitFn: emit, stream: stream, stderr: stderr, pipe: pr,
 		stopCh:   make(chan time.Duration, 1),
 		readDone: make(chan struct{}), exited: make(chan struct{}), done: make(chan struct{}),
+	}
+	if l.kills != nil {
+		s.killSrc = l.kills()
+		s.kills.total, s.kills.totalOK = s.killSrc.total()
 	}
 	s.start = l.clock.Now()
 	if err := cmd.Start(); err != nil {
@@ -189,6 +198,7 @@ func (l *launcher) Start(ctx context.Context, spec core.SessionSpec, emit func(c
 	s.parser = newParser(toolEvents(s.watch, s.emit), l.clock.Now, s.started)
 	s.parser.rateLimited = s.rateLimited
 	s.parser.turn = s.watch.Turn
+	s.parser.command, s.parser.returned = s.commands.add, s.commands.returned
 	go s.read()
 	go func() {
 		s.waitErr = cmd.Wait()
@@ -220,11 +230,16 @@ type session struct {
 	readDone, exited     chan struct{}
 	waitErr              error
 
-	timeout    string
-	stallWhy   string // the reason of a stop for time: "stalled: …" or "ceiling: ran 4h" (v2.5)
-	sentKill   bool
-	cgroupPath string
-	oomKills   int64
+	timeout  string
+	stallWhy string // the reason of a stop for time: "stalled: …" or "ceiling: ran 4h" (v2.5)
+	sentKill bool
+	asked    bool // wavego sent the signal the session ended by
+	capStop  bool // that was for its last allowed kill at the memory cap
+
+	survives bool        // a process killed at the cap dies alone
+	killSrc  *killSource // nil: kills are not looked for
+	kills    killWatch
+	commands commandLog
 
 	done   chan struct{}
 	result core.SessionResult
@@ -374,6 +389,7 @@ func (s *session) supervise(ctx context.Context) {
 		if killCh != nil || s.sentKill {
 			return
 		}
+		s.asked = true
 		s.signalGroup(syscall.SIGTERM)
 		killCh = clock.After(grace)
 		if s.l.afterTerm != nil {
@@ -415,7 +431,11 @@ func (s *session) supervise(ctx context.Context) {
 			s.sentKill = true
 			s.signalGroup(syscall.SIGKILL)
 		case <-oomCh:
-			s.checkOOM()
+			s.lookKills(false)
+			if s.kills.tooMany() && !s.asked {
+				s.capStop = true
+				term(TermGrace)
+			}
 			oomCh = clock.After(oomPoll)
 		}
 	}
@@ -430,9 +450,7 @@ func (s *session) supervise(ctx context.Context) {
 	s.pipe.Close()
 	s.stream.Close()
 	closeFile(s.stderr)
-	if s.scope != "" {
-		s.checkOOM()
-	}
+	s.lookKills(true)
 	s.finish()
 }
 
@@ -464,9 +482,12 @@ func (s *session) finish() {
 	} else if s.waitErr != nil {
 		r.Exit = -1
 	}
-	// A SIGKILL wavego did not send, in a capped scope, is the memory cap.
-	r.OOM = s.oomKills > 0 || (s.scope != "" && r.Signal == "SIGKILL" && !s.sentKill)
+	var killed string
+	r.KillCause, killed = s.killEnd(r.Signal, r.Exit)
+	r.OOM, r.CapKills = r.KillCause == core.KillCap, s.kills.atCap
 	switch {
+	case killed != "":
+		r.Error = killed
 	case res.IsError:
 		r.Error = res.Text
 		if r.Error == "" {
@@ -476,8 +497,6 @@ func (s *session) finish() {
 		r.Error = s.stallWhy
 	case s.timeout != "":
 		r.Error = "timeout: " + s.timeout
-	case r.OOM:
-		r.Error = "killed by the memory cap"
 	case r.Signal != "":
 		r.Error = "killed by " + r.Signal
 	case r.Exit != 0:
@@ -493,7 +512,7 @@ func (s *session) finish() {
 	s.emit(core.NewEvent(core.EvSessionExited, core.SessionExitedData{
 		Exit: r.Exit, Signal: r.Signal, OOM: r.OOM, Timeout: r.Timeout, DurationMS: r.Duration.Milliseconds(),
 		Turns: r.Turns, Error: r.Error, TerminalReason: res.TerminalReason, Usage: r.Usage,
-		RateLimited: r.RateLimited, StallReason: s.stallWhy,
+		RateLimited: r.RateLimited, StallReason: s.stallWhy, KillCause: r.KillCause,
 	}))
 	s.result = r
 	close(s.done)

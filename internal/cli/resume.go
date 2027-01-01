@@ -158,10 +158,35 @@ func resumeTarget(d sched.Deps, target string) (string, error) {
 	return "", core.UsageErr(fmt.Errorf("the stored plan %s has no unfinished run in %s; start one with `wavego run %s`", src.Name(), root, src.Name()))
 }
 
+// parseMemCaps reads --mem: <package>=<size>, each package once.
+func parseMemCaps(list []string) (map[core.PackageID]int64, error) {
+	var caps map[core.PackageID]int64
+	for _, s := range list {
+		id, size, ok := strings.Cut(s, "=")
+		pkg := core.PackageID(strings.TrimSpace(id))
+		if !ok || pkg == "" {
+			return nil, fmt.Errorf("--mem %q: write it as <package>=<size>, such as 2.1=16G", s)
+		}
+		n, err := config.ParseSize(strings.TrimSpace(size))
+		if err != nil {
+			return nil, fmt.Errorf("--mem %q: %w", s, err)
+		}
+		if _, twice := caps[pkg]; twice {
+			return nil, fmt.Errorf("--mem names package %s twice", pkg)
+		}
+		if caps == nil {
+			caps = map[core.PackageID]int64{}
+		}
+		caps[pkg] = n
+	}
+	return caps, nil
+}
+
 func newResumeCmd() *cobra.Command {
 	var (
 		r        resumeRequest
 		headless bool
+		caps     []string
 	)
 	o := &r.Options
 	cmd := &cobra.Command{
@@ -174,6 +199,10 @@ func newResumeCmd() *cobra.Command {
 			}
 			if b, ok := budgetRequested(cmd); ok {
 				o.Budget = b
+			}
+			var err error
+			if o.MemCaps, err = parseMemCaps(caps); err != nil {
+				return core.UsageErr(err)
 			}
 			if cmd.Flags().Changed("note") {
 				if r.Note == "-" {
@@ -203,6 +232,7 @@ func newResumeCmd() *cobra.Command {
 	f.StringSliceVar(&o.UnholdPkgs, "unhold", nil, "release the hold of these packages of the run (ids, or all); RUN.tsv is not changed")
 	f.StringVar(&o.UnholdBy, "unhold-by", "cli", "who released the holds: cli or chat")
 	_ = f.MarkHidden("unhold-by")
+	f.StringSliceVar(&caps, "mem", nil, "a higher memory cap for a package's session in this resume, such as 2.1=16G, for work that really needs it")
 	f.StringVar(&r.Note, "note", "", "a note for every session this resume starts or continues (- reads it from stdin)")
 	f.BoolVar(&headless, "headless", false, "accepted for the shell form; does nothing")
 	_ = f.MarkHidden("headless")

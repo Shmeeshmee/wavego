@@ -164,6 +164,7 @@ type PkgRow struct {
 	Tokens     int64   `json:"tokens"`
 	CostUSD    float64 `json:"cost_usd"`
 	Peak       int64   `json:"peak_bytes"`
+	PeakCapped bool    `json:"peak_capped,omitempty"` // it hit its memory cap: the peak is at least this
 	Exit       int     `json:"exit"`
 	Timeout    string  `json:"timeout,omitempty"`
 	OOM        bool    `json:"oom,omitempty"`
@@ -1019,7 +1020,7 @@ func (s *Server) pkgRow(p core.PkgState) PkgRow {
 func (s *Server) sessionRow(id, status string, ss core.SessionState) PkgRow {
 	took := ss.Total(s.clk.Now())
 	return PkgRow{ID: id, Status: status, Model: ss.Model, Effort: ss.Effort, Duration: fmtDur(took),
-		DurationMS: took.Milliseconds(), Tokens: ss.Usage.Total(), CostUSD: ss.Usage.CostUSD, Peak: ss.PeakBytes,
+		DurationMS: took.Milliseconds(), Tokens: ss.Usage.Total(), CostUSD: ss.Usage.CostUSD, Peak: ss.PeakBytes, PeakCapped: ss.PeakCapped,
 		Exit: ss.Exit, Timeout: ss.Timeout, OOM: ss.OOM, ModelFrom: ss.ModelFrom, Asked: ss.Asked}
 }
 

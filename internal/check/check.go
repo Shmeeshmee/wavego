@@ -53,6 +53,9 @@ type Options struct {
 
 	// Mem is the memory cap of the command in bytes, in its own systemd user scope; 0: no cap (v2.7).
 	Mem int64
+	// Room reads how much memory the command may use now: what is free less the reserve. Mem is lowered to it, but
+	// not below MinMem; ok false leaves Mem as it is. nil: Mem holds.
+	Room func() (bytes int64, ok bool)
 	// SessionCap reads the memory limit of the group this process is in, 0 for none, such as GroupLimit; when
 	// the command runs without a cap of its own, a line on stdout says that this limit holds. nil: nothing is
 	// said (v2.36).
@@ -119,6 +122,12 @@ func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 		o.env = use.env
 	}
 
+	// The room is read when the command starts: a check may have waited long for its slot and its services.
+	asked := o.Mem
+	if o.Mem = fitRoom(o); o.Mem < asked {
+		fmt.Fprintln(logFile, loweredLine(asked, o.Mem)) // the output stays one line; a kill at the cap says it there
+	}
+
 	start := time.Now()
 	res := runCmd(ctx, o, logFile, stdout)
 	elapsed := time.Since(start)
@@ -137,7 +146,7 @@ func Run(ctx context.Context, o Options, stdout io.Writer) (exit int) {
 	}
 	status := fmt.Sprintf("FAIL %s (exit %d, %ds)", name, exit, secs)
 	if res.oom {
-		status = oomLine(name, res.memCap, secs)
+		status = oomLine(name, res.memCap, asked, secs)
 		fmt.Fprintln(logFile, status)
 	}
 	_ = logFile.Close()

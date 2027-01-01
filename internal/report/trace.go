@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Shmeeshmee/wavego/internal/core"
+	"github.com/Shmeeshmee/wavego/internal/session"
 )
 
 // span is one line of the timeline and what nests under it.
@@ -207,7 +208,11 @@ func (t *tracer) apply(e core.Event) {
 		var d core.MemPeakData
 		_ = e.Decode(&d)
 		p := t.pkg(e)
-		p.note = strings.TrimSpace(p.note + "  peak " + Bytes(d.CgroupBytes+d.DockerBytes))
+		p.note = strings.TrimSpace(p.note + "  peak " + peakText(d.CgroupBytes+d.DockerBytes, d.CapHit))
+	case core.EvMemKill:
+		var d core.MemKillData
+		_ = e.Decode(&d)
+		t.inner(e).add(&span{label: "killed for memory", note: session.KilledText(d), start: e.Time, closed: true})
 	case core.EvPkgFinalized:
 		var d core.PkgFinalizedData
 		_ = e.Decode(&d)

@@ -457,7 +457,7 @@ func (r *runner) checkCheckout(dir, command string, before []string) (ok bool, l
 			r.emit(e)
 		},
 		Slots: cfg.Check.Max, SlotDir: filepath.Join(cfg.Home, "checks"), Nice: cfg.Check.Nice,
-		Procs: check.DefaultProcs(cfg.Check.Procs), Run: cfg.Run, Mem: limit,
+		Procs: check.DefaultProcs(cfg.Check.Procs), Run: cfg.Run, Mem: limit, Room: r.checkRoom(cfg.Memory.Reserve),
 	}, io.Discard)
 	switch {
 	case exit != 0 && (r.isStopping() || r.ctx.Err() != nil):
@@ -475,6 +475,14 @@ func (r *runner) checkCheckout(dir, command string, before []string) (ok bool, l
 		r.say("%s failed (exit %d), log: %s", command, exit, log)
 	}
 	return exit == 0, log, nil
+}
+
+// checkRoom is check.Options.Room on this run's machine; nil when its memory is not read.
+func (r *runner) checkRoom(reserve int64) func() (int64, bool) {
+	if r.d.Mem == nil {
+		return nil
+	}
+	return check.Room(r.d.Mem.Available, reserve)
 }
 
 // finishGraph ends a graph run whose packages are all merged, in the place of an integration: with open notes or a

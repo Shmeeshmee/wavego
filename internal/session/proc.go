@@ -1,7 +1,6 @@
 package session
 
 import (
-	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,19 +50,6 @@ func lastEnv(env []string, name string) string {
 	return ""
 }
 
-// checkOOM reads the oom_kill count of the session's cgroup (cgroup v2), remembering the cgroup's path.
-func (s *session) checkOOM() {
-	if p := cgroupOf(s.pid); p != "" {
-		s.cgroupPath = p
-	}
-	if s.cgroupPath == "" {
-		return
-	}
-	if n, ok := oomKills(filepath.Join("/sys/fs/cgroup", s.cgroupPath, "memory.events")); ok && n > s.oomKills {
-		s.oomKills = n
-	}
-}
-
 // cgroupOf returns the cgroup v2 path of a process, or "".
 func cgroupOf(pid int) string {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cgroup")
@@ -76,23 +62,6 @@ func cgroupOf(pid int) string {
 		}
 	}
 	return ""
-}
-
-// oomKills returns the oom_kill count of a memory.events file.
-func oomKills(path string) (int64, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, false
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if k, v, ok := strings.Cut(sc.Text(), " "); ok && k == "oom_kill" {
-			n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-			return n, err == nil
-		}
-	}
-	return 0, false
 }
 
 var signalNames = map[syscall.Signal]string{

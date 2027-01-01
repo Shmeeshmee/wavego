@@ -74,7 +74,8 @@ type doctorEnv struct {
 	OpenRepo func(dir string) (core.Repo, error) // opens the repository at dir
 	// Scopes works out, in this process and environment, whether a session can run in a memory-capped
 	// scope, and why not; nil: Probe.ScopesAvailable, without a reason.
-	Scopes func() (bool, string)
+	Scopes  func() (bool, string)
+	Systemd func() int // the version of the user's systemd manager, 0 when it cannot be read; nil: not looked at
 	// Estimates returns the queue's learned estimates per project and kind; nil: none are shown.
 	Estimates func() ([]core.EstimateRow, error)
 	// Bus tells whether a session bus can be reached for a desktop notification; nil: it cannot.
@@ -128,6 +129,7 @@ var newDoctorEnv = func() doctorEnv {
 		Alive:     sched.Alive,
 		OpenRepo:  gitx.Open,
 		Scopes:    session.ScopeCheck,
+		Systemd:   session.SystemdVersion,
 		Repair:    func() ([]string, []string, error) { return openRepairer(cfg.Home).Repair() },
 		Timer:     readTimerState,
 		Detach:    func() string { return bg.Usable(bg.Options{}) },
@@ -574,6 +576,7 @@ func doctorScopes(e doctorEnv, add addFn) {
 	}
 	if ok {
 		add(levelOK, "scopes", "a run started from here caps each session in a systemd user scope with the memory controller")
+		doctorCapKills(e, add)
 		return
 	}
 	if why == "" {
@@ -585,6 +588,21 @@ func doctorScopes(e doctorEnv, add addFn) {
 	}
 	add(levelWarning, "scopes", "a run started from here runs its sessions uncapped: %s; their memory is measured from the process tree and the run warns; "+
 		"enable delegation, set memory.cap = false, or use --require-cap to refuse such a run", why)
+}
+
+// doctorCapKills says what a kill at a session's memory cap ends: the process, or on an older systemd the session.
+func doctorCapKills(e doctorEnv, add addFn) {
+	if e.Systemd == nil {
+		return
+	}
+	switch v := e.Systemd(); {
+	case v >= session.SurviveSystemd:
+		add(levelOK, "cap kills", "a process that reaches a session's memory cap dies alone and the session goes on (systemd %d); the session is stopped at command number %d that does this", v, session.MaxCapCommands)
+	case v == 0:
+		add(levelWarning, "cap kills", "the version of the user's systemd manager cannot be read: a process that reaches a session's memory cap ends the whole session")
+	default:
+		add(levelWarning, "cap kills", "systemd %d: a process that reaches a session's memory cap ends the whole session; from systemd %d on it dies alone", v, session.SurviveSystemd)
+	}
 }
 
 // doctorNotify says which notifications a run sends when it ends or needs a person (v1.3 SPEC §5, G7).
@@ -888,8 +906,8 @@ func doctorCheckMemory(e doctorEnv, add addFn) {
 		ok = e.Probe.ScopesAvailable()
 	}
 	if ok {
-		add(levelOK, "check mem", "each check runs in its own systemd scope with a memory cap of %s (%s; --mem changes it for one check)",
-			config.FormatSize(limit), from)
+		add(levelOK, "check mem", "each check runs in its own systemd scope with a memory cap of %s (%s; --mem changes it for one check), less when the machine has less free beside its reserve, but at least %s",
+			config.FormatSize(limit), from, config.FormatSize(min(limit, check.MinMem)))
 		return
 	}
 	if why == "" {

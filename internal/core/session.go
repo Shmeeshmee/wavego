@@ -133,6 +133,10 @@ type SessionResult struct {
 	Usage                       Usage
 	RateLimited                 bool      // the session ended on a rate limit
 	ResetsAt                    time.Time // when the limit resets; zero when unknown
+	// CapKills is how many of its processes the kernel killed at its memory cap. Above zero with OOM false the
+	// session lived on.
+	CapKills  int
+	KillCause string // see SessionExitedData.KillCause
 }
 
 // Launcher starts claude sessions.

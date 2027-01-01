@@ -13,8 +13,10 @@ import (
 	"sync"
 
 	"github.com/Shmeeshmee/wavego/internal/brief"
+	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/plan"
+	"github.com/Shmeeshmee/wavego/internal/session"
 )
 
 // Resume continues a stopped or interrupted run (SPEC §9): state from its events, checked against git.
@@ -96,6 +98,7 @@ func resumeChecks(d Deps, runID string, o Options, reloaded *bool) (*runner, *re
 	opts.TrustGit = o.TrustGit
 	opts.DryRun = o.DryRun
 	opts.UnholdBy = o.UnholdBy
+	opts.MemCaps = o.MemCaps
 	if o.Timeout != 0 {
 		opts.Timeout = o.Timeout
 	}
@@ -183,6 +186,9 @@ func resumeChecks(d Deps, runID string, o Options, reloaded *bool) (*runner, *re
 	}
 
 	r.batches = started.Batches
+	if err := r.checkMemCaps(o.MemCaps); err != nil {
+		return nil, nil, err
+	}
 	// A graph run is one batch, resumed package by package (v2.33).
 	if p.Graph || isGraphRun(run, &st) {
 		if err := r.graphPlan(&st, run, events); err != nil {
@@ -764,6 +770,26 @@ func rollbackCheckout(d Deps, st core.RunState, runID, prefix, feature string) (
 		return at, nil
 	}
 	return "", core.UsageErr(fmt.Errorf("%s is checked out in %s; switch that folder to another branch, then roll back again", feature, at))
+}
+
+// checkMemCaps refuses a raised cap when sessions have none, for a package the plan does not have, and one that raises
+// nothing.
+func (r *runner) checkMemCaps(caps map[core.PackageID]int64) error {
+	if len(caps) > 0 && !r.mem().Cap {
+		return core.UsageErr(fmt.Errorf("--mem: memory.cap is off in the config, so sessions have no memory cap to raise; leave --mem out"))
+	}
+	for id, size := range caps {
+		if !slices.ContainsFunc(r.plan.Packages, func(p core.Package) bool { return p.ID == id }) {
+			return core.UsageErr(fmt.Errorf("--mem: %s is no package of the plan of run %s", id, r.id))
+		}
+		// The cap startPackage gives it without --mem, from the same estimate.
+		est := r.d.Queue.Estimate(r.project, core.KindPackage, r.pkgServices(id).class, r.plan.MemEstimate)
+		if now := session.CapFor(est); size <= now {
+			return core.UsageErr(fmt.Errorf("--mem: %s for %s is not above its memory cap of %s; give more, or leave it out",
+				config.FormatSize(size), id, config.FormatSize(now)))
+		}
+	}
+	return nil
 }
 
 // ---- v2.12: a resume's note and the packages that asked (SPEC Q5) ----

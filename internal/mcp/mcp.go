@@ -275,6 +275,8 @@ type ResumeIn struct {
 	// Note is the owner's note for every session the resume starts or continues (v2.12 SPEC Q5): passed to
 	// wavego resume as --note.
 	Note string `json:"note,omitempty" jsonschema:"the owner's own note, given to every session this resume starts or continues"`
+	// Mem raises the memory cap of packages for this resume: passed to wavego resume as --mem.
+	Mem []string `json:"mem,omitempty" jsonschema:"a higher memory cap for a package, such as 2.1=16G"`
 }
 
 // QueueIn is the input of wave_queue.
@@ -1408,6 +1410,12 @@ func (s *server) resume(ctx context.Context, in ResumeIn) (string, error) {
 	note := strings.TrimSpace(in.Note)
 	if note != "" {
 		args = append(args, "--note", note)
+	}
+	// wavego resume reads and checks the caps, and refuses a bad one by name.
+	for _, c := range in.Mem {
+		if c = strings.TrimSpace(c); c != "" {
+			args = append(args, "--mem", c)
+		}
 	}
 	res := s.exec(ctx, normRepo(st.Repo), args)
 	if res.done && (res.err != nil || res.exit != 0) {

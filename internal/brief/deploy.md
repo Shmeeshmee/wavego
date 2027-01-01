@@ -27,6 +27,12 @@ server down or out of disk, a service the workflow calls that is unreachable, a 
 Then change nothing, commit nothing, and write the report with `STATUS: outside` and an `OUTSIDE:` line that
 says what is wrong and what the owner has to do, in one or two sentences. wavego tells the owner.
 
+## When a command is killed
+
+A command that ends with `signal: killed`, `Killed` or exit 137 may mean your session's memory cap: read
+`$WAVEGO_PKG_DIR/memory-kills.md`, when it is there, for the process and its size, and never run that command again
+unchanged. Run heavy programs through `wavego check`, where a runaway ends alone. The third such command stops the session.
+
 ## Never
 
 Push, pull, merge, rebase, stash, switch or create branches, amend or rewrite a commit, force anything, change

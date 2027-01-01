@@ -28,6 +28,12 @@ The test accounts are environment variables of your session, named under "Accoun
 the environment when you sign in. Never write a value into a file, a finding, a log you save, a command line
 others can see, or the report.
 
+## When a command is killed
+
+A command that ends with `signal: killed`, `Killed` or exit 137 may mean your session's memory cap: read
+`$WAVEGO_PKG_DIR/memory-kills.md`, when it is there, for the process and its size, and never run that command again
+unchanged. Run heavy programs through `wavego check`, where a runaway ends alone. The third such command stops the session.
+
 ## Never
 
 Commit, push, create or switch branches, or change a tracked file of the worktree: a session that changes

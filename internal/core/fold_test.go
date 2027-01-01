@@ -95,6 +95,7 @@ func TestFoldFullRun(t *testing.T) {
 			}
 		}},
 		{ev(10, EvMemPeak, 1, "1.1", MemPeakData{CgroupBytes: 2 << 30, DockerBytes: 1 << 30, Estimate: 6 << 30}), nil},
+		{ev(10, EvMemKill, 1, "1.1", MemKillData{Cause: KillCap, Cap: 8 << 30, Process: "validate", N: 1}), nil},
 		{ev(11, EvMemPeak, 1, "1.1", MemPeakData{CgroupBytes: 1 << 30}), func(t *testing.T, s RunState) {
 			if p := pkg(s, "1.1").Session.PeakBytes; p != 3<<30 {
 				t.Fatalf("peak %d", p)

@@ -9,7 +9,7 @@
 <div class="card" data-card="time"><dt>Time</dt><dd>{{took .Pkg.Duration}}</dd></div>
 <div class="card" data-card="cost"><dt>Cost</dt><dd>{{cost .Pkg.CostUSD}}</dd></div>
 <div class="card" data-card="tokens"><dt>Tokens</dt><dd title="{{int .Pkg.Tokens}} tokens">{{short .Pkg.Tokens}}</dd></div>
-{{if .Pkg.Peak}}<div class="card" data-card="peak"><dt>Peak memory</dt><dd>{{bytes .Pkg.Peak}}</dd></div>
+{{if .Pkg.Peak}}<div class="card" data-card="peak"><dt>Peak memory</dt><dd>{{if .Pkg.PeakCapped}}at least {{end}}{{bytes .Pkg.Peak}}</dd></div>
 {{end}}</dl>
 <dl class="panel facts">
 {{if or .Pkg.WaitsOn .Pkg.MergedAfter}}<div><dt>Waits on</dt><dd class="waits-on">{{.Pkg.WaitsText}}{{with .Pkg.MergedText}} <small class="why">merged: {{.}}</small>{{end}}</dd></div>

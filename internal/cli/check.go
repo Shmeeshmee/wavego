@@ -17,6 +17,7 @@ import (
 	"github.com/Shmeeshmee/wavego/internal/config"
 	"github.com/Shmeeshmee/wavego/internal/core"
 	"github.com/Shmeeshmee/wavego/internal/dockerx"
+	"github.com/Shmeeshmee/wavego/internal/mem"
 )
 
 func newCheckCmd() *cobra.Command {
@@ -42,7 +43,8 @@ func newCheckCmd() *cobra.Command {
 			"environment sets them. The three settings are read from the config file at each call.\n\n" +
 			"The command runs in its own systemd user scope with a memory cap, so a runaway test is killed\n" +
 			"alone: --mem, else $WAVEGO_CHECK_MEM, else check.memory (default 4G); 0 or off: no cap. Where\n" +
-			"no scope can be made the check runs uncapped, with a warning in its log. Without a cap of its own the\n" +
+			"no scope can be made the check runs uncapped, with a warning in its log. The cap is lowered to the memory\n" +
+			"that is free beside memory.reserve, but not below 2G, and the log says so. Without a cap of its own the\n" +
 			"command stays under the memory cap of the session it runs in, and a line says so.\n\n" +
 			"--services db,cache (or all) starts these compose services of the worktree, waits until they are\n" +
 			"healthy and then runs the command. When the machine has no room for them within containers.wait\n" +
@@ -113,6 +115,9 @@ func newCheckCmd() *cobra.Command {
 // sessionCap reads the memory limit of the group wavego check runs in; a test sets a fake.
 var sessionCap = check.GroupLimit
 
+// checkAvailable reads the machine's available memory; a test sets a fake.
+var checkAvailable = func() (int64, error) { return mem.NewProbe().Available() }
+
 // checkDocker is the Docker of --services; a test sets a fake.
 var checkDocker = dockerx.New
 
@@ -133,6 +138,7 @@ func checkLimits(o *check.Options, noSlot bool, w io.Writer) config.Config {
 		fmt.Fprintln(w, warning)
 	}
 	o.Mem = limit
+	o.Room = check.Room(checkAvailable, cfg.Memory.Reserve)
 	if noSlot {
 		return cfg
 	}

@@ -67,7 +67,7 @@ refresh_idle = "15s"          # and otherwise
 max = 2                       # checks of wavego check at once on this machine
 nice = 10                     # niceness of a check's command; 0: unchanged
 procs = 0                     # cores of a check's Go commands; 0: half the machine's, at least 2
-memory = "4G"                 # memory cap of a check's command, in its own systemd scope; "off": none
+memory = "4G"                 # memory cap of a check's command, in its own systemd scope, less when less is free; "off": none
 
 [containers]
 mode = "check"                # check: services run while a check needs them; session: the session holds them (as before v2.34)

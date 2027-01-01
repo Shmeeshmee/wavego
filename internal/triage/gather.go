@@ -51,6 +51,7 @@ func Gather(st core.RunState, evs []core.Event, dir, root string) brief.TriageIn
 			tp := brief.TriagePackage{ID: p.ID, Status: p.Status, FailedAt: failedAt(p.Stage, p.Reason),
 				Report: readFile(filepath.Join(pd, "report.md")), Log: renderStream(filepath.Join(pd, "stream.jsonl"))}
 			tp.CheckName, tp.Check = failingCheck(evs, p.ID, pd)
+			tp.Memory = memoryEvidence(evs, p.ID)
 			tp.Section = section(md, filepath.Join(pd, "brief.md"), p.ID)
 			in.Packages = append(in.Packages, tp)
 		}
@@ -61,6 +62,7 @@ func Gather(st core.RunState, evs []core.Event, dir, root string) brief.TriageIn
 				Report: readFile(filepath.Join(bd, "report.md")), Log: renderStream(filepath.Join(bd, "stream.jsonl")),
 				Section: fmt.Sprintf("(an integration has no section of its own: it merges the packages of batch %d)", b.N)}
 			tp.CheckName, tp.Check = failingCheck(evs, id, bd)
+			tp.Memory = memoryEvidence(evs, id)
 			in.Packages = append(in.Packages, tp)
 		}
 	}
@@ -157,6 +159,40 @@ func section(md []byte, briefPath string, id core.PackageID) string {
 		}
 	}
 	return ""
+}
+
+// memoryEvidence is what the events of pkg's last session say of kills; nil when nothing was killed.
+func memoryEvidence(evs []core.Event, pkg core.PackageID) *brief.MemoryEvidence {
+	var m brief.MemoryEvidence
+	for _, e := range evs {
+		if e.Pkg != pkg {
+			continue
+		}
+		switch e.Type {
+		case core.EvSessionStarted:
+			m = brief.MemoryEvidence{}
+		case core.EvMemKill:
+			var d core.MemKillData
+			if e.Decode(&d) == nil {
+				m.Kills = append(m.Kills, d)
+			}
+		case core.EvSessionExited:
+			var d core.SessionExitedData
+			if e.Decode(&d) != nil {
+				continue
+			}
+			if m.Cause = d.KillCause; m.Cause == "" && d.OOM {
+				m.Cause = core.KillCap // recorded before the cause was
+			}
+			if m.Cause != "" {
+				m.End = d.Error
+			}
+		}
+	}
+	if m.Cause == "" && len(m.Kills) == 0 {
+		return nil
+	}
+	return &m
 }
 
 // failingCheck is the name and the log of the last check of pkg that failed; "", "" when none did.

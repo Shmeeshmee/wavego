@@ -108,8 +108,45 @@ func scopeUnit() string {
 	return fmt.Sprintf("wavego-check-%d-%d.scope", os.Getpid(), time.Now().UnixNano())
 }
 
-// oomLine is the status line of a check killed at its memory cap (SPEC v2.7 §1 C4).
-func oomLine(name string, limit, secs int64) string {
+// MinMem is what a cap lowered to the free memory keeps at least: a build or a test suite needs about this much,
+// and below it a check would only fail for memory the machine may free in a moment.
+const MinMem = int64(2 << 30)
+
+// fitRoom is the cap of o's command: o.Mem, or the memory that is free for it when that is less, but not below
+// MinMem. A cap asked for below MinMem stays, and so does no cap.
+func fitRoom(o Options) int64 {
+	if o.Mem <= 0 || o.Room == nil {
+		return o.Mem
+	}
+	room, ok := o.Room()
+	if !ok {
+		return o.Mem
+	}
+	return min(o.Mem, max(room, MinMem))
+}
+
+// Room is Options.Room for a machine whose available memory avail reads and of which reserve is kept free.
+func Room(avail func() (int64, error), reserve int64) func() (int64, bool) {
+	return func() (int64, bool) {
+		n, err := avail()
+		return n - reserve, err == nil
+	}
+}
+
+// loweredLine says that a check got less than the cap asked for.
+func loweredLine(asked, limit int64) string {
+	return fmt.Sprintf("wavego check: memory cap %s instead of %s: the machine has no more free beside its reserve (memory.reserve)",
+		config.FormatSize(limit), config.FormatSize(asked))
+}
+
+// oomLine is the status line of a check killed at its memory cap (SPEC v2.7 §1 C4). asked is the cap before it was
+// lowered to the free memory: then a larger --mem changes nothing.
+func oomLine(name string, limit, asked, secs int64) string {
+	if limit < asked {
+		return fmt.Sprintf("FAIL %s: killed by the memory cap of %s after %ds; the command used more memory than that. "+
+			"The cap was lowered from %s because the machine had no more free. Run the failing test alone to find it, or try again when more is free.",
+			name, config.FormatSize(limit), secs, config.FormatSize(asked))
+	}
 	return fmt.Sprintf("FAIL %s: killed by the memory cap of %s after %ds; the command used more memory than that. "+
 		"Run the failing test alone to find it, or raise the cap with --mem.", name, config.FormatSize(limit), secs)
 }

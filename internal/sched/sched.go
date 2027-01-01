@@ -87,6 +87,8 @@ type Options struct {
 	UnholdPkgs []string
 	// UnholdBy says who released them, for pkg.unheld: core.UnheldByCLI (the default) or core.UnheldByChat.
 	UnholdBy string
+	// MemCaps raises the memory cap of packages for this resume (`wavego resume --mem <pkg>=<size>`).
+	MemCaps map[core.PackageID]int64
 	// Base replaces the plan's base for this run: the pull request's base and its packages' (v2.14 SPEC R1).
 	Base string
 	// From is the commit the feature branch is cut from when it does not exist yet; "": Base (v2.14 SPEC R1).

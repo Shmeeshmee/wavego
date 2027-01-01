@@ -21,6 +21,7 @@ var realTicketFlow = ticketFlow
 
 func TestMain(m *testing.M) {
 	ticketFlow = func(config.Config) tickets.Deps { return tickets.Deps{} }
+	checkAvailable = func() (int64, error) { return 64 << 30, nil } // a busy machine must not change a check's cap
 	os.Exit(m.Run())
 }
 

@@ -93,8 +93,10 @@ type parser struct {
 	// turn, when set, is told the main-thread turns so far and whether the session is at a turn boundary
 	// (v2.20 SPEC B2) after every assistant line and every tool result of the main thread.
 	turn     func(turns int, boundary bool)
-	open     map[string]bool // the main-thread tool calls of the last assistant message not yet returned
-	boundary bool            // the last main-thread assistant message's tool calls have all returned
+	command  func(id, c string, background bool) // when set, is told every shell command, whole, with its tool call
+	returned func(id string, failed bool)        // when set, is told every tool call that returned
+	open     map[string]bool                     // the main-thread tool calls of the last assistant message not yet returned
+	boundary bool                                // the last main-thread assistant message's tool calls have all returned
 }
 
 func newParser(emit func(core.Event), now func() time.Time, started func(model, sessionID string)) *parser {
@@ -155,6 +157,15 @@ func (p *parser) Line(b []byte) {
 			if l.ParentToolUseID != nil {
 				parent = *l.ParentToolUseID
 			}
+			if p.command != nil {
+				var in struct {
+					Command    string `json:"command"`
+					Background bool   `json:"run_in_background"`
+				}
+				if json.Unmarshal(c.Input, &in) == nil {
+					p.command(c.ID, in.Command, in.Background)
+				}
+			}
 			p.emit(core.NewEvent(core.EvToolStarted, core.ToolStartedData{
 				ID: c.ID, Name: c.Name, Summary: Summary(c.Name, c.Input), ParentTool: parent, AgentID: l.AgentID,
 			}))
@@ -171,6 +182,9 @@ func (p *parser) Line(b []byte) {
 			if t, ok := p.tools[c.ToolUseID]; ok {
 				ms = p.now().Sub(t).Milliseconds()
 				delete(p.tools, c.ToolUseID)
+			}
+			if p.returned != nil {
+				p.returned(c.ToolUseID, c.IsError != nil && *c.IsError)
 			}
 			p.emit(core.NewEvent(core.EvToolFinished, core.ToolFinishedData{
 				ID: c.ToolUseID, OK: c.IsError == nil || !*c.IsError, DurationMS: ms,

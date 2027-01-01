@@ -89,7 +89,8 @@ var toolDefs = []toolDef{
 			`"max":{"type":"integer","minimum":0,"description":"sessions at once; default as the run started"},` +
 			`"unhold":{"type":"array","items":{"type":"string"},"description":"package ids of the run whose hold to release, or [\"all\"]; the plan is not changed"},` +
 			`"reload_plan":{"type":"boolean","description":"for a run of a stored plan: take the stored plan again (after wave_plan put revised it) instead of the run's copy; refused for a plan folder of the repository"},` +
-			`"note":{"type":"string","description":"the owner's own note, in the owner's words from this conversation, given to every session this resume starts or continues under \"A note from the owner\"; never write one for the owner"}` +
+			`"note":{"type":"string","description":"the owner's own note, in the owner's words from this conversation, given to every session this resume starts or continues under \"A note from the owner\"; never write one for the owner"},` +
+			`"mem":{"type":"array","items":{"type":"string"},"description":"a higher memory cap for a package's session in this resume, as package=size, such as 2.1=16G; only when its work really needs the memory, never for a command that runs away"}` +
 			`},"required":["run"],"additionalProperties":false}`)},
 	{ToolQueue, "The machine's session queue: what runs, what waits and why, the containers that are up or waited for, a pause with its end time, and " +
 		"the memory estimate per project, kind and class of session.",

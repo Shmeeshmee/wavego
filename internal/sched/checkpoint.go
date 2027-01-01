@@ -20,15 +20,17 @@ type CheckpointFunc func(dir, message string) (commit string, made bool, err err
 const savedNote = "; the work is saved in the checkpoint "
 
 // checkpointStage is the stage of a session end whose work is checkpointed (v2.5 SPEC §3): stalled, ceiling,
-// oom or stopped (by the owner); "" for any other end.
+// oom or stopped (by the owner), and session for a capped session killed by nobody knows what; "" for any other end.
 func checkpointStage(end sessionEnd) string {
 	switch {
 	case end.startErr != "":
 		return ""
 	case end.stopped:
 		return core.StageStopped
-	case end.pressure, end.res.OOM:
+	case end.pressure, end.res.OOM, end.res.KillCause == core.KillMachine, end.res.KillCause == core.KillOomd:
 		return core.StageOOM
+	case end.res.KillCause != "" && end.capped:
+		return core.StageSession
 	}
 	switch end.res.Timeout {
 	case "stall", "idle":

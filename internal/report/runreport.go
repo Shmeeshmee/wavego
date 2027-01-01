@@ -180,7 +180,7 @@ func (v *View) writePackages(b *strings.Builder, now time.Time) {
 			u := p.Session.Usage
 			row(b, fmt.Sprint(bt.N), string(p.ID), v.TypeOf(p.ID), p.Status, short(p.Commit), p.Session.Model, p.Session.Effort,
 				Dur(pkgTime(p, now)), v.waitText(p.ID), Tokens(u.Input), Tokens(u.Output), Tokens(u.CacheRead), Tokens(u.CacheWrite),
-				UsageCost(u), Bytes(p.Session.PeakBytes), pkgFailedAt(p))
+				UsageCost(u), Peak(p.Session), pkgFailedAt(p))
 		}
 		if v.IsTest() {
 			continue // a test run never integrates (v2.24 X3)
@@ -195,7 +195,7 @@ func (v *View) writePackages(b *strings.Builder, now time.Time) {
 		}
 		row(b, fmt.Sprint(bt.N), "integration", "-", v.integrationResult(bt), short(bt.Head), in.Model, in.Effort, Dur(in.Duration), "-",
 			Tokens(in.Usage.Input), Tokens(in.Usage.Output), Tokens(in.Usage.CacheRead), Tokens(in.Usage.CacheWrite),
-			UsageCost(in.Usage), Bytes(in.PeakBytes), where)
+			UsageCost(in.Usage), Peak(in), where)
 	}
 
 }

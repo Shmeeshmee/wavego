@@ -9,7 +9,7 @@
 {{if .Row.InGraph}}<td class="waits-on">{{.Row.WaitsText}}{{with .Row.MergedText}} <span class="why">merged: {{.}}</span>{{end}}</td>
 {{end}}<td class="model">{{dash .Row.Model}}</td><td class="effort">{{dash .Row.Effort}}</td><td class="services">{{dash .Row.Services}}</td><td class="class">{{dash .Row.Class}}</td>
 <td class="num">{{took .Row.Duration}}</td><td class="num">{{int .Row.Tokens}}</td><td class="num">{{cost .Row.CostUSD}}</td>
-<td class="num">{{if .Row.Peak}}{{bytes .Row.Peak}}{{end}}</td>
+<td class="num">{{if .Row.Peak}}{{if .Row.PeakCapped}}at least {{end}}{{bytes .Row.Peak}}{{end}}</td>
 <td>{{.Row.Stage}}{{if .Row.Timeout}} timeout {{.Row.Timeout}}{{end}}{{if .Row.OOM}} oom{{end}}</td>
 <td class="why">{{.Row.Reason}}</td><td>{{with .Row.Commit}}<code class="cut" title="{{.}}">{{.}}</code>{{end}}</td>
 </tr>
