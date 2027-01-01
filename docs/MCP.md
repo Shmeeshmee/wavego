@@ -69,8 +69,9 @@ assistant's instructions.
 ## Tools
 
 Every tool returns within a second or two (a `wave_land` dry run within 30 seconds) and none waits for a run: a run
-started through the server runs detached, in a systemd user service of its own when there is a user manager, so it
-survives the chat application closing ([Detached runs](DESIGN.md#detached-runs)). It is followed later with
+started through the server runs detached, in a systemd user service of its own when there is a user manager (found
+also when the chat application passes the server no `XDG_RUNTIME_DIR`), so it survives the chat application closing
+([Detached runs](DESIGN.md#detached-runs)). It is followed later with
 `wave_status` and read with `wave_report`.
 
 | Tool | Input | Does |

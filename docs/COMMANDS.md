@@ -71,8 +71,9 @@ running them. A `resume` refuses when the row of a package that has started is c
 packages that have not started may change.
 
 What `--detach` starts (`run`, `resume`, `land`) runs in a systemd user service of its own and the start message names
-it, `(unit wavego-<run-id>)`; without a user manager it starts as a plain background process, the message gives its
-`(pid N)` and a warning says that it stops if the starter's unit stops. See [Detached runs](DESIGN.md#detached-runs).
+it, `(unit wavego-<run-id>)`. wavego finds the user's systemd manager also when a desktop application or a service
+started it without a user session. Without `systemd-run` or a running user manager it starts as a plain background
+process, the message gives its `(pid N)` and a warning says why and that it stops if the starter's unit stops. See [Detached runs](DESIGN.md#detached-runs).
 
 A run is found by its id alone: `status`, `report`, `stop`, `resume` and `logs` look for it among the runs of
 every project, so the id works from any folder. Through the MCP server (`wave_status`, `wave_report`, `wave_stop`,

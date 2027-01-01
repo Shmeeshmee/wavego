@@ -1,7 +1,6 @@
 package session
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +32,7 @@ func ScopeCheck() (bool, string) {
 	}
 	rt := lastEnv(mem.SessionEnv(os.Environ()), "XDG_RUNTIME_DIR")
 	if rt == "" {
-		return false, fmt.Sprintf("no user session: XDG_RUNTIME_DIR is not set and /run/user/%d/bus does not exist", os.Getuid())
+		return false, mem.NoUserSession()
 	}
 	if _, err := os.Stat(filepath.Join(rt, "systemd", "private")); err != nil {
 		return false, "the user's systemd manager does not run (no " + filepath.Join(rt, "systemd", "private") + ")"

@@ -8,7 +8,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/mem"
 )
+
+// TestMain keeps the tests away from the user manager of the machine they run on: the folder that stands for
+// /run/user/<uid> has no bus.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "wavego-detach-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv(mem.RuntimeDirEnv, dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 // fake records every command Start runs; fail says which fail (by "name arg1 arg2").
 type fake struct {
@@ -160,7 +175,106 @@ func TestFallbackWithoutRuntimeDir(t *testing.T) {
 	f := &fake{}
 	o := opts(f)
 	o.Env = []string{"PATH=/usr/bin:/bin", "WAVEGO_HOME=/tmp/w"}
-	fallback(t, o, "no user session: XDG_RUNTIME_DIR is not set")
+	fallback(t, o, "no user session: XDG_RUNTIME_DIR is not set and "+filepath.Join(os.Getenv(mem.RuntimeDirEnv), "bus")+" does not exist")
+	if len(f.calls) != 0 {
+		t.Fatalf("calls %q", f.calls)
+	}
+}
+
+// userBus makes a runtime folder with a bus for the test and puts first on PATH a systemd-run and a systemctl
+// that append their name, first two arguments and user-session variables to the returned file; no unit is active
+// unless its name begins with "active". The test's own environment has no user session.
+func userBus(t *testing.T) (runtime, calls string) {
+	t.Helper()
+	runtime, bin := t.TempDir(), t.TempDir()
+	calls = filepath.Join(bin, "calls")
+	const script = `#!/bin/sh
+echo "${0##*/} $1 $2 $XDG_RUNTIME_DIR $DBUS_SESSION_BUS_ADDRESS" >> "${0%/*}/calls"
+[ -n "$XDG_RUNTIME_DIR" ] && [ -n "$DBUS_SESSION_BUS_ADDRESS" ] || exit 1
+case "$2 $4" in "is-active active"*) ;; is-active*) exit 3 ;; esac
+`
+	for _, name := range []string{"systemd-run", "systemctl"} {
+		tmp := filepath.Join(bin, "."+name)
+		if err := os.WriteFile(tmp, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(runtime, "bus"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	t.Setenv(mem.RuntimeDirEnv, runtime)
+	return runtime, calls
+}
+
+// TestMissingVariablesFound: with the user's bus there, Start, Usable and Active reach the manager from an
+// environment that names no user session, their own or the caller's Env, and the new service gets both variables
+// (v2.37 SPEC S2).
+func TestMissingVariablesFound(t *testing.T) {
+	runtime, calls := userBus(t)
+	session := runtime + " unix:path=" + runtime + "/bus"
+	short := []string{"PATH=" + os.Getenv("PATH"), "WAVEGO_HOME=/tmp/w"}
+	for _, env := range [][]string{nil, short} {
+		if why := Usable(Options{Env: env}); why != "" {
+			t.Errorf("Usable with Env %q: %q", env, why)
+		}
+	}
+	if !Active("active-unit", nil) || Active("ended-unit", nil) {
+		t.Error("Active does not tell an active unit from an ended one")
+	}
+	how, warning, err := Start(Options{Unit: "wavego-r", Argv: []string{"/opt/wavego"}, Dir: t.TempDir(), LogPath: "/runs/r/supervisor.log", Env: short})
+	if err != nil || how != HowUnit || warning != "" {
+		t.Errorf("Start = %q %q %v", how, warning, err)
+	}
+	b, _ := os.ReadFile(calls)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	for _, l := range lines {
+		if !strings.HasSuffix(l, " "+session) {
+			t.Errorf("a call without the user session: %q", l)
+		}
+	}
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "systemd-run --user --unit=wavego-r ") {
+		t.Errorf("last call %q", last)
+	}
+
+	f := &fake{fail: map[string]bool{"systemctl --user is-active": true}}
+	o := opts(f)
+	o.Env = short
+	if _, _, err := Start(o); err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Join(f.calls[len(f.calls)-1], " ")
+	if want := "--setenv=XDG_RUNTIME_DIR=" + runtime + " --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=" + runtime + "/bus /opt/wavego"; !strings.Contains(argv, want) {
+		t.Errorf("systemd-run argv %q lacks %q", argv, want)
+	}
+	if len(short) != 2 {
+		t.Errorf("the caller's Env changed: %q", short)
+	}
+}
+
+// TestSetVariablesKept: a variable the starter has is not replaced, although the user's bus is there.
+func TestSetVariablesKept(t *testing.T) {
+	userBus(t)
+	f := &fake{fail: map[string]bool{"systemctl --user is-active": true}}
+	o := opts(f)
+	o.Env = []string{"XDG_RUNTIME_DIR=/elsewhere", "DBUS_SESSION_BUS_ADDRESS=unix:path=/elsewhere/bus"}
+	if how, _, err := Start(o); err != nil || how != HowUnit {
+		t.Fatalf("Start = %q %v", how, err)
+	}
+	var got []string
+	for _, a := range f.calls[len(f.calls)-1] {
+		if v, ok := strings.CutPrefix(a, "--setenv="); ok {
+			got = append(got, v)
+		}
+	}
+	if !reflect.DeepEqual(got, o.Env) {
+		t.Fatalf("the service gets %q, want %q", got, o.Env)
+	}
 }
 
 func TestActive(t *testing.T) {

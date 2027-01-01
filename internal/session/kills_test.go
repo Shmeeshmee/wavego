@@ -521,8 +521,9 @@ func TestOwnStopIsNotTheCap(t *testing.T) {
 	}
 }
 
-// TestRealScopeSurvives: in a real scope only the runaway child dies, and the kernel's log names it.
-func TestRealScopeSurvives(t *testing.T) {
+// needsRealScopes skips a test that makes real scopes where it cannot.
+func needsRealScopes(t *testing.T) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("uses systemd where there is one; skipped with -short")
 	}
@@ -538,6 +539,11 @@ func TestRealScopeSurvives(t *testing.T) {
 	if _, ok := journal("-k"); !ok {
 		t.Skip("the kernel's log cannot be read")
 	}
+}
+
+// TestRealScopeSurvives: in a real scope only the runaway child dies, and the kernel's log names it.
+func TestRealScopeSurvives(t *testing.T) {
+	needsRealScopes(t)
 	f := newFixture(t, "dd if=/dev/zero of=/dev/null bs=512M count=1\necho $? > child.txt\ncat "+sample("stream-sample.jsonl"))
 	f.l = NewLauncher(f.l.cfg).(*launcher)
 	f.l.cfg.Memory = config.Memory{Cap: true}
