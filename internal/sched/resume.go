@@ -772,8 +772,12 @@ func rollbackCheckout(d Deps, st core.RunState, runID, prefix, feature string) (
 	return "", core.UsageErr(fmt.Errorf("%s is checked out in %s; switch that folder to another branch, then roll back again", feature, at))
 }
 
-// checkMemCaps refuses a raised cap for a package the plan does not have, and one that raises nothing.
+// checkMemCaps refuses a raised cap when sessions have none, for a package the plan does not have, and one that raises
+// nothing.
 func (r *runner) checkMemCaps(caps map[core.PackageID]int64) error {
+	if len(caps) > 0 && !r.mem().Cap {
+		return core.UsageErr(fmt.Errorf("--mem: memory.cap is off in the config, so sessions have no memory cap to raise; leave --mem out"))
+	}
 	for id, size := range caps {
 		if !slices.ContainsFunc(r.plan.Packages, func(p core.Package) bool { return p.ID == id }) {
 			return core.UsageErr(fmt.Errorf("--mem: %s is no package of the plan of run %s", id, r.id))

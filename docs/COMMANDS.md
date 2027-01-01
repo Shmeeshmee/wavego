@@ -52,7 +52,7 @@ it. `resume` takes `--max`, `--detach`, `--dry-run`, `--no-push`, `--timeout`, `
 `--trust-git`, `--reload-plan`, `--unhold`, `--budget`, `--note <text>` (a note for the sessions of this resume, see
 "Questions") and `--mem <package>=<size>`, such as `--mem 2.1=16G`: a higher memory cap for that package's session in
 this resume only, for work that really needs it. It can be given more than once, and must be above the 8G every
-session has. `resume`, `rollback` and `run --after` also work when wavego is started from a linked worktree.
+session has. With `memory.cap = false` there is no cap to raise, and it is refused. `resume`, `rollback` and `run --after` also work when wavego is started from a linked worktree.
 
 **Graph plans** (RUN.tsv with an `after` column; [DESIGN.md](DESIGN.md#graph-runs)). `wavego run <plan> <pkg>...` takes a
 part of the plan, and refuses a package whose `after` is not among them or their own, with the ids to add; `--then`

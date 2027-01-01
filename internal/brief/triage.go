@@ -60,10 +60,9 @@ func (m *MemoryEvidence) Named() (core.MemKillData, bool) {
 	return core.MemKillData{}, false
 }
 
-// Unknown reports whether the session was killed and nothing says by what.
-func (m *MemoryEvidence) Unknown() bool {
-	return m != nil && m.Cause == core.KillUnknown && len(m.Kills) == 0
-}
+// Unknown reports whether the session ended by a kill and nothing says whose. It may have lived through others that
+// are known.
+func (m *MemoryEvidence) Unknown() bool { return m != nil && m.Cause == core.KillUnknown }
 
 // text writes the evidence as a list.
 func (m *MemoryEvidence) text() string {
@@ -72,7 +71,7 @@ func (m *MemoryEvidence) text() string {
 		b.WriteString("- The session's end: " + oneLine(m.End) + "\n")
 	}
 	if m.Unknown() {
-		b.WriteString("- The cause is not known. Say so, and do not blame wavego for it.\n")
+		b.WriteString("- What ended the session is not known. Say so, and do not blame wavego for it.\n")
 	}
 	const most = 5
 	for i, k := range m.Kills {
@@ -88,7 +87,12 @@ func (m *MemoryEvidence) text() string {
 		if k.Process == "" {
 			b.WriteString("the process is not known")
 		} else {
-			fmt.Fprintf(&b, "process `%s` (pid %d) had %s", k.Process, k.PID, config.FormatSize(k.Bytes))
+			fmt.Fprintf(&b, "process `%s` (pid %d)", k.Process, k.PID)
+			if k.Bytes > 0 {
+				b.WriteString(" had " + config.FormatSize(k.Bytes))
+			} else {
+				b.WriteString(", its size is not known")
+			}
 		}
 		if k.SampleAgeMS > 0 {
 			fmt.Fprintf(&b, "; the last memory sample was %.1f s old and read %s", float64(k.SampleAgeMS)/1000, config.FormatSize(k.SampleBytes))

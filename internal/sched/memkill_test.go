@@ -84,6 +84,11 @@ func TestResumeRaisesOneCap(t *testing.T) {
 			t.Errorf("%v: %v, want %q", c.caps, err, c.want)
 		}
 	}
+	off := d
+	off.Cfg.Memory.Cap = false
+	if err := Resume(context.Background(), off, id, Options{MemCaps: map[core.PackageID]int64{"1.1": 18 << 30}}); err == nil || !strings.Contains(err.Error(), "memory.cap is off") {
+		t.Errorf("caps off: %v", err)
+	}
 	w.launc.mu.Lock()
 	w.launc.scripts, w.launc.specs = map[core.PackageID]func(core.SessionSpec) core.SessionResult{}, nil
 	w.launc.mu.Unlock()

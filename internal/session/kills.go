@@ -435,6 +435,11 @@ func (s *session) killEnd(signal string, exit int) (cause, text string) {
 	all := s.kills.all
 	if s.capStop {
 		last := all[len(all)-1]
+		for _, k := range all { // the machine may have run out of memory in the same look
+			if k.Cause == core.KillCap {
+				last = k
+			}
+		}
 		why := fmt.Sprintf("%d commands hit the memory cap of %s", len(s.kills.commands), size)
 		if _, n := s.kills.worst(); len(s.kills.commands) < MaxCapCommands {
 			why = fmt.Sprintf("one command caused %d kills at the memory cap of %s", n, size)

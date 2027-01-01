@@ -391,6 +391,25 @@ func TestRespawningRunawayStops(t *testing.T) {
 	}
 }
 
+// TestStopNamesTheLastCapKill: a machine-wide kill seen in the same look is not named as the one at the cap.
+func TestStopNamesTheLastCapKill(t *testing.T) {
+	k := &fakeKills{live: true}
+	f := cappedFixture(t, "echo '{}'; exec sleep 60", true, k)
+	s := f.start(core.SessionSpec{MemMax: 8 << 30})
+	f.streamed()
+	k.set(func(k *fakeKills) {
+		k.ev = memEvents{oom: 3, oomKill: 4}
+		k.log = func(scope string) string {
+			return capKills(t, "1", "2", "3")(scope) + "\n" + machineKill(scope, "node", 9)
+		}
+	})
+	f.poll()
+	f.term()
+	if r := f.wait(s); r.CapKills != 3 || !strings.HasSuffix(r.Error, "the last: validate (pid 3) had 7.9G") {
+		t.Errorf("result %+v", r)
+	}
+}
+
 // TestKillsWithoutACommand: with no command known each kill counts on its own, so the session still stops.
 func TestKillsWithoutACommand(t *testing.T) {
 	k := &fakeKills{live: true}
