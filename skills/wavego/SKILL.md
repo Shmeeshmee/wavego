@@ -255,7 +255,7 @@ wavego does not guess a model or retry on another.
 
 ## The tools
 
-Every tool returns at once. No tool waits for a run: start it, follow with `wave_status`, read with `wave_report`; no tight loops. A run survives the chat closing, except without systemd (`wavego doctor`: `detach`). After an
+Every tool returns at once. No tool waits for a run: start it, follow with `wave_status`, read with `wave_report`; no tight loops. A run survives the chat closing, except without a systemd user manager (`wavego doctor`: `detach`). After an
 upgrade: `wavego tickets timer install` again.
 
 | Tool | Call it when |

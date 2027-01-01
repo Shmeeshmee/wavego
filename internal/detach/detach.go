@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Shmeeshmee/wavego/internal/mem"
 )
 
 // Options is what Start starts and how.
@@ -21,8 +23,10 @@ type Options struct {
 	Unit    string   // wavego-<run-id>
 	Argv    []string // the binary and its arguments
 	Dir     string
-	LogPath string   // supervisor.log
-	Env     []string // os.Environ() of the starter
+	LogPath string // supervisor.log
+	// Env is os.Environ() of the starter; nil: this process's. XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS are
+	// added when it lacks them and the user's bus exists (mem.SessionEnv), for systemd and for the new process.
+	Env []string
 	// LookPath finds systemd-run; nil: exec.LookPath.
 	LookPath func(string) (string, error)
 	// Run runs systemd-run and systemctl in Dir with Env; tests fake it. nil: the real commands, each bounded
@@ -73,14 +77,15 @@ func Start(o Options) (how, warning string, err error) {
 }
 
 // Usable says why a transient user service cannot be started with o, or "" when it can: systemd-run is on
-// PATH, the starter's environment names its runtime folder (XDG_RUNTIME_DIR), and the user's manager answers.
+// PATH, the starter's environment names its runtime folder (XDG_RUNTIME_DIR) or the user's bus is where it
+// belongs, and the user's manager answers.
 func Usable(o Options) string {
 	o = withDefaults(o)
 	if _, err := o.LookPath("systemd-run"); err != nil {
 		return "systemd-run is not installed"
 	}
 	if env(o.Env, "XDG_RUNTIME_DIR") == "" {
-		return "no user session: XDG_RUNTIME_DIR is not set"
+		return mem.NoUserSession()
 	}
 	// is-system-running also fails for a manager that runs but is degraded (a unit failed); a second
 	// question that only needs the manager to answer tells the two apart.
@@ -93,7 +98,7 @@ func Usable(o Options) string {
 // Active says whether the user service unit is active, asked with run (nil: the real systemctl).
 func Active(unit string, run func(name string, args ...string) error) bool {
 	if run == nil {
-		run = runner("", os.Environ())
+		run = runner("", mem.SessionEnv(os.Environ()))
 	}
 	return run("systemctl", "--user", "is-active", "--quiet", unit) == nil
 }
@@ -148,6 +153,7 @@ func withDefaults(o Options) Options {
 	if o.Env == nil {
 		o.Env = os.Environ()
 	}
+	o.Env = mem.SessionEnv(o.Env)
 	if o.Run == nil {
 		o.Run = runner(o.Dir, o.Env)
 	}

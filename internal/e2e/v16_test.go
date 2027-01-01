@@ -263,7 +263,7 @@ func TestE2EChecksOneAtATime(t *testing.T) {
 			cmd.Dir = h.Repo
 			cmd.Env = append(append([]string{}, h.Env...), "WAVEGO_PKG_DIR="+dir)
 			out, err := cmd.CombinedOutput()
-			outs[i] = string(out)
+			outs[i] = dropSessionCap(string(out))
 			if ee, ok := err.(*exec.ExitError); ok {
 				codes[i] = ee.ExitCode()
 			} else if err != nil {
