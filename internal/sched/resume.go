@@ -782,9 +782,11 @@ func (r *runner) checkMemCaps(caps map[core.PackageID]int64) error {
 		if !slices.ContainsFunc(r.plan.Packages, func(p core.Package) bool { return p.ID == id }) {
 			return core.UsageErr(fmt.Errorf("--mem: %s is no package of the plan of run %s", id, r.id))
 		}
-		if least := session.CapFor(0); size <= least {
-			return core.UsageErr(fmt.Errorf("--mem: %s for %s is not above the %s every session has; give more, or leave it out",
-				config.FormatSize(size), id, config.FormatSize(least)))
+		// The cap startPackage gives it without --mem, from the same estimate.
+		est := r.d.Queue.Estimate(r.project, core.KindPackage, r.pkgServices(id).class, r.plan.MemEstimate)
+		if now := session.CapFor(est); size <= now {
+			return core.UsageErr(fmt.Errorf("--mem: %s for %s is not above its memory cap of %s; give more, or leave it out",
+				config.FormatSize(size), id, config.FormatSize(now)))
 		}
 	}
 	return nil

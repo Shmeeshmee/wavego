@@ -78,7 +78,7 @@ func TestResumeRaisesOneCap(t *testing.T) {
 		want string
 	}{
 		{map[core.PackageID]int64{"9.9": 16 << 30}, "9.9 is no package"},
-		{map[core.PackageID]int64{"1.1": 8 << 30}, "is not above the 8G"},
+		{map[core.PackageID]int64{"1.1": 8 << 30}, "8G for 1.1 is not above its memory cap of 8G"},
 	} {
 		if err := Resume(context.Background(), d, id, Options{MemCaps: c.caps}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v, want %q", c.caps, err, c.want)
@@ -113,6 +113,43 @@ func TestResumeRaisesOneCap(t *testing.T) {
 		if q.Pkg == "1.1" && q.Estimate != 12<<30 || q.Pkg == "1.2" && q.Estimate != 2<<30 {
 			t.Errorf("%s: estimate %d", q.Pkg, q.Estimate)
 		}
+	}
+}
+
+// TestResumeCapAboveThePackagesOwn: a package whose estimate gives it more than 8G needs a --mem above that cap, and is
+// told which it is; one the check lets through is the cap its session gets.
+func TestResumeCapAboveThePackagesOwn(t *testing.T) {
+	w := newWorld(t, "1.1")
+	w.queue.estimate = func(string) int64 { return 10 << 30 }
+	w.launc.scripts["1.1"] = capKilled(1)
+	d := w.deps()
+	d.Cfg.Memory.Cap = true
+	_, _ = Run(context.Background(), d, w.opts())
+	id := w.store.only(t).ID()
+	resume := func(size int64) error {
+		return Resume(context.Background(), d, id, Options{MemCaps: map[core.PackageID]int64{"1.1": size}})
+	}
+	for _, size := range []int64{9 << 30, 12 << 30, 15 << 30} {
+		if err := resume(size); err == nil || !strings.Contains(err.Error(), "for 1.1 is not above its memory cap of 15G") {
+			t.Errorf("%d: %v", size, err)
+		}
+	}
+	w.launc.mu.Lock()
+	w.launc.scripts, w.launc.specs = map[core.PackageID]func(core.SessionSpec) core.SessionResult{}, nil
+	w.launc.mu.Unlock()
+	if err := resume(16 << 30); err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for _, s := range w.launc.specs {
+		if pkgOf(s) == "1.1" {
+			if seen = true; s.MemMax != 16<<30 {
+				t.Errorf("cap %d, want 16G", s.MemMax)
+			}
+		}
+	}
+	if !seen {
+		t.Error("1.1 was not resumed")
 	}
 }
 
